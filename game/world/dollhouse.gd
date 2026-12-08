@@ -7,25 +7,32 @@ const SELECTION_COLOR := Color("#a8814f")
 const STATIONARY_COLOR := Color("#dce8ee")
 const MOVING_COLOR := Color("#ffe297")
 const SOUND_DISPLAY_SECONDS := 1.0
+const FLASH_SECONDS := 0.16
+const DIMMED_FLOOR_FACTOR := 0.45
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
+var _room_materials: Dictionary[StringName, Dictionary] = {}
+var _dimmed_rooms: Array[StringName] = []
 var _contestant_markers: Dictionary[StringName, Node3D] = {}
 var _selection_material := StandardMaterial3D.new()
 var _selected := NO_ROOM
 var _pending_click := false
 var _click_position := Vector2.ZERO
 var _sound_time_left: Dictionary[StringName, float] = {}
+var _flash_time_left := 0.0
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _initial_camera_size: float = _camera.size
 @onready var _sound_labels := {
 	&"telephone_ring": $RingCue, &"knock": $KnockCue, &"floorboard_creak": $CreakCue,
+	&"bulb_pop": $PopCue,
 }
 
 
 func _ready() -> void:
 	_camera.look_at(Vector3(0, 0.25, 0))
 	_selection_material.albedo_color = SELECTION_COLOR
+	$PopAudio.stream = _preview_pop_sound()
 
 
 func show_plan(plan: Dictionary) -> void:
@@ -35,7 +42,7 @@ func show_plan(plan: Dictionary) -> void:
 	for room_id: StringName in plan.rooms:
 		var bounds: Rect2i = plan.rooms[room_id]
 		_box(_rect_center(bounds) + Vector3.DOWN * 0.1,
-				Vector3(bounds.size.x, 0.20, bounds.size.y), room_colors[room_id], room_id)
+				Vector3(bounds.size.x, 0.20, bounds.size.y), room_colors[room_id], room_id, true)
 	for edge: Array in plan.walls:
 		var outward: Vector3i = edge[1] - edge[0]
 		# The near walls and interior partition are cut down for floor visibility.
@@ -101,8 +108,13 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 	for event: Dictionary in events:
 		var label: Label3D = _sound_labels.get(event.kind)
 		if label != null:
-			label.position = _cell_center(event.location.cell) + Vector3.UP * 1.55
+			var source := _cell_center(event.location.cell) + Vector3.UP * 1.55
+			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
+			if event.kind == &"bulb_pop":
+				label.position.y += 0.35
+				$PopAudio.position = source
+				$PopAudio.play()
 	for kind: StringName in _sound_labels:
 		_sound_labels[kind].visible = _sound_time_left[kind] > 0.0
 	# A staged ring and a knock at the phone imprint can both be captured.
@@ -111,6 +123,51 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 	knock.position.y = 1.55
 	if ring.visible and knock.position.is_equal_approx(ring.position):
 		knock.position.y += 0.45
+
+
+func show_room_lighting(observed: Array[Dictionary]) -> void:
+	var dimmed_rooms: Array[StringName] = []
+	for entry: Dictionary in observed:
+		dimmed_rooms.append(entry.room_id)
+	if dimmed_rooms == _dimmed_rooms:
+		return
+	_dimmed_rooms = dimmed_rooms
+	for room: StringName in _room_materials:
+		for material: StandardMaterial3D in _room_materials[room]:
+			material.albedo_color = _room_lit_color(room, _room_materials[room][material])
+	_selection_material.albedo_color = _room_lit_color(_selected, SELECTION_COLOR)
+
+
+func update_bulb_flash(delta: float, events: Array[Dictionary]) -> void:
+	_flash_time_left = maxf(0.0, _flash_time_left - delta)
+	# Use captured events rather than only the latest tick; fast-forwarding
+	# several ticks in one frame must not swallow a flash.
+	if not events.is_empty():
+		$BulbFlash.position = _cell_center(events.back().location.cell) + Vector3.UP * 1.35
+		_flash_time_left = FLASH_SECONDS
+	$BulbFlash.visible = _flash_time_left > 0.0
+
+
+func _room_lit_color(room: StringName, color: Color) -> Color:
+	return color.darkened(1.0 - DIMMED_FLOOR_FACTOR) if room in _dimmed_rooms else color
+
+
+func _preview_pop_sound() -> AudioStreamWAV:
+	# Short placeholder transient, generated without touching simulation RNG.
+	const SAMPLE_RATE := 22050
+	const SAMPLE_COUNT := 1764
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 122
+	var pcm := PackedByteArray()
+	pcm.resize(SAMPLE_COUNT * 2)
+	for index in SAMPLE_COUNT:
+		var decay := exp(-9.0 * index / SAMPLE_COUNT)
+		pcm.encode_s16(index * 2, roundi(rng.randf_range(-1.0, 1.0) * decay * 19000))
+	var sound := AudioStreamWAV.new()
+	sound.format = AudioStreamWAV.FORMAT_16_BITS
+	sound.mix_rate = SAMPLE_RATE
+	sound.data = pcm
+	return sound
 
 
 func _add_contestant_marker(id: StringName) -> Node3D:
@@ -176,6 +233,7 @@ func _select_room(room_id: StringName) -> void:
 		_floors[_selected].material_override = null
 	_selected = room_id
 	if _floors.has(_selected):
+		_selection_material.albedo_color = _room_lit_color(_selected, SELECTION_COLOR)
 		_floors[_selected].material_override = _selection_material
 	room_selected.emit(_selected)
 
@@ -186,21 +244,21 @@ func _furnish(obstacles: Dictionary) -> void:
 	var velvet := Color("#68374a")
 
 	var sofa := _rect_center(obstacles.sofa)
-	_box(sofa + Vector3(0, 0.24, 0), Vector3(2.25, 0.48, 0.73), velvet)
-	_box(sofa + Vector3(0, 0.50, -0.26), Vector3(2.25, 0.55, 0.17), velvet)
+	_box(sofa + Vector3(0, 0.24, 0), Vector3(2.25, 0.48, 0.73), velvet, &"parlor")
+	_box(sofa + Vector3(0, 0.50, -0.26), Vector3(2.25, 0.55, 0.17), velvet, &"parlor")
 	var table := _rect_center(obstacles.table)
-	_box(table + Vector3(0, 0.18, 0), Vector3(0.74, 0.36, 0.31), oak)
-	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.64), pine)
+	_box(table + Vector3(0, 0.18, 0), Vector3(0.74, 0.36, 0.31), oak, &"parlor")
+	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.64), pine, &"parlor")
 
 	var shelf := _rect_center(obstacles.bookshelf)
-	_box(shelf + Vector3(0, 0.55, -0.24), Vector3(1.88, 1.10, 0.28), oak)
-	_box(shelf + Vector3(0, 1.12, -0.18), Vector3(1.98, 0.12, 0.43), pine)
+	_box(shelf + Vector3(0, 0.55, -0.24), Vector3(1.88, 1.10, 0.28), oak, &"study")
+	_box(shelf + Vector3(0, 1.12, -0.18), Vector3(1.98, 0.12, 0.43), pine, &"study")
 	for i in range(6):
 		var cloth := velvet if i % 2 == 0 else Color("#b58952")
-		_box(shelf + Vector3(-0.62 + 0.22 * i, 0.76, -0.04), Vector3(0.17, 0.37, 0.16), cloth)
+		_box(shelf + Vector3(-0.62 + 0.22 * i, 0.76, -0.04), Vector3(0.17, 0.37, 0.16), cloth, &"study")
 	var desk := _rect_center(obstacles.desk)
-	_box(desk + Vector3(0, 0.31, 0), Vector3(1.31, 0.62, 0.61), oak)
-	_box(desk + Vector3(0, 0.66, 0), Vector3(1.55, 0.12, 0.83), pine)
+	_box(desk + Vector3(0, 0.31, 0), Vector3(1.31, 0.62, 0.61), oak, &"study")
+	_box(desk + Vector3(0, 0.66, 0), Vector3(1.55, 0.12, 0.83), pine, &"study")
 
 
 func _draw_exit(inside: Vector3i, outside: Vector3i) -> void:
@@ -240,7 +298,8 @@ func _rect_center(bounds: Rect2i) -> Vector3:
 	return Vector3(center.x, 0, center.y - 0.5)
 
 
-func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM) -> void:
+func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
+		is_floor := false) -> void:
 	# The pick collider matches the mesh, so walls and furniture block floor picks.
 	var body := StaticBody3D.new()
 	body.position = center
@@ -254,6 +313,9 @@ func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM) -> v
 
 	var visual := _mesh_box(body, Vector3.ZERO, size, color)
 	if room_id != NO_ROOM:
+		var materials: Dictionary = _room_materials.get_or_add(room_id, {})
+		materials[visual.mesh.material] = color
+	if is_floor:
 		body.set_meta(&"room_id", room_id)
 		_floors[room_id] = visual
 

@@ -41,10 +41,10 @@ godot --path game
 `res://main.tscn` is the configured entry point. No prior editor import,
 asset downloads, plugins, or runtime services are needed.
 
-### Prepared effects (#42)
+### Prepared effects (#42, #122)
 
-Select the exposed **Parlor** floor to see its thermostat setpoint and prepared
-disconnected phone. The **Study** has neither device. Choose **Set hot**,
+Select the exposed **Parlor** floor to see its thermostat setpoint, prepared
+disconnected phone and prepared bulb. The **Study** has no prepared devices. Choose **Set hot**,
 **Set cold**, **Set comfortable**, or **Ring disconnected phone**, then confirm.
 Each confirmed order retains its target and reaches the scheduler on the next
 running tick. While paused you can confirm several orders, choose any pending
@@ -56,7 +56,13 @@ or **Rubs arms** at a contestant's activity break after sustained exposure;
 changing the setpoint alone does not guarantee a visible response. The phone's
 **BRRING!** cue marks a captured house sound at the source, even if the Parlor is
 empty. A nearby witness may turn toward the sound and change course. These are
-visible actions; there are no private meters, audio playback, or call details.
+visible actions; there are no private meters, surveillance replay, or call details.
+
+Choose **Pop prepared bulb** and confirm to see a brief flash and hear a pop
+near the Parlor sofa, also captioned **POP!**. Its floor and furnishings stay
+dim once the cue clears. The HUD shows **Bulb: spent** and stops offering the
+order. Changing rooms or resuming after a pause does not restore lighting.
+The repair transition is exercised by the tests; the preview has no repair control.
 
 ### Static navigation preview (#29)
 

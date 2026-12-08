@@ -358,6 +358,22 @@ the first attempt, are suppressed on ticks 37–44, and return on tick 46.
 The fixture also checks replay at 2× and a synthetic run without any cameras
 or microphones, where the simulation resolves identically with no public evidence.
 
+## Prepared bulb pop (#122)
+
+The preview prepares one fixture in the Parlor at cell `(-3, 0, 1)`. A live
+order checks availability on execution: the first valid order spends the
+bulb and leaves the room dim. A completed physical replacement through the
+trusted runtime action restores lighting but doesn't rearm the preparation.
+There is no player repair action or automatic reset.
+
+The pop and flash share one world event. The prototype limits contestant
+hearing and sight to the source room and appraises the combined cue once per
+witness through the existing acute-startle path. No witness or visible reaction
+is required. Camera coverage independently gates the flash and persistent
+lighting observations; house audio coverage independently gates the pop.
+The fixture location, cue timing, sound, dimming and appraisal magnitudes
+are provisional.
+
 ## Live producer observations (#39)
 
 For each simulation run, the application can provide a new
@@ -371,12 +387,15 @@ sources are disabled. Camera and audio coverage are independent.
   only the contestant ID, camera source, tick, room/cell, and whether the
   contestant actually moved on that tick. It can also show an allowlisted
   physical gesture performed on that tick. A missing marker means there is no
-  current camera evidence; do not infer a destination or retain a live marker.
+   current camera evidence; do not infer a destination or retain a live marker.
+   `dimmed_room_observations()` separately lists currently dimmed rooms with camera coverage.
 - Call `take_audible_events()` after each advance to consume the ordered batch
-  of authorized ring and knock cues once. Each contains only the cue kind, house audio
+   of authorized sound cues once. Each contains only the cue kind, house audio
   source, occurrence tick, and room/cell. `current` means the cue occurred on
   the latest simulation tick; `stale` is an earlier cue delivered in this batch,
-  not an ongoing sound. Multiple rings can occur before a read.
+   not an ongoing sound. Multiple rings can occur before a read.
+- `take_bulb_flashes()` consumes camera-captured flashes once, using the same
+  tick, location and freshness convention and the house camera source.
 - The projector retains only the words captured by an authorized source while
   its one listening focus is on that stream. The tests supply synthetic room
   speech and local phone speech through the trusted capture path; gameplay

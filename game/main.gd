@@ -18,6 +18,7 @@ const PREPARATIONS := {
 	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
 	# On the ordinary Parlor–Study route, one cell inside the Parlor doorway.
 	"creaky_cells": [Vector3i(-2, 0, 0)],
+	"bulb_cells": [Vector3i(-3, 0, 1)],
 }
 const SETPOINTS := {
 	&"hot": ContestantRuntime.Temperature.HOT,
@@ -28,6 +29,7 @@ const SETPOINTS := {
 var _clock: Scheduler
 var _runtime: ContestantRuntime
 var _selected_room: StringName = &""
+var _shown_bulb_status := ContestantRuntime.Bulb.UNPREPARED
 var _pending_orders: Dictionary[int, String] = {}
 var _paused := false
 
@@ -69,7 +71,11 @@ func _process(delta: float) -> void:
 			_pending_orders.clear()
 			$HouseHUD.show_pending(_pending_orders)
 			_show_target()
-	$Dollhouse.update_sound_cues(0.0 if _paused else delta, _runtime.take_audible_events())
+		elif _runtime.bulb_status(_selected_room) != _shown_bulb_status:
+			_show_target()
+	var live_delta := 0.0 if _paused else delta
+	$Dollhouse.update_sound_cues(live_delta, _runtime.take_audible_events())
+	$Dollhouse.update_bulb_flash(live_delta, _runtime.take_bulb_flashes())
 
 
 func _set_paused(paused: bool) -> void:
@@ -83,6 +89,7 @@ func _set_speed(index: int) -> void:
 
 func _show_camera_snapshot() -> void:
 	$Dollhouse.show_contestants(_runtime.camera_snapshot().contestants)
+	$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
 
 
 func _show_room(room_id: StringName) -> void:
@@ -92,6 +99,7 @@ func _show_room(room_id: StringName) -> void:
 
 func _show_target() -> void:
 	var room_name := HousePreview.room_name(_selected_room)
+	_shown_bulb_status = _runtime.bulb_status(_selected_room)
 	var actions: Dictionary[StringName, String] = {}
 	var devices := "Select an exposed floor."
 	if not room_name.is_empty():
@@ -108,6 +116,14 @@ func _show_target() -> void:
 			phone = "Disconnected phone: ready"
 			actions[&"ring"] = "Ring disconnected phone"
 		devices = thermostat + "\n" + phone
+		match _shown_bulb_status:
+			ContestantRuntime.Bulb.READY:
+				devices += "\nPrepared bulb: ready"
+				actions[&"pop_bulb"] = "Pop prepared bulb"
+			ContestantRuntime.Bulb.SPENT:
+				devices += "\nBulb: spent"
+			ContestantRuntime.Bulb.REPLACED:
+				devices += "\nBulb: replaced"
 	$HouseHUD.show_target(room_name, devices, actions)
 
 
@@ -120,6 +136,9 @@ func _confirm_action(action: StringName) -> void:
 	if action == &"ring" and _selected_room == _runtime.telephone_room():
 		ticket = _runtime.queue_telephone_ring()
 		description = "Ring phone"
+	elif action == &"pop_bulb" and _runtime.bulb_status(_selected_room) == ContestantRuntime.Bulb.READY:
+		ticket = _runtime.queue_bulb_pop(_selected_room)
+		description = "Pop bulb"
 	elif SETPOINTS.has(action) and _runtime.thermostat_setting(_selected_room) != -1:
 		ticket = _runtime.queue_temperature(_selected_room, SETPOINTS[action])
 		description = "Set " + String(action)
