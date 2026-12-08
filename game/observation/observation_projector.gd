@@ -51,10 +51,11 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 
 func _capture_sound(event: Dictionary, tick: int) -> void:
 	var room := _covered_sound_room(event, tick)
-	if room == &"" or event.get("kind") != &"telephone_ring":
+	var kind: StringName = event.get("kind", &"")
+	if room == &"" or kind not in [&"telephone_ring", &"knock"]:
 		return
 	_pending_sounds.append({
-		"kind": &"telephone_ring",
+		"kind": kind,
 		"source": HOUSE_AUDIO,
 		"tick": tick,
 		"location": {"room_id": room, "cell": event.cell},

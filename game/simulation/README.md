@@ -260,9 +260,9 @@ that local score gives the percentage chance, capped at 35%. A separate RNG
 derived from the scheduler seed leaves contestant route tie-breaks intact.
 One successful roll records an entity, its origin room, and the last witnessed
 startle cell in that room if present. The simple place imprint can outlast
-the buildup. Emergence doesn't spend energy, and there is no spend operation
-for future manifestations. Entity behavior belongs to #37; anchoring and the
-season result are separate. There is no player-facing emergence feedback.
+the buildup. Emergence doesn't spend energy, and manifestations have no energy
+cost. Anchoring and the season result are separate. There is no player-facing
+emergence feedback.
 
 ```sh
 godot --headless --path game --script res://tests/supernatural_emergence.gd
@@ -273,6 +273,37 @@ phone on tick 4, and restores comfort on tick 5. Seed 23 rolls 25 on tick 4;
 the chance is 27 with belief and 22 without it. Seed 8 under identical
 conditions produces no entity in the 18-tick window. Also check the `PASS` line
 for same-seed replay at 2×, localized contribution and no observation leaks.
+
+## Autonomous manifestation (#37)
+
+The first entity tries to repel a lone occupant in its origin room, but
+keeps quiet around groups or in an empty room. Its only action is a knock at
+the imprinted cell, or at the lone occupant's cell when no startle left an
+imprint. The four-tick minimum between knocks is provisional. The entity never
+moves through the house or responds to producer commands.
+
+On each running tick, live orders resolve first; an existing entity then
+considers occupancy before contestant movement. Emergence is evaluated at the
+end of the tick, so a new entity can't act until a later tick. The knock uses
+the existing startle appraisal with source-room witnesses: a witness may change
+plans without learning the cause. Manifestation doesn't spend psychic energy;
+a witness's startle can add to it through the usual path. The house microphones
+can expose a brief `KNOCK!` cue, independent of camera coverage. The cue gives
+no entity identity, cause, goal, or speech history. Entity decisions are visible
+only in the private development trace.
+
+```sh
+godot --headless --path game --script res://tests/entity_autonomy.gd
+godot --path game --script res://tests/live_interventions.gd
+```
+
+With identical orders to heat the Parlor, seed 21 emerges silently at tick 10
+and knocks at tick 11; `test_b` chooses avoidance at tick 16 instead of returning
+to the heated room as soon as in seed 1181, which stays entity-free through
+tick 20. The headless fixture also checks the group and empty-room constraints,
+same-seed replay at 2×, and sound coverage. The scene fixture exercises the
+localized cue through the configured preview. These tests cover G-05, G-06 and
+the approved S-03 direction; the countermeasure is tracked separately in #38.
 
 ## Live producer observations (#39)
 
@@ -289,7 +320,7 @@ sources are disabled. Camera and audio coverage are independent.
   physical gesture performed on that tick. A missing marker means there is no
   current camera evidence; do not infer a destination or retain a live marker.
 - Call `take_audible_events()` after each advance to consume the ordered batch
-  of authorized ring cues once. Each contains only the cue kind, house audio
+  of authorized ring and knock cues once. Each contains only the cue kind, house audio
   source, occurrence tick, and room/cell. `current` means the cue occurred on
   the latest simulation tick; `stale` is an earlier cue delivered in this batch,
   not an ongoing sound. Multiple rings can occur before a read.
@@ -300,7 +331,7 @@ sources are disabled. Camera and audio coverage are independent.
   history. The projector provides no playback or missed-speech lookup.
 
 The live dollhouse (#40/#42) uses `camera_snapshot()` for its current marker set
-and consumes `take_audible_events()` for the localized ring cue. It does not
+and consumes `take_audible_events()` for localized sound cues. It does not
 consume speech evidence.
 
 ```sh
