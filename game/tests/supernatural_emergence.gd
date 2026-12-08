@@ -1,0 +1,159 @@
+extends SceneTree
+
+const Runtime = preload("res://simulation/contestant_runtime.gd")
+const Scheduler = preload("res://simulation/event_scheduler.gd")
+const Loader = preload("res://simulation/scenario_loader.gd")
+const Projector = preload("res://observation/observation_projector.gd")
+const House = preload("res://simulation/house_layout.gd")
+
+const TICK_USEC := 100
+const A := &"test_a"
+const PARLOR := &"parlor"
+const STUDY := &"study"
+const PHONE := Vector3i(-2, 0, 1)
+const PREPARATIONS := {
+	"thermostat_rooms": [PARLOR, STUDY],
+	"telephone": {"cell": PHONE, "disconnected": true, "ringer_prepared": true},
+}
+const ANOMALOUS := Runtime.RingAppraisal.ANOMALOUS
+const STAGED := Runtime.RingAppraisal.STAGED
+const UNEXPLAINED := Runtime.RingAppraisal.UNEXPLAINED
+
+var _failures := 0
+var _cast: Dictionary[StringName, Dictionary]
+
+
+func _initialize() -> void:
+	var loaded := Loader.load_file(Loader.DEFAULT_PATH)
+	if not loaded.error.is_empty():
+		push_error(loaded.error)
+		quit(1)
+		return
+	_cast = loaded.scenario.cast
+	_test_no_emotional_input()
+	_test_house_and_local_input()
+	_test_seeded_emergence()
+	if _failures == 0:
+		print("PASS: seeded private emergence, localized conditions, belief, and observation isolation")
+	quit(0 if _failures == 0 else 1)
+
+
+func _fixture(seed_value: int, cast: Dictionary[StringName, Dictionary]) -> Dictionary:
+	var trace: Array[Dictionary] = []
+	var clock := Scheduler.new(seed_value, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
+	var projector := Projector.new(House.ROOMS.keys(), House.ROOMS.keys())
+	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front", PREPARATIONS, projector)
+	return {"clock": clock, "runtime": runtime, "trace": trace}
+
+
+func _test_no_emotional_input() -> void:
+	var fixture := _fixture(21, {&"test_b": _cast[&"test_b"]})
+	var runtime: Runtime = fixture.runtime
+	runtime.perceive_event(PHONE, Runtime.Cue.ANOMALOUS_EVIDENCE, [&"test_b"])
+	runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
+	runtime.queue_telephone_ring()
+	fixture.clock.advance(TICK_USEC)
+	var sounds := runtime.take_audible_events()
+	_check(sounds.size() == 1 and sounds[0].kind == &"telephone_ring"
+			and sounds[0].location.room_id == PARLOR, "an unwitnessed prepared ring is still house audio")
+	_check(runtime._actors[&"test_b"].supernatural_belief > 0
+			and runtime._emergence._room_energy == {PARLOR: 0, STUDY: 0}
+			and runtime._emergence._entity.is_empty() and _events(fixture, &"emergence_check").is_empty(),
+			"belief alone, an empty hot room and an unwitnessed ring cannot supply energy or a roll")
+
+
+func _test_house_and_local_input() -> void:
+	var fixture := _fixture(21, _cast)
+	var runtime: Runtime = fixture.runtime
+	runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
+	runtime.queue_temperature(STUDY, Runtime.Temperature.COLD)
+	fixture.clock.advance(2 * TICK_USEC)
+	var checks := _events(fixture, &"emergence_check")
+	_check(runtime._emergence._room_energy == {PARLOR: 2, STUDY: 2},
+			"accumulated stress supplies energy in each occupied room without a scare")
+	_check(not checks.is_empty() and checks[0].details.house_energy == 2
+			and checks[0].details.chance == 3,
+			"first chance uses the house total and one selected local concentration")
+
+
+func _run(seed_value: int, appraisal: Runtime.RingAppraisal, heat: bool, fast: bool = false) -> Dictionary:
+	var cast := _cast.duplicate(true)
+	cast[A]["ring_appraisal"] = appraisal
+	var fixture := _fixture(seed_value, cast)
+	var runtime: Runtime = fixture.runtime
+	var clock: Scheduler = fixture.clock
+	var elapsed := TICK_USEC
+	if fast:
+		clock.set_speed(Scheduler.Speed.FAST)
+		elapsed /= 2
+	if heat:
+		runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
+	clock.set_paused(true)
+	clock.advance(10 * TICK_USEC)
+	_check(clock.current_tick() == 0 and runtime._emergence._room_energy.is_empty(),
+			"paused wall time does not update emergence")
+	clock.set_paused(false)
+
+	var frames: Array[Dictionary] = []
+	var audio: Array[Dictionary] = []
+	var energy: Array[Dictionary] = []
+	for tick in range(1, 19):
+		if tick == 4:
+			runtime.queue_telephone_ring()
+		if tick == 5 and heat:
+			runtime.queue_temperature(PARLOR, Runtime.Temperature.COMFORTABLE)
+		clock.advance(elapsed)
+		frames.append(runtime.camera_snapshot())
+		audio.append_array(runtime.take_audible_events())
+		energy.append(runtime._emergence._room_energy.duplicate())
+	return {"trace": fixture.trace, "entity": runtime._emergence._entity, "energy": energy,
+		"frames": frames, "audio": audio, "history": runtime._observations.attended_speech_history()}
+
+
+func _test_seeded_emergence() -> void:
+	var comfortable := _run(21, STAGED, false)
+	_check(comfortable.energy[2][PARLOR] == 0 and comfortable.energy[3][PARLOR] == 2,
+			"an acute startle supplies energy even when the only witness suspects staging")
+	var hot := _run(23, ANOMALOUS, true)
+	var unexplained := _run(23, UNEXPLAINED, true)
+	var miss := _run(8, ANOMALOUS, true)
+	var checks := _events(hot, &"emergence_check")
+	var unassisted_checks := _events(unexplained, &"emergence_check")
+	_check(checks.size() == 4 and unassisted_checks.size() >= 4,
+			"the house checks once per eligible tick and stops rolling after emergence")
+	if checks.size() != 4 or unassisted_checks.size() < 4:
+		return
+	var check: Dictionary = checks[3].details
+	var unassisted: Dictionary = unassisted_checks[3].details
+	_check(check.house_energy == 11 and check.room_energy == {PARLOR: 11, STUDY: 0}
+			and unassisted.room_energy == check.room_energy and hot.energy[3] == check.room_energy,
+			"chronic pressure builds up locally; the amplified ring adds to it and emergence spends none")
+	_check(check.roll == 25 and unassisted.roll == 25 and check.chance == 27
+			and unassisted.chance == 22 and check.local_believers == 1
+			and unassisted.local_believers == 0,
+			"belief changes the chance, without changing the emotional contribution or seeded roll")
+	var creations := _events(hot, &"entity_emerged")
+	_check(hot.entity == {"emerged_tick": 4, "origin_room": PARLOR, "imprint_cell": PHONE}
+			and creations.size() == 1 and creations[0].tick == 4 and creations[0].details == hot.entity
+			and unexplained.entity.get("emerged_tick", 0) != 4
+			and miss.energy[3] == hot.energy[3] and miss.entity.is_empty(),
+			"only the successful seeded check creates an entity; the same pressure can produce none")
+	_check(hot == _run(23, ANOMALOUS, true, true), "the same seed and orders replay at either speed")
+	_check(hot.energy.back() == {PARLOR: 0, STUDY: 0},
+			"pressure dissipates under relief without erasing the private emergence record")
+	_check(hot.audio == [{"kind": &"telephone_ring", "source": Projector.HOUSE_AUDIO, "tick": 4,
+		"location": {"room_id": PARLOR, "cell": PHONE}, "freshness": &"current"}]
+			and hot.audio == miss.audio and hot.frames == miss.frames and hot.history.is_empty(),
+			"no genuine event or private announcement is projected before or during emergence")
+	if _failures == 0:
+		print("Fixture: tick 4 seed 23 rolled 25 (chance 27 with belief, 22 without); seed 8 stayed entity-free.")
+
+
+func _events(fixture: Dictionary, kind: StringName) -> Array:
+	return fixture.trace.filter(func(entry: Dictionary) -> bool: return entry.kind == kind)
+
+
+func _check(passed: bool, description: String) -> void:
+	if not passed:
+		_failures += 1
+		push_error("FAIL: " + description)

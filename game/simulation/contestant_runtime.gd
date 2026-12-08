@@ -4,6 +4,7 @@ extends RefCounted
 const Scheduler = preload("res://simulation/event_scheduler.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
+const SupernaturalEmergence = preload("res://simulation/supernatural_emergence.gd")
 
 enum Motive { UNDERSTAND_CUE, KEEP_DISTANCE }
 # These describe perceived cues, not the true cause of an event.
@@ -36,6 +37,7 @@ var _temperatures: Dictionary[StringName, Temperature] = {}
 var _telephone: Dictionary
 var _last_ring: Dictionary = {}
 var _observations: ObservationProjector
+var _emergence: SupernaturalEmergence
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -45,6 +47,7 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 	_clock = clock
 	_exit_id = exit_id
 	_observations = observations if observations != null else ObservationProjector.new([], [])
+	_emergence = SupernaturalEmergence.new(clock)
 	# Installed capabilities are supplied at setup; live commands cannot add them.
 	for room: StringName in preparations.get("thermostat_rooms", []):
 		if House.ROOMS.has(room):
@@ -209,6 +212,7 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 
 
 func _startle(actor: Dictionary, cell: Vector3i, spike: int, cue: Cue) -> void:
+	_emergence._record_startle(cell, spike)
 	if spike >= actor.fear:
 		actor.fear = spike
 		actor.fear_tick = _clock.current_tick()
@@ -234,10 +238,18 @@ func _update_condition(actor: Dictionary) -> void:
 
 
 func _step() -> void:
+	var stress_by_room: Dictionary[StringName, int] = {}
+	var believers_by_room: Dictionary[StringName, int] = {}
 	# Snapshot the active IDs in cast order so arrivals can remove actors safely.
 	for id: StringName in _actors.keys():
 		var actor: Dictionary = _actors[id]
 		_update_condition(actor)
+		# Same pre-movement occupancy as thermal exposure. Archived contestants
+		# supply neither pressure nor belief on later ticks.
+		var room := House.room_at(actor.cell)
+		stress_by_room[room] = stress_by_room.get(room, 0) + actor.stress
+		if actor.supernatural_belief > 0:
+			believers_by_room[room] = believers_by_room.get(room, 0) + 1
 		var route: Array[Vector3i] = actor.route
 		if not route.is_empty():
 			actor.cell = route.pop_front()
@@ -258,6 +270,7 @@ func _step() -> void:
 			_departed[id] = actor
 			_actors.erase(id)
 	_trace_state()
+	_emergence._step(stress_by_room, believers_by_room)
 	_clock.schedule_autonomous(_clock.current_tick() + 1, _step)
 
 
@@ -297,7 +310,7 @@ func _choose(actor: Dictionary) -> StringName:
 					and House.room_at(start) == House.room_at(cue)):
 				_show_gesture(actor, &"turns_toward_sound")
 			_begin(actor, activity, reaction)
-			return
+			return &"investigate_perceived_cue" if activity == &"investigate" else &"avoid_perceived_cue"
 
 	var rest: bool = actor.rest_next
 	# A contestant at an ordinary activity break can visibly respond to

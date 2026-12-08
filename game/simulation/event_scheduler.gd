@@ -42,6 +42,10 @@ func current_tick() -> int:
 	return _tick
 
 
+func _initial_seed() -> int:
+	return _rng.seed
+
+
 func set_paused(paused: bool) -> void:
 	if not _advancing:
 		_paused = paused
