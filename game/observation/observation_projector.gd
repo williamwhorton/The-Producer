@@ -45,6 +45,8 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 					observation["gesture"] = &"rubs_arms"
 				&"turns_toward_sound":
 					observation["gesture"] = &"turns_toward_sound"
+				&"raises_hands":
+					observation["gesture"] = &"raises_hands"
 		contestants.append(observation)
 	return {"tick": tick, "contestants": contestants}
 

@@ -303,7 +303,41 @@ to the heated room as soon as in seed 1181, which stays entity-free through
 tick 20. The headless fixture also checks the group and empty-room constraints,
 same-seed replay at 2×, and sound coverage. The scene fixture exercises the
 localized cue through the configured preview. These tests cover G-05, G-06 and
-the approved S-03 direction; the countermeasure is tracked separately in #38.
+the approved S-03 direction.
+
+## Contestant counterplay (#38)
+
+An unexplained knock uses ordinary startle appraisal and records what the
+source-room witness heard, without revealing who caused it. At their next
+decision break, a distance-seeking contestant can take refuge while a curious
+one can take the existing route to an investigation lead. The preview gives
+`test_b` the curious motive and leaves `test_a` distance-seeking.
+
+On reaching a knock lead, a contestant with two retained firsthand knock
+memories from distinct ticks in that room tries a provisional ward: they raise
+their hands. The attempt quiets this territorial entity for the next eight
+ticks if it's in that room and another contestant is still there at the end of
+the tick. The companion need not share the investigator's knowledge. A lone
+attempt grants no protection. The ward neither removes the entity nor changes
+psychic energy, and an active ward can't be extended. This is a prototype
+countermeasure under G-02/G-06/G-07, with no final ritual or balance implied.
+
+Cameras can show **Raises hands** regardless of the result. The cause of the
+knock, private memories, investigation route, and ward outcome stay in the
+simulation. Only authorized camera motion, gestures and house sound cues
+reach the preview.
+
+```sh
+godot --headless --path game --script res://tests/contestant_counterplay.gd
+godot --path game --script res://tests/live_interventions.gd
+```
+
+The seed-21 fixture heats the Parlor on tick 1, then issues no more orders.
+On tick 16, `test_a` avoids a knock while `test_b` investigates. `test_b` tries
+the ward alone on tick 24 and with company on tick 36. Knocks continue after
+the first attempt, are suppressed on ticks 37–44, and return on tick 46.
+The fixture also checks replay at 2× and a synthetic run without any cameras
+or microphones, where the simulation resolves identically with no public evidence.
 
 ## Live producer observations (#39)
 

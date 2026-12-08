@@ -8,7 +8,7 @@ const SupernaturalEmergence = preload("res://simulation/supernatural_emergence.g
 
 enum Motive { UNDERSTAND_CUE, KEEP_DISTANCE }
 # These describe perceived cues, not the true cause of an event.
-enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING }
+enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING, UNEXPLAINED_KNOCK }
 enum Temperature { COMFORTABLE, HOT, COLD }
 enum RingAppraisal { UNEXPLAINED, ANOMALOUS, STAGED }
 
@@ -30,6 +30,9 @@ const _DEFAULT_STAY_MOTIVATION := 3
 const _DISTRUST_WEIGHT := 2
 # Leave a few quiet ticks between attempts; this is a cadence, not an energy cost.
 const _KNOCK_INTERVAL := 4
+# Prototype ward: extend a territorial entity's existing reluctance around
+# groups, long enough to matter after the companion leaves.
+const _WARD_TICKS := 8
 
 var _clock: Scheduler
 var _exit_id: StringName
@@ -41,6 +44,7 @@ var _last_ring: Dictionary = {}
 var _observations: ObservationProjector
 var _emergence: SupernaturalEmergence
 var _next_knock_tick := 0
+var _ward_until_tick := 0
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -153,7 +157,9 @@ func _step_entity() -> void:
 	# The entity tries to drive off a lone intruder but keeps quiet around
 	# groups. It cannot act outside the room that shaped it.
 	var reason: StringName
-	if witnesses.is_empty():
+	if tick < _ward_until_tick:
+		reason = &"ward_active"
+	elif witnesses.is_empty():
 		reason = &"territory_empty"
 	elif witnesses.size() > 1:
 		reason = &"avoid_group"
@@ -166,7 +172,7 @@ func _step_entity() -> void:
 		_clock._trace(&"entity_action", {"event": event, "reason": &"repel_lone_intruder",
 			"emerged_tick": entity.emerged_tick})
 		_observations._capture_sound(event, tick)
-		perceive_event(cell, Cue.STARTLE, witnesses)
+		perceive_event(cell, Cue.UNEXPLAINED_KNOCK, witnesses)
 		return
 	_clock._trace(&"entity_wait", {"room": room, "reason": reason})
 
@@ -222,7 +228,7 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 		entry["reported_by"] = reported_by
 	memory.append(entry)
 	match cue:
-		Cue.STARTLE:
+		Cue.STARTLE, Cue.UNEXPLAINED_KNOCK:
 			var spike := _LOADED_STARTLE if actor.stress > _NATURAL_BASELINE else _UNLOADED_STARTLE
 			_startle(actor, cell, spike, cue)
 		Cue.ANOMALOUS_EVIDENCE:
@@ -307,6 +313,14 @@ func _step() -> void:
 			}
 			_departed[id] = actor
 			_actors.erase(id)
+	# Resolve against end-of-tick positions, independent of the order in which
+	# the investigator and a possible companion moved.
+	for id: StringName in _actors:
+		var actor: Dictionary = _actors[id]
+		if actor.route.is_empty() and actor.has("knock_lead"):
+			var lead: Vector3i = actor.knock_lead
+			actor.erase("knock_lead")
+			_finish_knock_investigation(id, actor, lead)
 	_trace_state()
 	_emergence._step(stress_by_room, believers_by_room)
 	_clock.schedule_autonomous(_clock.current_tick() + 1, _step)
@@ -348,6 +362,8 @@ func _choose(actor: Dictionary) -> StringName:
 					and House.room_at(start) == House.room_at(cue)):
 				_show_gesture(actor, &"turns_toward_sound")
 			_begin(actor, activity, reaction)
+			if activity == &"investigate" and pending.kind == Cue.UNEXPLAINED_KNOCK:
+				actor["knock_lead"] = cue
 			return &"investigate_perceived_cue" if activity == &"investigate" else &"avoid_perceived_cue"
 
 	var rest: bool = actor.rest_next
@@ -360,6 +376,39 @@ func _choose(actor: Dictionary) -> StringName:
 	actor.rest_next = not rest
 	_begin(actor, &"rest" if rest else &"read", House.find_route(start, _REST if rest else _READ))
 	return routine_reason
+
+
+func _finish_knock_investigation(id: StringName, actor: Dictionary, lead: Vector3i) -> void:
+	var room := House.room_at(lead)
+	# Two firsthand knocks in this room on different ticks justify trying the
+	# ward. Neither a startle of another kind nor a secondhand claim counts.
+	var heard_tick := -1
+	for entry: Dictionary in actor.memory:
+		if (entry.cue != Cue.UNEXPLAINED_KNOCK or entry.has("reported_by")
+				or House.room_at(entry.cell) != room):
+			continue
+		if heard_tick != -1 and heard_tick != entry.tick:
+			_attempt_ward(id, actor, room)
+			return
+		heard_tick = entry.tick
+
+
+func _attempt_ward(id: StringName, actor: Dictionary, room: StringName) -> void:
+	_show_gesture(actor, &"raises_hands")
+	var tick := _clock.current_tick()
+	var reason: StringName
+	if _emergence._entity.get("origin_room") != room:
+		reason = &"no_entity_here"
+	elif _room_witnesses(room).size() < 2:
+		reason = &"alone"
+	elif tick < _ward_until_tick:
+		reason = &"already_warded"
+	else:
+		# The entity has already acted this tick. Suppress the next eight
+		# opportunities without changing energy, emergence, or persistence.
+		_ward_until_tick = tick + 1 + _WARD_TICKS
+		reason = &"territorial_entity_suppressed"
+	_clock._trace(&"ward_attempt", {"contestant_id": id, "room": room, "reason": reason})
 
 
 func _show_gesture(actor: Dictionary, gesture: StringName) -> void:
