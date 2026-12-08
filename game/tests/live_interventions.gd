@@ -34,6 +34,7 @@ func _run() -> void:
 	if _failures == 0:
 		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
 		print("PASS: the configured scene shows an unexplained localized knock without producer orders")
+		print("PASS: the configured scene projects the ward gesture without exposing its result")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -186,6 +187,20 @@ func _check_knock() -> void:
 	_main._process(STEP)
 	_main._process(STEP)
 	_check(not knock.visible and _main._clock.current_tick() == 13, "the cue fades as time continues")
+
+	for tick in range(14, 47):
+		_main._process(STEP)
+		if tick == 24 or tick == 36:
+			_check(_gesture(B) == "Raises hands" and _action.item_count == 4,
+					"both attempts show only a physical gesture and no producer control")
+			await process_frame
+			await process_frame
+		if tick == 27 or tick == 46:
+			_check(knock.visible, "knocks continue after failure and return after suppression")
+			await process_frame
+			await process_frame
+		if tick >= 38 and tick <= 44:
+			_check(not knock.visible, "the successful attempt leaves the room quiet")
 
 
 func _advance_until_gesture(text: String) -> bool:

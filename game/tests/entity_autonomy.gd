@@ -78,7 +78,7 @@ func _test_manifestation(run: Dictionary, control: Dictionary) -> void:
 	var perceptions := _events(run, &"perception")
 	var expected_witnesses: Array[StringName] = [B]
 	_check(not perceptions.is_empty() and perceptions[0].tick == 11
-			and perceptions[0].details.cell == cell and perceptions[0].details.cue == "STARTLE"
+			and perceptions[0].details.cell == cell and perceptions[0].details.cue == "UNEXPLAINED_KNOCK"
 			and perceptions[0].details.witnesses == expected_witnesses,
 			"only the lone Parlor occupant perceives an ordinary unexplained startle")
 	_check(not run.sounds.is_empty() and run.sounds[0] ==

@@ -79,6 +79,8 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 				gesture.text = "Rubs arms"
 			&"turns_toward_sound":
 				gesture.text = "Turns toward sound"
+			&"raises_hands":
+				gesture.text = "Raises hands"
 			_:
 				gesture.text = ""
 

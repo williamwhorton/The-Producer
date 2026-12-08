@@ -41,7 +41,8 @@ func _ready() -> void:
 	var parameters: Dictionary = result.scenario.parameters
 	var projector := ObservationProjector.new(result.scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
-	_runtime = ContestantRuntime.new(result.scenario.cast, _clock, {}, {}, {},
+	var motives := {&"test_b": ContestantRuntime.Motive.UNDERSTAND_CUE}
+	_runtime = ContestantRuntime.new(result.scenario.cast, _clock, motives, {}, {},
 			parameters.required_exit_id, PREPARATIONS, projector)
 
 	var show_navigation := "--show-navigation" in OS.get_cmdline_user_args()
