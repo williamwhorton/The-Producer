@@ -243,6 +243,37 @@ post-departure isolation, invalid commands and recovery via both comfort reset
 and leaving the room. All numbers and room-level hearing are fixture choices.
 P1 floorboards, P4 popping bulb and P5 overnight placement remain separate slices.
 
+## Private supernatural emergence (#36)
+
+The live runtime evaluates emergence once per simulation tick after live
+orders and contestant updates. It uses the stress of active occupants in their
+pre-movement rooms, plus the intensity of actually witnessed acute startles
+at the cue's source. An unwitnessed phone ring is still audible to the house
+microphones, but supplies no psychic input. Fearful skeptics contribute too;
+only belief in a haunting facilitates emergence.
+
+The provisional fixture loses one prior energy point per room per tick (floor
+zero), then adds the current stress and acute contributions. Only rooms with
+positive energy are eligible: select the highest local energy plus five points
+per local believer, breaking ties in house layout order. The house total plus
+that local score gives the percentage chance, capped at 35%. A separate RNG
+derived from the scheduler seed leaves contestant route tie-breaks intact.
+One successful roll records an entity, its origin room, and the last witnessed
+startle cell in that room if present. The simple place imprint can outlast
+the buildup. Emergence doesn't spend energy, and there is no spend operation
+for future manifestations. Entity behavior belongs to #37; anchoring and the
+season result are separate. There is no player-facing emergence feedback.
+
+```sh
+godot --headless --path game --script res://tests/supernatural_emergence.gd
+```
+
+The authored-house fixture sets the Parlor to hot on tick 1, rings the prepared
+phone on tick 4, and restores comfort on tick 5. Seed 23 rolls 25 on tick 4;
+the chance is 27 with belief and 22 without it. Seed 8 under identical
+conditions produces no entity in the 18-tick window. Also check the `PASS` line
+for same-seed replay at 2×, localized contribution and no observation leaks.
+
 ## Live producer observations (#39)
 
 For each simulation run, the application can provide a new

@@ -112,10 +112,10 @@ func _test_trace(scenario: Dictionary) -> void:
 
 	var first_tick := trace.filter(func(entry: Dictionary) -> bool: return entry.tick == 1)
 	var kinds := first_tick.map(func(entry: Dictionary) -> StringName: return entry.kind)
-	_check(kinds == [&"live_trigger", &"perception", &"live_trigger", &"autonomous_event",
-		&"random_draw", &"decision", &"decision", &"contestant_state"],
-		"the accepted ring, rejected setpoint, seeded draw and decisions are recorded in order")
-	if kinds.size() != 8:
+	_check(kinds.slice(0, 9) == [&"live_trigger", &"perception", &"live_trigger", &"autonomous_event",
+		&"random_draw", &"decision", &"decision", &"contestant_state", &"emergence_check"],
+		"trigger, perception, decisions and the emergence check run in order")
+	if kinds.size() < 9:
 		return
 	_check(trace[0].kind == &"run" and trace[0].details.seed == 21,
 			"trace identifies its seed before simulation work")
@@ -125,7 +125,8 @@ func _test_trace(scenario: Dictionary) -> void:
 	var investigate: Dictionary = first_tick[5].details
 	var leave: Dictionary = first_tick[6].details
 	_check(investigate.contestant_id == A and investigate.activity == &"investigate"
-		and investigate.reason == &"investigate_perceived_cue" and investigate.cue == PHONE_CELL
+		and investigate.reason == &"investigate_perceived_cue"
+		and investigate.cue == {"cell": PHONE_CELL, "kind": Runtime.Cue.TELEPHONE_RING}
 		and investigate.route.size() == 1, "A's decision retains the cue and chosen lead")
 	_check(leave.contestant_id == B and leave.activity == &"leave"
 		and leave.reason == &"distrust_and_stress_outweigh_staying" and leave.staging_suspicion == 1
@@ -134,7 +135,7 @@ func _test_trace(scenario: Dictionary) -> void:
 
 	var other := _run(scenario, 22, true)
 	var other_tick: Array = other.trace.filter(func(entry: Dictionary) -> bool: return entry.tick == 1)
-	_check(other_tick.size() == 8 and other_tick[4].details.value != first_tick[4].details.value
+	_check(other_tick.size() >= 9 and other_tick[4].details.value != first_tick[4].details.value
 		and other_tick[5].details.activity == investigate.activity
 		and other_tick[5].details.route != investigate.route, "another seed changes the tied lead, not the motive")
 
@@ -143,7 +144,8 @@ func _test_trace(scenario: Dictionary) -> void:
 	_check(initial[A].memory.is_empty() and state[A].memory.size() == 2 and state[B].memory.size() == 2
 		and state[A].fear == 2 and state[A].supernatural_belief == 1 and state[B].staging_suspicion == 1
 		and state[A].route == investigate.route, "historical snapshots retain detached private values and routes")
-	_check(trace.back().details == run.final_state and run.final_state.departed.has(B),
+	var states := trace.filter(func(entry: Dictionary) -> bool: return entry.kind == &"contestant_state")
+	_check(states.back().details == run.final_state and run.final_state.departed.has(B),
 			"the ordered trace ends with the actual final state, including departure")
 	_check(run.camera[1].contestants[1] == {"contestant_id": B, "source": Projector.HOUSE_CAMERAS,
 		"tick": 1, "location": {"room_id": &"study", "cell": scenario.cast[B].start_cell},
