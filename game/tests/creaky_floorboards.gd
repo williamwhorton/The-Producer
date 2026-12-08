@@ -29,8 +29,9 @@ func _initialize() -> void:
 			"no creaks without prepared boards, and no projection without source-room audio coverage")
 	_check(covered.states == uncovered.states and covered.cameras == control.cameras,
 			"audio coverage does not change contestants' hearing, and appraisal does not script movement")
-	_check(covered.states[1][WALKER].memory.back().cell == FIRST_BOARD
-			and covered.states[1][NEARBY].memory.back().cue == Runtime.Cue.FLOORBOARD_CREAK
+	var first_memory := [{"tick": 2, "cell": FIRST_BOARD, "cue": Runtime.Cue.FLOORBOARD_CREAK}]
+	_check(covered.states[1][WALKER].memory == first_memory
+			and covered.states[1][NEARBY].memory == first_memory
 			and covered.states[1][WALKER].fear == 1 and covered.states[1][NEARBY].fear == 1,
 			"the stepper and a nearby occupant privately appraise the first audible cue")
 	_check(covered.states[4][WALKER].memory.size() == 3
@@ -73,11 +74,21 @@ func _run(prepared: bool, audio_rooms: Array, fast: bool) -> Dictionary:
 		clock.set_speed(Scheduler.Speed.FAST)
 	var elapsed := TICK_USEC / 2 if fast else TICK_USEC
 	var result := {"sounds": [], "states": [], "cameras": []}
+	# Control occupancy and steps here; the live scene separately exercises
+	# unmodified seed-driven routes over its board.
+	runtime._actors[WALKER].ordinary_dwell = 5
+	runtime._actors[NEARBY].ordinary_dwell = 3
+	runtime._actors[DISTANT].ordinary_dwell = 5
 	for tick in range(1, 6):
+		if tick == 2:
+			runtime._actors[WALKER].route.assign([
+				FIRST_BOARD, Vector3i(-3, 0, 0), SECOND_BOARD, Vector3i(-1, 0, 0)])
+		if tick == 4:
+			runtime._actors[NEARBY].route.assign([Vector3i(-3, 0, 0), SECOND_BOARD])
 		clock.advance(elapsed)
 		var sounds := runtime.take_audible_events()
 		if tick == 1:
-			_check(sounds.is_empty(), "choosing a route without moving is silent")
+			_check(sounds.is_empty(), "dwelling on a board without moving is silent")
 		result.sounds.append_array(sounds)
 		result.states.append(runtime._actors.duplicate(true))
 		result.cameras.append(runtime.camera_snapshot())

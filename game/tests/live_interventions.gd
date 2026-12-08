@@ -6,6 +6,7 @@ const STEP := Main.TICK_USEC / 1_000_000.0
 const PARLOR := &"parlor"
 const A := &"test_a"
 const B := &"test_b"
+const WARD_SEED := 10
 
 var _failures := 0
 var _main: Main
@@ -67,9 +68,9 @@ func _check_creak() -> void:
 	# Advance the regular preview, with no producer orders or injected perceptions.
 	var creak: Label3D = _world.get_node("CreakCue")
 	var board := Vector3(-1.5, 0, 0)
-	var crossing_ticks := [5, 8, 11, 14]
+	var crossing_ticks := [5, 10, 21, 24, 29]
 	_check(not creak.visible, "the prepared board is silent at launch")
-	for tick in range(1, 17):
+	for tick in range(1, 41):
 		var previous_a := _marker(A).position
 		var previous_b := _marker(B).position
 		_main._process(STEP)
@@ -134,9 +135,10 @@ func _check_temperature() -> Vector3:
 			and _devices.text.begins_with("Thermostat: Hot"),
 			"only the uncancelled heat order executes on the first tick after resume")
 	_main._process(STEP)
-	var ordinary_step := _marker(A).position
 	_check(_gesture(A).is_empty() and _gesture(B).is_empty(),
 			"an immediate setpoint change is not an immediate camera reaction")
+	_main._process(STEP)
+	var ordinary_step := _marker(A).position
 	_check(_advance_until_gesture("Fans self"), "sustained heat can produce a visible action")
 
 	_pick(_action, &"cold")
@@ -179,9 +181,9 @@ func _check_ring(ordinary_step: Vector3) -> void:
 			and _main._runtime._observations.attended_speech_history().is_empty(),
 			"the scene consumes the cue once without generating a call or transcript")
 	_main._process(STEP)
-	_check(_marker(A).position != ordinary_step,
-			"the witness takes a different projected step than on the ordinary route")
 	_main._process(STEP)
+	_check(_marker(A).position != ordinary_step,
+			"the witness changes course rather than following the whole ordinary route")
 	_check(not _ring.visible, "the brief ring cue expires")
 
 	var speed: OptionButton = _main.get_node("HouseHUD/TimeControls/Speed")
@@ -193,39 +195,42 @@ func _check_ring(ordinary_step: Vector3) -> void:
 
 
 func _check_knock() -> void:
+	# Match the counterplay regression seed for its known lone and paired attempts.
+	_main._clock._rng.seed = WARD_SEED
+	_main._runtime._emergence._rng.seed = WARD_SEED ^ _main._runtime._emergence._SEED_SALT
 	var knock: Label3D = _world.get_node("KnockCue")
 	await _select_floor(Vector3(-1.60, 0, 0.85))
 	_click(_pause)
 	_pick(_action, &"hot")
 	_click(_confirm)
 	_click(_pause)
-	for tick in range(10):
+	for tick in range(6):
 		_main._process(STEP)
 		_check(not knock.visible, "the heat order and silent emergence show no knock")
 	await process_frame
 	_main._process(STEP)
 	_check(knock.visible and knock.text == "KNOCK!" and not _ring.visible
-			and knock.position.is_equal_approx(Vector3(-2.5, 1.55, 0))
+			and knock.position.is_equal_approx(Vector3(-1.5, 1.55, 1))
 			and _main._pending_orders.is_empty() and _action.item_count == 5,
-			"tick 11 shows a localized knock with the existing intervention menu and no pending orders")
+			"tick 7 shows a localized knock with the existing intervention menu and no pending orders")
 	await process_frame
 	await process_frame
 	_main._process(STEP)
 	_main._process(STEP)
-	_check(not knock.visible and _main._clock.current_tick() == 13, "the cue fades as time continues")
+	_check(not knock.visible and _main._clock.current_tick() == 9, "the cue fades as time continues")
 
-	for tick in range(14, 47):
+	for tick in range(10, 47):
 		_main._process(STEP)
-		if tick == 24 or tick == 36:
+		if tick == 12 or tick == 37:
 			_check(_gesture(B) == "Raises hands" and _action.item_count == 5,
 					"both attempts show only a physical gesture and no producer control")
 			await process_frame
 			await process_frame
-		if tick == 27 or tick == 46:
+		if tick == 25 or tick == 46:
 			_check(knock.visible, "knocks continue after failure and return after suppression")
 			await process_frame
 			await process_frame
-		if tick >= 38 and tick <= 44:
+		if tick >= 38 and tick <= 45:
 			_check(not knock.visible, "the successful attempt leaves the room quiet")
 
 
