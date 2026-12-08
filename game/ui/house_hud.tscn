@@ -48,6 +48,30 @@ popup/item_1/id = 1
 popup/item_2/text = "Very Fast"
 popup/item_2/id = 2
 
+[node name="Interventions" type="VBoxContainer" parent="."]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -250.0
+offset_top = 68.0
+offset_right = -28.0
+mouse_filter = 2
+
+[node name="Heading" type="Label" parent="Interventions"]
+theme_override_colors/font_color = Color(0.96, 0.90, 0.78, 1)
+text = "PREPARED EFFECTS"
+
+[node name="Devices" type="Label" parent="Interventions"]
+
+[node name="Action" type="OptionButton" parent="Interventions"]
+
+[node name="Confirm" type="Button" parent="Interventions"]
+text = "Confirm order"
+
+[node name="Pending" type="OptionButton" parent="Interventions"]
+
+[node name="Cancel" type="Button" parent="Interventions"]
+text = "Cancel selected order"
+
 [node name="Footer" type="VBoxContainer" parent="."]
 anchor_top = 1.0
 anchor_bottom = 1.0

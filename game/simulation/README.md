@@ -195,7 +195,7 @@ Expect `PASS: autonomous voluntary departure, legal exit travel, and active-cast
 
 ## Prepared temperature and telephone ring (#35)
 
-The headless runtime takes setup-only `thermostat_rooms` and an optional single
+The runtime takes setup-only `thermostat_rooms` and an optional single
 `telephone` (cell, disconnected state and prepared independent ringer). The
 fixture models the physical means as installed capabilities. An unprepared room,
 unknown setpoint, invalid phone location, connected phone or missing ringer
@@ -223,7 +223,11 @@ Familiarity with the ring affects neither thermal load nor other cues.
 The ring enters each witness's existing private memory. Provisional appraisal
 preferences supplied by the cast fixture let one witness read the same sound
 as anomalous and another suspect staging; an unspecified preference leaves the
-cause unexplained. Existing motives and routes still govern decisions. The
+cause unexplained. Existing motives and routes still govern decisions. A
+witness who can act on the cue while still in the source room may visibly turn
+toward the sound before moving. An occupant who has built up thermal load can
+fan themselves or rub their arms when choosing their next ordinary activity.
+The gestures represent physical actions sampled on the tick they occur. The
 raw sound record and witness data remain inside the simulation. The audible
 projection below can report a covered ring; it creates no listening focus or
 transcript.
@@ -250,7 +254,8 @@ sources are disabled. Camera and audio coverage are independent.
 - After advancing the simulation, call `camera_snapshot()`. Its tick and
   detached contestant records replace the previous frame. Each marker contains
   only the contestant ID, camera source, tick, room/cell, and whether the
-  contestant actually moved on that tick. A missing marker means there is no
+  contestant actually moved on that tick. It can also show an allowlisted
+  physical gesture performed on that tick. A missing marker means there is no
   current camera evidence; do not infer a destination or retain a live marker.
 - Call `take_audible_events()` after each advance to consume the ordered batch
   of authorized ring cues once. Each contains only the cue kind, house audio
@@ -263,8 +268,9 @@ sources are disabled. Camera and audio coverage are independent.
   currently produces neither. The ring changes neither focus nor dialogue
   history. The projector provides no playback or missed-speech lookup.
 
-The live dollhouse (#40) uses `camera_snapshot()` for its current marker set.
-It does not consume audio or speech evidence.
+The live dollhouse (#40/#42) uses `camera_snapshot()` for its current marker set
+and consumes `take_audible_events()` for the localized ring cue. It does not
+consume speech evidence.
 
 ```sh
 timeout 60s godot --headless --path game --script res://tests/live_observations.gd

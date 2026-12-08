@@ -6,6 +6,7 @@ const NO_ROOM := &""
 const SELECTION_COLOR := Color("#a8814f")
 const STATIONARY_COLOR := Color("#dce8ee")
 const MOVING_COLOR := Color("#ffe297")
+const RING_DISPLAY_SECONDS := 1.0
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _contestant_markers: Dictionary[StringName, Node3D] = {}
@@ -13,6 +14,7 @@ var _selection_material := StandardMaterial3D.new()
 var _selected := NO_ROOM
 var _pending_click := false
 var _click_position := Vector2.ZERO
+var _ring_time_left := 0.0
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _initial_camera_size: float = _camera.size
@@ -60,18 +62,43 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 		marker.position = _cell_center(cell)
 
 		# Contestant routes can cross or share a cell. Stack the labels
-		# without displacing the projected positions.
+		# without displacing the projected positions. Reserve space for a gesture
+		# below each name when several contestants share a cell.
 		var label: Label3D = marker.get_node("Identity")
 		var rank: int = cell_counts.get(cell, 0)
-		label.offset.y = rank * 53.0
+		label.offset.y = rank * 100.0
 		cell_counts[cell] = rank + 1
 		label.modulate = MOVING_COLOR if entry.activity == &"moving" else STATIONARY_COLOR
+		var gesture: Label3D = marker.get_node("Gesture")
+		gesture.offset.y = label.offset.y - 42.0
+		match entry.get("gesture"):
+			&"fans_self":
+				gesture.text = "Fans self"
+			&"rubs_arms":
+				gesture.text = "Rubs arms"
+			&"turns_toward_sound":
+				gesture.text = "Turns toward sound"
+			_:
+				gesture.text = ""
 
 	for id: StringName in missing:
 		var marker: Node3D = _contestant_markers[id]
 		$Contestants.remove_child(marker)
 		marker.queue_free()
 		_contestant_markers.erase(id)
+
+
+func update_ring_cue(delta: float, events: Array[Dictionary]) -> void:
+	# There is one phone. A new captured ring restarts the visual cue at the
+	# source cell, even if several ticks elapsed before the next rendered frame.
+	for event: Dictionary in events:
+		if event.kind == &"telephone_ring":
+			$RingCue.position = _cell_center(event.location.cell) + Vector3.UP * 1.55
+			_ring_time_left = RING_DISPLAY_SECONDS
+			$RingCue.show()
+			return
+	_ring_time_left = maxf(0.0, _ring_time_left - delta)
+	$RingCue.visible = _ring_time_left > 0.0
 
 
 func _add_contestant_marker(id: StringName) -> Node3D:
@@ -88,6 +115,11 @@ func _add_contestant_marker(id: StringName) -> Node3D:
 	# This label represents the composite camera feed, even behind a prop.
 	label.no_depth_test = true
 	marker.add_child(label)
+	var gesture := label.duplicate() as Label3D
+	gesture.name = "Gesture"
+	gesture.text = ""
+	gesture.font_size = 36
+	marker.add_child(gesture)
 	return marker
 
 

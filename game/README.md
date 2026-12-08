@@ -41,6 +41,23 @@ godot --path game
 `res://main.tscn` is the configured entry point. No prior editor import,
 asset downloads, plugins, or runtime services are needed.
 
+### Prepared effects (#42)
+
+Select the exposed **Parlor** floor to see its thermostat setpoint and prepared
+disconnected phone. The **Study** has neither device. Choose **Set hot**,
+**Set cold**, **Set comfortable**, or **Ring disconnected phone**, then confirm.
+Each confirmed order retains its target and reaches the scheduler on the next
+running tick. While paused you can confirm several orders, choose any pending
+order and cancel it. Pending orders do not change setpoints, move contestants,
+or produce sound cues until the simulation resumes.
+
+The thermostat readout shows the producer's setpoint. Watch for **Fans self**
+or **Rubs arms** at a contestant's activity break after sustained exposure;
+changing the setpoint alone does not guarantee a visible response. The phone's
+**BRRING!** cue marks a captured house sound at the source, even if the Parlor is
+empty. A nearby witness may turn toward the sound and change course. These are
+visible actions; there are no private meters, audio playback, or call details.
+
 ### Static navigation preview (#29)
 
 ```sh
@@ -75,16 +92,16 @@ is not used at startup or offered as another playable property.
 
 | Path | Responsibility in this slice |
 | --- | --- |
-| `main.tscn`, `main.gd` | Load the authored scenario, drive the simulation clock, and send the known floor plan and latest camera observations to the world view. Route HUD time controls to the clock and room selection to the HUD. |
+| `main.tscn`, `main.gd` | Load the scenario and preview preparations, route HUD time and intervention orders to the runtime, and send the known floor plan and authorized observations to the world view. |
 | `observation/` | Project the producer-known floor plan and, separately, the runtime's [authorized live evidence](simulation/README.md#live-producer-observations-39) under ADR-0004/0005. |
 | `world/` | Preview geometry, observed contestant markers, camera, lighting, cutaway, picking and floor highlight. The adapter emits a room ID, not a collider or 3D position. |
-| `ui/` | Title, room label, controls hint, pause and speed controls; no world or domain script dependency. |
+| `ui/` | Room, prepared device and pending-order display; time and intervention controls without a world or domain script dependency. |
 | `scenarios/` | Local authored scenario input; no gameplay scene or saved state. |
 | `simulation/` | Scenario validation and [private seeded scheduler, authored house topology, routing, and contestant runtime](simulation/README.md). |
 | `persistence/` | Reserved for save/load and campaign state. No save API, format or storage is chosen or used. |
 
 The preview uses local Godot scenes/scripts only. It runs the authored cast's
-ordinary movement without player interventions. Marker removal is exercised by
+autonomous movement and decisions. Marker removal is exercised by
 the headless live-dollhouse test with a controlled
 [voluntary departure fixture](simulation/README.md#voluntary-departure-34).
 
@@ -111,6 +128,7 @@ godot --headless --path game --script res://tests/scheduler.gd
 godot --headless --path game --script res://tests/house_navigation.gd
 godot --headless --path game --script res://tests/scenario_loading.gd
 godot --headless --path game --script res://tests/live_dollhouse.gd
+godot --headless --path game --script res://tests/live_interventions.gd
 ```
 
 The first two commands should exit successfully without script/scene errors.
@@ -128,6 +146,10 @@ exit 0 and `PASS: authored and modified scenarios, reference and location valida
 The live-dollhouse test checks projected position and movement feedback, clock
 controls, private-state isolation and removal of a departed contestant's marker.
 Expect exit 0 and `PASS: live dollhouse positions and activity, time controls, and observation isolation`.
+The live-interventions test checks target availability, confirmation and
+cancellation, first-tick execution on resume, and source-projected ring and
+contestant reactions. Expect exit 0 and
+`PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions`.
 The disposable `spikes/` are not used as substitutes. Headless checks do not
 verify rendered output.
 To repeat the scene smoke test with graphics enabled and the route visible, run

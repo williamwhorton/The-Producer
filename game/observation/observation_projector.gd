@@ -30,13 +30,22 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 			continue
 		# A route names a destination and activity before the actor even moves.
 		# Cameras report physical movement, never the route or the decision behind it.
-		contestants.append({
+		var observation := {
 			"contestant_id": id,
 			"source": HOUSE_CAMERAS,
 			"tick": tick,
 			"location": {"room_id": room, "cell": cell},
 			"activity": &"moving" if actor.get("last_move_tick") == tick else &"stationary",
-		})
+		}
+		if actor.get("gesture_tick") == tick:
+			match actor.get("visible_gesture"):
+				&"fans_self":
+					observation["gesture"] = &"fans_self"
+				&"rubs_arms":
+					observation["gesture"] = &"rubs_arms"
+				&"turns_toward_sound":
+					observation["gesture"] = &"turns_toward_sound"
+		contestants.append(observation)
 	return {"tick": tick, "contestants": contestants}
 
 
