@@ -12,10 +12,11 @@ const TICK_USEC := 500_000
 const FAST_RATE := 2
 const VERY_FAST_RATE := 4
 const PREVIEW_SEED := 21
-# Use the prepared parlor devices from the #35 proof.
+# Prototype preparations installed before the live preview starts.
 const PREPARATIONS := {
 	"thermostat_rooms": [&"parlor"],
 	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
+	"creaky_cells": [Vector3i(-3, 0, 1)],
 }
 const SETPOINTS := {
 	&"hot": ContestantRuntime.Temperature.HOT,

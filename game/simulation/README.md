@@ -241,6 +241,21 @@ at 2× with the same tick inputs. Expected first-ring fear: 2 comfortable,
 5 hot and 5 cold; repeated hot ring: 4. Separate runs verify no-witness and
 post-departure isolation, invalid commands and recovery via both comfort reset
 and leaving the room. All numbers and room-level hearing are fixture choices.
+
+## Prepared creaky floorboards (#121)
+
+Setup can supply walkable `Vector3i` coordinates in `creaky_cells`. An actual
+step onto one of those cells emits one creak at the destination and movement
+tick. The hearing fixture uses occupants of the source room after that tick's
+movement, including the stepper. Each listener remembers the sound and can
+experience one point of brief unease on first exposure. Familiarity is private
+and specific to creaks; subsequent creaks are still heard and projected. This
+provisional appraisal adds no stress, pending reaction, or acute emergence input.
+
+House audio projects the cue only where authorized. The live preview has one
+prepared Parlor cell at `(-3, 0, 1)` and displays `CREAK` through its existing
+sound captions. Run the deterministic fixture with
+`godot --headless --path game --script res://tests/creaky_floorboards.gd`.
 P1 floorboards, P4 popping bulb and P5 overnight placement remain separate slices.
 
 ## Private supernatural emergence (#36)

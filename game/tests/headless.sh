@@ -40,6 +40,7 @@ check --script res://tests/contestant_perception.gd
 check --script res://tests/contestant_sharing.gd
 check --script res://tests/contestant_departure.gd
 check --script res://tests/prepared_effects.gd
+check --script res://tests/creaky_floorboards.gd
 check --script res://tests/supernatural_emergence.gd
 check --script res://tests/entity_autonomy.gd
 check --script res://tests/contestant_counterplay.gd
