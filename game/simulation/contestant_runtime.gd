@@ -8,7 +8,7 @@ const SupernaturalEmergence = preload("res://simulation/supernatural_emergence.g
 
 enum Motive { UNDERSTAND_CUE, KEEP_DISTANCE }
 # These describe perceived cues, not the true cause of an event.
-enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING, UNEXPLAINED_KNOCK }
+enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING, UNEXPLAINED_KNOCK, FLOORBOARD_CREAK }
 enum Temperature { COMFORTABLE, HOT, COLD }
 enum RingAppraisal { UNEXPLAINED, ANOMALOUS, STAGED }
 
@@ -39,6 +39,7 @@ var _exit_id: StringName
 var _actors: Dictionary[StringName, Dictionary] = {}
 var _departed: Dictionary[StringName, Dictionary] = {}
 var _temperatures: Dictionary[StringName, Temperature] = {}
+var _creaky_cells: Dictionary[Vector3i, bool] = {}
 var _telephone: Dictionary
 var _last_ring: Dictionary = {}
 var _observations: ObservationProjector
@@ -60,6 +61,9 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 		if House.ROOMS.has(room):
 			_temperatures[room] = Temperature.COMFORTABLE
 	_telephone = preparations.get("telephone", {}).duplicate()
+	for cell: Variant in preparations.get("creaky_cells", []):
+		if cell is Vector3i and House.is_walkable(cell):
+			_creaky_cells[cell] = true
 	for id: StringName in cast:
 		_actors[id] = {
 			"cell": cast[id].start_cell,
@@ -79,6 +83,7 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 			"thermal_load": _NATURAL_BASELINE,
 			"synthetic_pressure": _NATURAL_BASELINE,
 			"ring_familiarity": 0,
+			"creak_familiar": false,
 			"ring_appraisal": cast[id].get("ring_appraisal", RingAppraisal.UNEXPLAINED),
 			"supernatural_belief": 0,
 			"staging_suspicion": 0,
@@ -145,6 +150,13 @@ func _room_witnesses(room: StringName) -> Array[StringName]:
 		if House.room_at(_actors[id].cell) == room:
 			witnesses.append(id)
 	return witnesses
+
+
+func _creak(cell: Vector3i) -> void:
+	var room := House.room_at(cell)
+	var tick := _clock.current_tick()
+	_observations._capture_sound({"kind": &"floorboard_creak", "cell": cell, "tick": tick}, tick)
+	perceive_event(cell, Cue.FLOORBOARD_CREAK, _room_witnesses(room))
 
 
 func _step_entity() -> void:
@@ -250,15 +262,25 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 					actor.supernatural_belief = _EVIDENCE_SUPPORT
 				RingAppraisal.STAGED:
 					actor.staging_suspicion = _EVIDENCE_SUPPORT
+		Cue.FLOORBOARD_CREAK:
+			# A first creak can cause brief unease; familiar creaks still register.
+			# This ambient cue queues neither an acute startle nor a decision.
+			if not actor.creak_familiar:
+				_raise_fear(actor, 1)
+				actor.creak_familiar = true
 
 
 func _startle(actor: Dictionary, cell: Vector3i, spike: int, cue: Cue) -> void:
 	_emergence._record_startle(cell, spike)
+	_raise_fear(actor, spike)
+	# Only the latest perceived startle is pending at the next decision.
+	actor.pending_cue = {"cell": cell, "kind": cue}
+
+
+func _raise_fear(actor: Dictionary, spike: int) -> void:
 	if spike >= actor.fear:
 		actor.fear = spike
 		actor.fear_tick = _clock.current_tick()
-	# Only the latest perceived startle is pending at the next decision.
-	actor.pending_cue = {"cell": cell, "kind": cue}
 
 
 func _update_stress(actor: Dictionary) -> void:
@@ -284,8 +306,9 @@ func _step() -> void:
 	_step_entity()
 	var stress_by_room: Dictionary[StringName, int] = {}
 	var believers_by_room: Dictionary[StringName, int] = {}
-	# Snapshot the active IDs in cast order so arrivals can remove actors safely.
-	for id: StringName in _actors.keys():
+	var creaks: Array[Vector3i] = []
+	var departures: Array[StringName] = []
+	for id: StringName in _actors:
 		var actor: Dictionary = _actors[id]
 		_update_condition(actor)
 		# Same pre-movement occupancy as thermal exposure. Archived contestants
@@ -298,6 +321,8 @@ func _step() -> void:
 		if not route.is_empty():
 			actor.cell = route.pop_front()
 			actor["last_move_tick"] = _clock.current_tick()
+			if _creaky_cells.has(actor.cell):
+				creaks.append(actor.cell)
 		else:
 			var cue: Variant = actor.pending_cue
 			var reason := _choose(actor)
@@ -306,13 +331,20 @@ func _step() -> void:
 				"staging_suspicion": actor.staging_suspicion, "stress": actor.stress,
 				"stay_motivation": actor.stay_motivation})
 		if actor.activity == &"leave" and actor.route.is_empty():
-			actor["departure"] = {
-				"kind": &"voluntary_departure",
-				"tick": _clock.current_tick(),
-				"exit_id": _exit_id,
-			}
-			_departed[id] = actor
-			_actors.erase(id)
+			departures.append(id)
+	# Resolve footsteps after movement, while a departing contestant is still
+	# on the interior threshold. Hearing does not depend on cast iteration order.
+	for cell: Vector3i in creaks:
+		_creak(cell)
+	for id: StringName in departures:
+		var actor: Dictionary = _actors[id]
+		actor["departure"] = {
+			"kind": &"voluntary_departure",
+			"tick": _clock.current_tick(),
+			"exit_id": _exit_id,
+		}
+		_departed[id] = actor
+		_actors.erase(id)
 	# Resolve against end-of-tick positions, independent of the order in which
 	# the investigator and a possible companion moved.
 	for id: StringName in _actors:

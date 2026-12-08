@@ -18,7 +18,9 @@ var _sound_time_left: Dictionary[StringName, float] = {}
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _initial_camera_size: float = _camera.size
-@onready var _sound_labels := {&"telephone_ring": $RingCue, &"knock": $KnockCue}
+@onready var _sound_labels := {
+	&"telephone_ring": $RingCue, &"knock": $KnockCue, &"floorboard_creak": $CreakCue,
+}
 
 
 func _ready() -> void:
