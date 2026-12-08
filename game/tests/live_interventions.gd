@@ -1,0 +1,211 @@
+extends SceneTree
+
+const Main = preload("res://main.gd")
+const Runtime = preload("res://simulation/contestant_runtime.gd")
+const STEP := Main.TICK_USEC / 1_000_000.0
+const PARLOR := &"parlor"
+const A := &"test_a"
+const B := &"test_b"
+
+var _failures := 0
+var _main: Main
+var _action: OptionButton
+var _pending: OptionButton
+var _confirm: Button
+var _cancel: Button
+var _pause: Button
+var _devices: Label
+var _ring: Label3D
+var _world: Node3D
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	await _load_preview()
+	await _check_unavailable()
+	var ordinary_step := await _check_temperature()
+	await _load_preview()
+	await _check_ring(ordinary_step)
+	if _failures == 0:
+		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
+	quit(0 if _failures == 0 else 1)
+
+
+func _load_preview() -> void:
+	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+		push_error("Cannot load the configured main scene")
+		quit(1)
+		return
+	await scene_changed
+	_main = current_scene
+	_main.set_process(false)
+	_action = _main.get_node("HouseHUD/Interventions/Action")
+	_pending = _main.get_node("HouseHUD/Interventions/Pending")
+	_confirm = _main.get_node("HouseHUD/Interventions/Confirm")
+	_cancel = _main.get_node("HouseHUD/Interventions/Cancel")
+	_pause = _main.get_node("HouseHUD/TimeControls/Pause")
+	_devices = _main.get_node("HouseHUD/Interventions/Devices")
+	_world = _main.get_node("Dollhouse")
+	_ring = _world.get_node("RingCue")
+	await process_frame
+
+
+func _check_unavailable() -> void:
+	_check(_confirm.disabled and _action.disabled and _pending.disabled,
+			"the HUD needs a valid selected target and starts with an empty queue")
+	await _select_floor(Vector3(0.50, 0, 0))
+	_check(_confirm.disabled and _devices.text == "Thermostat: not prepared\nNo prepared phone here",
+			"Study is selectable but neither intervention is prepared there")
+	_main._confirm_action(&"hot")
+	_main._confirm_action(&"ring")
+	_main._show_room(&"unknown")
+	_main._confirm_action(&"cold")
+	_check(_main._pending_orders.is_empty(), "invalid targets cannot submit either intervention")
+
+
+func _check_temperature() -> Vector3:
+	await _select_floor(Vector3(-1.60, 0, 0.85))
+	_check(not _confirm.disabled and _action.item_count == 4
+			and _devices.text == "Thermostat: Comfortable\nDisconnected phone: ready",
+			"Parlor exposes the installed thermostat setpoint and ready phone")
+	_click(_pause)
+	_pick(_action, &"hot")
+	_main._confirm_action(&"unknown")
+	_check(_pending.disabled, "selecting an action is a draft and unknown actions do not queue")
+	_click(_confirm)
+	_pick(_action, &"cold")
+	_click(_confirm)
+	_pick(_action, &"ring")
+	_click(_confirm)
+	_check(_pending.item_count == 3 and not _cancel.disabled, "all confirmed orders are listed")
+	_pending.get_popup().index_pressed.emit(2)
+	_click(_cancel)
+	_pending.get_popup().index_pressed.emit(1)
+	_click(_cancel)
+	await _select_floor(Vector3(0.50, 0, 0))
+	_check(_pending.item_count == 1 and _pending.text == "Parlor: Set hot" and _confirm.disabled,
+			"changing selection leaves the confirmed target intact")
+	var initial := _main._runtime.camera_snapshot()
+	_main._process(STEP * 8)
+	_check(_main._runtime.camera_snapshot() == initial and not _ring.visible
+			and _main._runtime.thermostat_setting(PARLOR) == Runtime.Temperature.COMFORTABLE,
+			"pause freezes cameras and neither command executes while paused")
+	_click(_pause)
+	_check(_cancel.disabled, "cancellation is unavailable while running")
+	_main._process(STEP / 2)
+	_check(_main._clock.current_tick() == 0 and not _pending.disabled,
+			"a confirmed order remains pending until a tick is due")
+	_main._process(STEP / 2)
+	await _select_floor(Vector3(-1.60, 0, 0.85))
+	_check(_main._clock.current_tick() == 1 and _pending.disabled and not _ring.visible
+			and _devices.text.begins_with("Thermostat: Hot"),
+			"only the uncancelled heat order executes on the first tick after resume")
+	_main._process(STEP)
+	var ordinary_step := _marker(A).position
+	_check(_gesture(A).is_empty() and _gesture(B).is_empty(),
+			"an immediate setpoint change is not an immediate camera reaction")
+	_check(_advance_until_gesture("Fans self"), "sustained heat can produce a visible action")
+
+	_pick(_action, &"cold")
+	_click(_confirm)
+	_main._process(STEP)
+	_check(_devices.text.begins_with("Thermostat: Cold")
+			and _advance_until_gesture("Rubs arms"), "the running cold order and reaction work")
+	_pick(_action, &"comfortable")
+	_click(_confirm)
+	_main._process(STEP)
+	_check(_devices.text.begins_with("Thermostat: Comfortable"), "comfort reset executes")
+	for i in range(12):
+		_check(_gesture(A).is_empty() and _gesture(B).is_empty(),
+				"comfortable rooms produce no discomfort gesture")
+		_main._process(STEP)
+	return ordinary_step
+
+
+func _check_ring(ordinary_step: Vector3) -> void:
+	await _select_floor(Vector3(-1.60, 0, 0.85))
+	_click(_pause)
+	_pick(_action, &"ring")
+	_click(_confirm)
+	_main._process(STEP * 8)
+	_check(not _ring.visible and _gesture(A).is_empty(), "queued ring is silent during pause")
+	_click(_pause)
+	_main._process(STEP)
+	_check(_ring.visible and _ring.position.is_equal_approx(Vector3(-1.5, 1.55, 1))
+			and _ring.text == "BRRING!" and _pending.disabled,
+			"the captured ring is rendered at the prepared phone on the first tick")
+	_check(_gesture(A) == "Turns toward sound" and _gesture(B).is_empty(),
+			"the witness's visible action is projected; the other-room contestant does not react")
+	var frame := _main._runtime.camera_snapshot()
+	var observation: Dictionary = frame.contestants.front()
+	_check(observation.size() == 6 and observation.gesture == &"turns_toward_sound"
+			and observation.activity == &"stationary" and observation.source == &"house_cameras"
+			and observation.location.size() == 2,
+			"the camera reveals a physical gesture alongside the existing fields, never the route")
+	_check(_main._runtime.take_audible_events().is_empty()
+			and _main._runtime._observations.attended_speech_history().is_empty(),
+			"the scene consumes the cue once without generating a call or transcript")
+	_main._process(STEP)
+	_check(_marker(A).position != ordinary_step,
+			"the witness takes a different projected step than on the ordinary route")
+	_main._process(STEP)
+	_check(not _ring.visible, "the brief ring cue expires")
+
+	var speed: OptionButton = _main.get_node("HouseHUD/TimeControls/Speed")
+	speed.get_popup().index_pressed.emit(2)
+	_click(_confirm)
+	_main._process(STEP)
+	_check(_main._clock.current_tick() == 7 and _ring.visible,
+			"the ring remains visible even when multiple ticks advance in a render frame")
+
+
+func _advance_until_gesture(text: String) -> bool:
+	for i in range(24):
+		_main._process(STEP)
+		if _gesture(A) == text or _gesture(B) == text:
+			return true
+	return false
+
+
+func _marker(id: StringName) -> Node3D:
+	return _world._contestant_markers[id]
+
+
+func _gesture(id: StringName) -> String:
+	return _marker(id).get_node("Gesture").text
+
+
+func _pick(options: OptionButton, action: StringName) -> void:
+	for index in options.item_count:
+		if options.get_item_metadata(index) == action:
+			options.get_popup().index_pressed.emit(index)
+			return
+	_check(false, "the requested action is offered")
+
+
+func _select_floor(world_position: Vector3) -> void:
+	_click_at(root.get_camera_3d().unproject_position(world_position))
+	await physics_frame
+	await physics_frame
+
+
+func _click(button: Button) -> void:
+	_click_at(button.get_global_rect().get_center())
+
+
+func _click_at(position: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = position
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _check(passed: bool, description: String) -> void:
+	if not passed:
+		_failures += 1
+		push_error("FAIL: " + description)

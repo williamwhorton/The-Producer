@@ -89,6 +89,15 @@ func take_audible_events() -> Array[Dictionary]:
 	return _observations._take_audible_events(_clock.current_tick())
 
 
+# Producer-operated devices expose their own settings and availability.
+func thermostat_setting(room: StringName) -> int:
+	return _temperatures.get(room, -1)
+
+
+func telephone_room() -> StringName:
+	return House.room_at(_telephone.cell) if _can_ring() else &""
+
+
 func queue_temperature(room: StringName, setting: Temperature) -> int:
 	var ticket := _clock.queue_live_trigger(
 		func() -> bool: return _temperatures.has(room) and setting in Temperature.values(),
@@ -177,7 +186,7 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 	match cue:
 		Cue.STARTLE:
 			var spike := _LOADED_STARTLE if actor.stress > _NATURAL_BASELINE else _UNLOADED_STARTLE
-			_startle(actor, cell, spike)
+			_startle(actor, cell, spike, cue)
 		Cue.ANOMALOUS_EVIDENCE:
 			actor.supernatural_belief = _EVIDENCE_SUPPORT
 		Cue.STAGING_EVIDENCE:
@@ -190,7 +199,7 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 			_update_stress(actor)
 		Cue.TELEPHONE_RING:
 			var spike := maxi(1, _UNLOADED_STARTLE + actor.stress - actor.ring_familiarity)
-			_startle(actor, cell, spike)
+			_startle(actor, cell, spike, cue)
 			actor.ring_familiarity = mini(actor.ring_familiarity + 1, _RING_FAMILIARITY_LIMIT)
 			match actor.ring_appraisal:
 				RingAppraisal.ANOMALOUS:
@@ -199,12 +208,12 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 					actor.staging_suspicion = _EVIDENCE_SUPPORT
 
 
-func _startle(actor: Dictionary, cell: Vector3i, spike: int) -> void:
+func _startle(actor: Dictionary, cell: Vector3i, spike: int, cue: Cue) -> void:
 	if spike >= actor.fear:
 		actor.fear = spike
 		actor.fear_tick = _clock.current_tick()
 	# Only the latest perceived startle is pending at the next decision.
-	actor.pending_cue = cell
+	actor.pending_cue = {"cell": cell, "kind": cue}
 
 
 func _update_stress(actor: Dictionary) -> void:
@@ -268,29 +277,43 @@ func _choose(actor: Dictionary) -> StringName:
 
 	var routine_reason := &"ordinary_routine"
 	if actor.pending_cue != null:
-		var cue: Vector3i = actor.pending_cue
+		var pending: Dictionary = actor.pending_cue
 		actor.pending_cue = null
+		var cue: Vector3i = pending.cell
+		var activity := &"investigate"
+		var reaction: Array[Vector3i]
 		if actor.motive == Motive.UNDERSTAND_CUE:
-			var reaction := _investigate(start, cue)
-			if not reaction.is_empty():
-				_begin(actor, &"investigate", reaction)
-				return &"investigate_perceived_cue"
-			routine_reason = &"no_reachable_investigation_lead"
+			reaction = _investigate(start, cue)
 		else:
+			activity = &"avoid"
 			var refuge := _READ if House.room_at(cue) == &"parlor" else _REST
 			var blocked: Array[Vector3i] = []
 			if start != cue:
 				blocked.append(cue)
 			# If the cue cuts off the refuge, stay put for this reaction.
-			var route := House.find_route(start, refuge, blocked)
-			var reason := &"no_safe_route_to_refuge" if route.is_empty() else &"avoid_perceived_cue"
-			_begin(actor, &"avoid", route)
-			return reason
+			reaction = House.find_route(start, refuge, blocked)
+		if activity == &"avoid" or not reaction.is_empty():
+			if (reaction.size() > 1 and pending.kind == Cue.TELEPHONE_RING
+					and House.room_at(start) == House.room_at(cue)):
+				_show_gesture(actor, &"turns_toward_sound")
+			_begin(actor, activity, reaction)
+			return
 
 	var rest: bool = actor.rest_next
+	# A contestant at an ordinary activity break can visibly respond to
+	# sustained discomfort. Passing through a room or choosing a more urgent
+	# activity need not produce a gesture.
+	if actor.thermal_load == _THERMAL_LIMIT and actor.thermal_baseline == _THERMAL_LIMIT:
+		var setting: Temperature = _temperatures[House.room_at(start)]
+		_show_gesture(actor, &"fans_self" if setting == Temperature.HOT else &"rubs_arms")
 	actor.rest_next = not rest
 	_begin(actor, &"rest" if rest else &"read", House.find_route(start, _REST if rest else _READ))
 	return routine_reason
+
+
+func _show_gesture(actor: Dictionary, gesture: StringName) -> void:
+	actor["visible_gesture"] = gesture
+	actor["gesture_tick"] = _clock.current_tick()
 
 
 func _investigate(start: Vector3i, cue: Vector3i) -> Array[Vector3i]:
