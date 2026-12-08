@@ -31,10 +31,13 @@ func _run() -> void:
 	await _check_ring(ordinary_step)
 	await _load_preview()
 	await _check_knock()
+	await _load_preview()
+	_check_creak()
 	if _failures == 0:
 		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
 		print("PASS: the configured scene shows an unexplained localized knock without producer orders")
 		print("PASS: the configured scene projects the ward gesture without exposing its result")
+		print("PASS: ordinary preview routes repeatedly cross the prepared board with silence between cues")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -55,6 +58,25 @@ func _load_preview() -> void:
 	_world = _main.get_node("Dollhouse")
 	_ring = _world.get_node("RingCue")
 	await process_frame
+
+
+func _check_creak() -> void:
+	# Advance the regular preview, with no producer orders or injected perceptions.
+	var creak: Label3D = _world.get_node("CreakCue")
+	var board := Vector3(-1.5, 0, 0)
+	var crossing_ticks := [5, 8, 11, 14]
+	_check(not creak.visible, "the prepared board is silent at launch")
+	for tick in range(1, 17):
+		var previous_a := _marker(A).position
+		var previous_b := _marker(B).position
+		_main._process(STEP)
+		var crossed := (_marker(A).position == board and previous_a != board
+				or _marker(B).position == board and previous_b != board)
+		_check(crossed == (tick in crossing_ticks), "ordinary board crossing at tick %d" % tick)
+		var expected_visible := tick in crossing_ticks or tick - 1 in crossing_ticks
+		_check(creak.visible == expected_visible, "creak caption visibility at tick %d" % tick)
+		if creak.visible:
+			_check(creak.position == board + Vector3.UP * 1.55, "creak stays at the prepared board")
 
 
 func _check_unavailable() -> void:

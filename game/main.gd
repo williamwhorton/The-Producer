@@ -16,7 +16,8 @@ const PREVIEW_SEED := 21
 const PREPARATIONS := {
 	"thermostat_rooms": [&"parlor"],
 	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
-	"creaky_cells": [Vector3i(-3, 0, 1)],
+	# On the ordinary Parlor–Study route, one cell inside the Parlor doorway.
+	"creaky_cells": [Vector3i(-2, 0, 0)],
 }
 const SETPOINTS := {
 	&"hot": ContestantRuntime.Temperature.HOT,

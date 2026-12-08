@@ -253,8 +253,12 @@ and specific to creaks; subsequent creaks are still heard and projected. This
 provisional appraisal adds no stress, pending reaction, or acute emergence input.
 
 House audio projects the cue only where authorized. The live preview has one
-prepared Parlor cell at `(-3, 0, 1)` and displays `CREAK` through its existing
-sound captions. Run the deterministic fixture with
+prepared Parlor cell at `(-2, 0, 0)`, one cell inside the doorway. Both
+contestants cross it repeatedly as they alternate between their existing
+resting and reading spots. The preview displays `CREAK` through its existing
+sound captions. Run the live-scene regression with
+`godot --headless --path game --script res://tests/live_interventions.gd`
+and the deterministic hearing and appraisal fixture with
 `godot --headless --path game --script res://tests/creaky_floorboards.gd`.
 P1 floorboards, P4 popping bulb and P5 overnight placement remain separate slices.
 

@@ -45,6 +45,7 @@ check --script res://tests/supernatural_emergence.gd
 check --script res://tests/entity_autonomy.gd
 check --script res://tests/contestant_counterplay.gd
 check --script res://tests/live_observations.gd
+check --script res://tests/live_interventions.gd
 check --script res://tests/causal_trace.gd
 check --export-pack 'Linux privacy check' "$player_pack"
 check --script res://tests/causal_trace.gd -- --verify-pack "$player_pack"
