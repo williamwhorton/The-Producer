@@ -5,15 +5,29 @@ const ScenarioLoader = preload("res://simulation/scenario_loader.gd")
 const Scheduler = preload("res://simulation/event_scheduler.gd")
 const ContestantRuntime = preload("res://simulation/contestant_runtime.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
+const House = preload("res://simulation/house_layout.gd")
 
 # Provisional preview timing, independent of the simulation rules.
 const TICK_USEC := 500_000
 const FAST_RATE := 2
 const VERY_FAST_RATE := 4
 const PREVIEW_SEED := 21
+# Use the prepared parlor devices from the #35 proof.
+const PREPARATIONS := {
+	"thermostat_rooms": [&"parlor"],
+	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
+}
+const SETPOINTS := {
+	&"hot": ContestantRuntime.Temperature.HOT,
+	&"cold": ContestantRuntime.Temperature.COLD,
+	&"comfortable": ContestantRuntime.Temperature.COMFORTABLE,
+}
 
 var _clock: Scheduler
 var _runtime: ContestantRuntime
+var _selected_room: StringName = &""
+var _pending_orders: Dictionary[int, String] = {}
+var _paused := false
 
 
 func _ready() -> void:
@@ -25,17 +39,19 @@ func _ready() -> void:
 		return
 
 	var parameters: Dictionary = result.scenario.parameters
-	var projector := ObservationProjector.new(result.scenario.surveillance.camera_rooms, [])
+	var projector := ObservationProjector.new(result.scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
 	_runtime = ContestantRuntime.new(result.scenario.cast, _clock, {}, {}, {},
-			parameters.required_exit_id, {}, projector)
+			parameters.required_exit_id, PREPARATIONS, projector)
 
 	var show_navigation := "--show-navigation" in OS.get_cmdline_user_args()
 	$Dollhouse.show_plan(HousePreview.floor_plan(
 			show_navigation, parameters.navigation_example_start, parameters.required_exit_id))
 	$Dollhouse.room_selected.connect(_show_room)
-	$HouseHUD.pause_changed.connect(_clock.set_paused)
+	$HouseHUD.pause_changed.connect(_set_paused)
 	$HouseHUD.speed_changed.connect(_set_speed)
+	$HouseHUD.action_confirmed.connect(_confirm_action)
+	$HouseHUD.order_cancelled.connect(_cancel_order)
 	_show_room(&"")
 	_show_camera_snapshot()
 
@@ -45,6 +61,17 @@ func _process(delta: float) -> void:
 	_clock.advance(roundi(delta * 1_000_000.0))
 	if _clock.current_tick() != previous_tick:
 		_show_camera_snapshot()
+		if not _pending_orders.is_empty():
+			# The scheduler has attempted every confirmed order on the first tick.
+			_pending_orders.clear()
+			$HouseHUD.show_pending(_pending_orders)
+			_show_target()
+	$Dollhouse.update_ring_cue(0.0 if _paused else delta, _runtime.take_audible_events())
+
+
+func _set_paused(paused: bool) -> void:
+	_paused = paused
+	_clock.set_paused(paused)
 
 
 func _set_speed(index: int) -> void:
@@ -56,4 +83,50 @@ func _show_camera_snapshot() -> void:
 
 
 func _show_room(room_id: StringName) -> void:
-	$HouseHUD.show_room(HousePreview.room_name(room_id))
+	_selected_room = room_id
+	_show_target()
+
+
+func _show_target() -> void:
+	var room_name := HousePreview.room_name(_selected_room)
+	var actions: Dictionary[StringName, String] = {}
+	var devices := "Select an exposed floor."
+	if not room_name.is_empty():
+		var setting := _runtime.thermostat_setting(_selected_room)
+		var thermostat := "Thermostat: not prepared"
+		if setting != -1:
+			for action: StringName in SETPOINTS:
+				var name := String(action).capitalize()
+				actions[action] = "Set " + name.to_lower()
+				if SETPOINTS[action] == setting:
+					thermostat = "Thermostat: " + name
+		var phone := "No prepared phone here"
+		if _selected_room == _runtime.telephone_room():
+			phone = "Disconnected phone: ready"
+			actions[&"ring"] = "Ring disconnected phone"
+		devices = thermostat + "\n" + phone
+	$HouseHUD.show_target(room_name, devices, actions)
+
+
+func _confirm_action(action: StringName) -> void:
+	var room_name := HousePreview.room_name(_selected_room)
+	if room_name.is_empty():
+		return
+	var ticket: int
+	var description: String
+	if action == &"ring" and _selected_room == _runtime.telephone_room():
+		ticket = _runtime.queue_telephone_ring()
+		description = "Ring phone"
+	elif SETPOINTS.has(action) and _runtime.thermostat_setting(_selected_room) != -1:
+		ticket = _runtime.queue_temperature(_selected_room, SETPOINTS[action])
+		description = "Set " + String(action)
+	else:
+		return
+	_pending_orders[ticket] = room_name + ": " + description
+	$HouseHUD.show_pending(_pending_orders)
+
+
+func _cancel_order(ticket: int) -> void:
+	if _pending_orders.has(ticket) and _clock.cancel_live_trigger(ticket):
+		_pending_orders.erase(ticket)
+		$HouseHUD.show_pending(_pending_orders)
