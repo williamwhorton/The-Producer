@@ -33,11 +33,14 @@ func _run() -> void:
 	await _check_knock()
 	await _load_preview()
 	_check_creak()
+	await _load_preview()
+	await _check_bulb()
 	if _failures == 0:
 		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
 		print("PASS: the configured scene shows an unexplained localized knock without producer orders")
 		print("PASS: the configured scene projects the ward gesture without exposing its result")
 		print("PASS: ordinary preview routes repeatedly cross the prepared board with silence between cues")
+		print("PASS: the live bulb order shows one localized flash and pop, then persistent Parlor dimming")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -87,16 +90,17 @@ func _check_unavailable() -> void:
 			"Study is selectable but neither intervention is prepared there")
 	_main._confirm_action(&"hot")
 	_main._confirm_action(&"ring")
+	_main._confirm_action(&"pop_bulb")
 	_main._show_room(&"unknown")
 	_main._confirm_action(&"cold")
-	_check(_main._pending_orders.is_empty(), "invalid targets cannot submit either intervention")
+	_check(_main._pending_orders.is_empty(), "invalid targets cannot submit prepared interventions")
 
 
 func _check_temperature() -> Vector3:
 	await _select_floor(Vector3(-1.60, 0, 0.85))
-	_check(not _confirm.disabled and _action.item_count == 4
-			and _devices.text == "Thermostat: Comfortable\nDisconnected phone: ready",
-			"Parlor exposes the installed thermostat setpoint and ready phone")
+	_check(not _confirm.disabled and _action.item_count == 5
+			and _devices.text == "Thermostat: Comfortable\nDisconnected phone: ready\nPrepared bulb: ready",
+			"Parlor exposes the installed thermostat setpoint, ready phone and ready bulb")
 	_click(_pause)
 	_pick(_action, &"hot")
 	_main._confirm_action(&"unknown")
@@ -202,7 +206,7 @@ func _check_knock() -> void:
 	_main._process(STEP)
 	_check(knock.visible and knock.text == "KNOCK!" and not _ring.visible
 			and knock.position.is_equal_approx(Vector3(-2.5, 1.55, 0))
-			and _main._pending_orders.is_empty() and _action.item_count == 4,
+			and _main._pending_orders.is_empty() and _action.item_count == 5,
 			"tick 11 shows a localized knock with the existing intervention menu and no pending orders")
 	await process_frame
 	await process_frame
@@ -213,7 +217,7 @@ func _check_knock() -> void:
 	for tick in range(14, 47):
 		_main._process(STEP)
 		if tick == 24 or tick == 36:
-			_check(_gesture(B) == "Raises hands" and _action.item_count == 4,
+			_check(_gesture(B) == "Raises hands" and _action.item_count == 5,
 					"both attempts show only a physical gesture and no producer control")
 			await process_frame
 			await process_frame
@@ -223,6 +227,52 @@ func _check_knock() -> void:
 			await process_frame
 		if tick >= 38 and tick <= 44:
 			_check(not knock.visible, "the successful attempt leaves the room quiet")
+
+
+func _check_bulb() -> void:
+	await _select_floor(Vector3(-1.60, 0, 0.85))
+	var flash: MeshInstance3D = _world.get_node("BulbFlash")
+	var pop: Label3D = _world.get_node("PopCue")
+	var parlor: MeshInstance3D = _world._floors[PARLOR]
+	var study: MeshInstance3D = _world._floors[&"study"]
+	var parlor_before: Color = parlor.mesh.material.albedo_color
+	var highlight_before: Color = parlor.material_override.albedo_color
+	var study_before: Color = study.mesh.material.albedo_color
+	_click(_pause)
+	_pick(_action, &"pop_bulb")
+	_click(_confirm)
+	_click(_confirm)
+	_main._process(STEP * 4)
+	_check(_pending.item_count == 2 and not flash.visible and not pop.visible
+			and parlor.mesh.material.albedo_color == parlor_before, "pending orders leave the bulb lit")
+	await process_frame
+	_click(_pause)
+	_main._process(STEP)
+	_check(flash.visible and flash.position == Vector3(-2.5, 1.35, 1)
+			and pop.visible and pop.text == "POP!" and pop.position.is_equal_approx(Vector3(-2.5, 1.9, 1))
+			and _devices.text.ends_with("Bulb: spent") and _action.item_count == 4 and _pending.disabled,
+			"the first resumed tick shows flash and sound at the fixture, then removes the spent order")
+	_check(parlor.mesh.material.albedo_color.v < parlor_before.v
+			and parlor.material_override.albedo_color.v < highlight_before.v
+			and study.mesh.material.albedo_color == study_before,
+			"only the Parlor dims, even with its floor selected")
+	await process_frame
+	await process_frame
+	_main._process(STEP * 4)
+	_check(not flash.visible and not pop.visible and parlor.mesh.material.albedo_color.v < parlor_before.v,
+			"the brief cues expire while the Parlor stays dim")
+	await _select_floor(Vector3(0.50, 0, 0))
+	_check(_confirm.disabled and parlor.material_override == null
+			and parlor.mesh.material.albedo_color.v < parlor_before.v,
+			"Study offers no trigger and changing rooms does not clear dimming")
+	await _select_floor(Vector3(-1.60, 0, 0.85))
+	await process_frame
+	_check(_main._runtime.replace_spent_bulb(PARLOR), "a trusted replacement is accepted")
+	_main._process(STEP)
+	_check(parlor.mesh.material.albedo_color == parlor_before
+			and parlor.material_override.albedo_color == highlight_before
+			and _devices.text.ends_with("Bulb: replaced") and _action.item_count == 4,
+			"replacement restores lighting without offering repair or another pop")
 
 
 func _advance_until_gesture(text: String) -> bool:

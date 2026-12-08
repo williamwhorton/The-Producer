@@ -8,9 +8,10 @@ const SupernaturalEmergence = preload("res://simulation/supernatural_emergence.g
 
 enum Motive { UNDERSTAND_CUE, KEEP_DISTANCE }
 # These describe perceived cues, not the true cause of an event.
-enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING, UNEXPLAINED_KNOCK, FLOORBOARD_CREAK }
+enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING, UNEXPLAINED_KNOCK, FLOORBOARD_CREAK, BULB_POP }
 enum Temperature { COMFORTABLE, HOT, COLD }
 enum RingAppraisal { UNEXPLAINED, ANOMALOUS, STAGED }
+enum Bulb { UNPREPARED, READY, SPENT, REPLACED }
 
 # Walkable activity spots near the existing furniture, not new scenario properties.
 const _REST := Vector3i(-3, 0, 0)
@@ -40,6 +41,7 @@ var _actors: Dictionary[StringName, Dictionary] = {}
 var _departed: Dictionary[StringName, Dictionary] = {}
 var _temperatures: Dictionary[StringName, Temperature] = {}
 var _creaky_cells: Dictionary[Vector3i, bool] = {}
+var _bulbs: Dictionary[StringName, Dictionary] = {}
 var _telephone: Dictionary
 var _last_ring: Dictionary = {}
 var _observations: ObservationProjector
@@ -64,6 +66,12 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 	for cell: Variant in preparations.get("creaky_cells", []):
 		if cell is Vector3i and House.is_walkable(cell):
 			_creaky_cells[cell] = true
+	# The preview models one prepared fixture per eligible room.
+	for cell: Variant in preparations.get("bulb_cells", []):
+		if cell is Vector3i and House.is_walkable(cell):
+			var room := House.room_at(cell)
+			if not _bulbs.has(room):
+				_bulbs[room] = {"cell": cell, "state": Bulb.READY}
 	for id: StringName in cast:
 		_actors[id] = {
 			"cell": cast[id].start_cell,
@@ -100,8 +108,20 @@ func camera_snapshot() -> Dictionary:
 	return _observations._project_cameras(_clock.current_tick(), _actors)
 
 
+func dimmed_room_observations() -> Array[Dictionary]:
+	var dimmed_cells: Array[Vector3i] = []
+	for bulb: Dictionary in _bulbs.values():
+		if bulb.state == Bulb.SPENT:
+			dimmed_cells.append(bulb.cell)
+	return _observations._project_room_lighting(_clock.current_tick(), dimmed_cells)
+
+
 func take_audible_events() -> Array[Dictionary]:
 	return _observations._take_audible_events(_clock.current_tick())
+
+
+func take_bulb_flashes() -> Array[Dictionary]:
+	return _observations._take_bulb_flashes(_clock.current_tick())
 
 
 # Producer-operated devices expose their own settings and availability.
@@ -111,6 +131,10 @@ func thermostat_setting(room: StringName) -> int:
 
 func telephone_room() -> StringName:
 	return House.room_at(_telephone.cell) if _can_ring() else &""
+
+
+func bulb_status(room: StringName) -> Bulb:
+	return _bulbs[room].state if _bulbs.has(room) else Bulb.UNPREPARED
 
 
 func queue_temperature(room: StringName, setting: Temperature) -> int:
@@ -125,6 +149,38 @@ func queue_telephone_ring() -> int:
 	var ticket := _clock.queue_live_trigger(_can_ring, _ring)
 	_clock._trace(&"queued_ring", {"id": ticket})
 	return ticket
+
+
+func queue_bulb_pop(room: StringName) -> int:
+	var ticket := _clock.queue_live_trigger(
+		func() -> bool: return bulb_status(room) == Bulb.READY,
+		_pop_bulb.bind(room))
+	_clock._trace(&"queued_bulb_pop", {"id": ticket, "room": room})
+	return ticket
+
+
+# Trusted world action for a completed physical replacement. The ordinary
+# replacement restores light but doesn't reinstall the prepared mechanism.
+func replace_spent_bulb(room: StringName) -> bool:
+	if bulb_status(room) != Bulb.SPENT:
+		return false
+	_bulbs[room].state = Bulb.REPLACED
+	_clock._trace(&"bulb_replaced", {"room": room, "cell": _bulbs[room].cell})
+	return true
+
+
+func _pop_bulb(room: StringName) -> void:
+	var bulb: Dictionary = _bulbs[room]
+	bulb.state = Bulb.SPENT
+	var cell: Vector3i = bulb.cell
+	var tick := _clock.current_tick()
+	var event := {"kind": &"bulb_pop", "cell": cell, "tick": tick}
+	_clock._trace(&"bulb_popped", event)
+	_observations._capture_sound(event, tick)
+	_observations._capture_bulb_flash(event, tick)
+	# This cutaway fixture uses the source room for both sight and hearing.
+	# Register the combined cue once per witness; both channels describe one event.
+	perceive_event(cell, Cue.BULB_POP, _room_witnesses(room))
 
 
 func _can_ring() -> bool:
@@ -240,7 +296,7 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 		entry["reported_by"] = reported_by
 	memory.append(entry)
 	match cue:
-		Cue.STARTLE, Cue.UNEXPLAINED_KNOCK:
+		Cue.STARTLE, Cue.UNEXPLAINED_KNOCK, Cue.BULB_POP:
 			var spike := _LOADED_STARTLE if actor.stress > _NATURAL_BASELINE else _UNLOADED_STARTLE
 			_startle(actor, cell, spike, cue)
 		Cue.ANOMALOUS_EVIDENCE:
