@@ -3,6 +3,7 @@
 **Status: Godot 4 + GDScript and fixed-angle 3D orthographic presentation APPROVED PROVISIONALLY (ADR-0002, 2026-11-23 ET).** Exact contracts and other choices remain open.
 
 ## Preferred boundaries
+- **Contestant cognition and behavior:** within the simulation domain, separate private appraisal, intentions and action selection from reusable physical/social action execution, with feedback through world outcomes and perception. See [accepted ADR-0007](decisions/ADR-0007-contestant-cognition-and-behavior.md). This is a responsibility boundary, not a mandated service or AI algorithm.
 - **Simulation domain:** contestants, relationships, beliefs, movement, supernatural entities, producer interventions and deterministic event scheduling.
 - **Observation boundary:** transforms actual world events into production-observable evidence and estimates. Never bypass it for player UI. **Approved #16/ADR-0005 baseline:** the producer's hidden surveillance provides visual coverage of every house room; door/environment sounds and bubble-inspected in-house dialogue are authorized observational channels. One house telephone exists and contestants are prohibited cell phones. Only captured speech/call portions may pass into the UI; no private thought or unmonitored off-site knowledge leaks.
 - **World presentation:** fixed-angle 3D orthographic dollhouse as the provisional renderer; camera, mesh, lighting, floor cutaway, selection and visual effects stay renderer-specific, behind a small replaceable presentation interface (2D fallback retained).
