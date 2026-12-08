@@ -28,6 +28,8 @@ const _THERMAL_LIMIT := 3
 const _RING_FAMILIARITY_LIMIT := 2
 const _DEFAULT_STAY_MOTIVATION := 3
 const _DISTRUST_WEIGHT := 2
+# Leave a few quiet ticks between attempts; this is a cadence, not an energy cost.
+const _KNOCK_INTERVAL := 4
 
 var _clock: Scheduler
 var _exit_id: StringName
@@ -38,6 +40,7 @@ var _telephone: Dictionary
 var _last_ring: Dictionary = {}
 var _observations: ObservationProjector
 var _emergence: SupernaturalEmergence
+var _next_knock_tick := 0
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -129,11 +132,43 @@ func _ring() -> void:
 	var tick := _clock.current_tick()
 	_last_ring = {"kind": &"telephone_ring", "cell": cell, "room": room, "tick": tick}
 	_observations._capture_sound(_last_ring, tick)
+	perceive_event(cell, Cue.TELEPHONE_RING, _room_witnesses(room))
+
+
+func _room_witnesses(room: StringName) -> Array[StringName]:
 	var witnesses: Array[StringName] = []
 	for id: StringName in _actors:
 		if House.room_at(_actors[id].cell) == room:
 			witnesses.append(id)
-	perceive_event(cell, Cue.TELEPHONE_RING, witnesses)
+	return witnesses
+
+
+func _step_entity() -> void:
+	var entity := _emergence._entity
+	if entity.is_empty():
+		return
+	var room: StringName = entity.origin_room
+	var witnesses := _room_witnesses(room)
+	var tick := _clock.current_tick()
+	# The entity tries to drive off a lone intruder but keeps quiet around
+	# groups. It cannot act outside the room that shaped it.
+	var reason: StringName
+	if witnesses.is_empty():
+		reason = &"territory_empty"
+	elif witnesses.size() > 1:
+		reason = &"avoid_group"
+	elif tick < _next_knock_tick:
+		reason = &"quiet_interval"
+	else:
+		var cell: Vector3i = entity.get("imprint_cell", _actors[witnesses[0]].cell)
+		var event := {"kind": &"knock", "room": room, "cell": cell, "tick": tick}
+		_next_knock_tick = tick + _KNOCK_INTERVAL
+		_clock._trace(&"entity_action", {"event": event, "reason": &"repel_lone_intruder",
+			"emerged_tick": entity.emerged_tick})
+		_observations._capture_sound(event, tick)
+		perceive_event(cell, Cue.STARTLE, witnesses)
+		return
+	_clock._trace(&"entity_wait", {"room": room, "reason": reason})
 
 
 # The #31 shared fixture explicitly assumes everyone still inside perceived this cue.
@@ -238,6 +273,9 @@ func _update_condition(actor: Dictionary) -> void:
 
 
 func _step() -> void:
+	# Manual triggers have resolved. Act on current occupancy before movement
+	# and before the emergence check, so creation itself is always silent.
+	_step_entity()
 	var stress_by_room: Dictionary[StringName, int] = {}
 	var believers_by_room: Dictionary[StringName, int] = {}
 	# Snapshot the active IDs in cast order so arrivals can remove actors safely.

@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 			_pending_orders.clear()
 			$HouseHUD.show_pending(_pending_orders)
 			_show_target()
-	$Dollhouse.update_ring_cue(0.0 if _paused else delta, _runtime.take_audible_events())
+	$Dollhouse.update_sound_cues(0.0 if _paused else delta, _runtime.take_audible_events())
 
 
 func _set_paused(paused: bool) -> void:

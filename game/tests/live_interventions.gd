@@ -29,8 +29,11 @@ func _run() -> void:
 	var ordinary_step := await _check_temperature()
 	await _load_preview()
 	await _check_ring(ordinary_step)
+	await _load_preview()
+	await _check_knock()
 	if _failures == 0:
 		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
+		print("PASS: the configured scene shows an unexplained localized knock without producer orders")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -160,6 +163,29 @@ func _check_ring(ordinary_step: Vector3) -> void:
 	_main._process(STEP)
 	_check(_main._clock.current_tick() == 7 and _ring.visible,
 			"the ring remains visible even when multiple ticks advance in a render frame")
+
+
+func _check_knock() -> void:
+	var knock: Label3D = _world.get_node("KnockCue")
+	await _select_floor(Vector3(-1.60, 0, 0.85))
+	_click(_pause)
+	_pick(_action, &"hot")
+	_click(_confirm)
+	_click(_pause)
+	for tick in range(10):
+		_main._process(STEP)
+		_check(not knock.visible, "the heat order and silent emergence show no knock")
+	await process_frame
+	_main._process(STEP)
+	_check(knock.visible and knock.text == "KNOCK!" and not _ring.visible
+			and knock.position.is_equal_approx(Vector3(-2.5, 1.55, 0))
+			and _main._pending_orders.is_empty() and _action.item_count == 4,
+			"tick 11 shows a localized knock with the existing intervention menu and no pending orders")
+	await process_frame
+	await process_frame
+	_main._process(STEP)
+	_main._process(STEP)
+	_check(not knock.visible and _main._clock.current_tick() == 13, "the cue fades as time continues")
 
 
 func _advance_until_gesture(text: String) -> bool:

@@ -139,12 +139,18 @@ func _test_seeded_emergence() -> void:
 			and miss.energy[3] == hot.energy[3] and miss.entity.is_empty(),
 			"only the successful seeded check creates an entity; the same pressure can produce none")
 	_check(hot == _run(23, ANOMALOUS, true, true), "the same seed and orders replay at either speed")
-	_check(hot.energy.back() == {PARLOR: 0, STUDY: 0},
-			"pressure dissipates under relief without erasing the private emergence record")
-	_check(hot.audio == [{"kind": &"telephone_ring", "source": Projector.HOUSE_AUDIO, "tick": 4,
+	_check(miss.energy.back() == {PARLOR: 0, STUDY: 0},
+			"pressure dissipates under relief in the absence of new disturbances")
+	var audio_at_emergence: Array = hot.audio.filter(func(event: Dictionary) -> bool: return event.tick <= 4)
+	_check(audio_at_emergence == [{"kind": &"telephone_ring", "source": Projector.HOUSE_AUDIO, "tick": 4,
 		"location": {"room_id": PARLOR, "cell": PHONE}, "freshness": &"current"}]
-			and hot.audio == miss.audio and hot.frames == miss.frames and hot.history.is_empty(),
+			and audio_at_emergence == miss.audio and hot.frames.slice(0, 4) == miss.frames.slice(0, 4)
+			and hot.history.is_empty(),
 			"no genuine event or private announcement is projected before or during emergence")
+	var later_knocks: Array = hot.audio.filter(func(event: Dictionary) -> bool: return event.kind == &"knock")
+	_check(not later_knocks.is_empty() and later_knocks.all(func(event: Dictionary) -> bool:
+		return event.location.cell == PHONE and event.tick > 4
+	), "a later action can use the established imprint cell")
 	if _failures == 0:
 		print("Fixture: tick 4 seed 23 rolled 25 (chance 27 with belief, 22 without); seed 8 stayed entity-free.")
 

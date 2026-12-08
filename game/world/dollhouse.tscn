@@ -27,6 +27,15 @@ text = "BRRING!"
 font_size = 60
 pixel_size = 0.008
 
+[node name="KnockCue" type="Label3D" parent="."]
+visible = false
+billboard = 1
+no_depth_test = true
+modulate = Color(1, 0.89, 0.62, 1)
+text = "KNOCK!"
+font_size = 60
+pixel_size = 0.008
+
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_house")
 

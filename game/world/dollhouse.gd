@@ -6,7 +6,7 @@ const NO_ROOM := &""
 const SELECTION_COLOR := Color("#a8814f")
 const STATIONARY_COLOR := Color("#dce8ee")
 const MOVING_COLOR := Color("#ffe297")
-const RING_DISPLAY_SECONDS := 1.0
+const SOUND_DISPLAY_SECONDS := 1.0
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _contestant_markers: Dictionary[StringName, Node3D] = {}
@@ -14,10 +14,11 @@ var _selection_material := StandardMaterial3D.new()
 var _selected := NO_ROOM
 var _pending_click := false
 var _click_position := Vector2.ZERO
-var _ring_time_left := 0.0
+var _sound_time_left: Dictionary[StringName, float] = {}
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _initial_camera_size: float = _camera.size
+@onready var _sound_labels := {&"telephone_ring": $RingCue, &"knock": $KnockCue}
 
 
 func _ready() -> void:
@@ -88,17 +89,24 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 		_contestant_markers.erase(id)
 
 
-func update_ring_cue(delta: float, events: Array[Dictionary]) -> void:
-	# There is one phone. A new captured ring restarts the visual cue at the
-	# source cell, even if several ticks elapsed before the next rendered frame.
+func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
+	for kind: StringName in _sound_labels:
+		_sound_time_left[kind] = maxf(0.0, _sound_time_left.get(kind, 0.0) - delta)
+	# The latest captured event of each kind restarts its cue at the observed
+	# cell, even if several ticks elapsed before this rendered frame.
 	for event: Dictionary in events:
-		if event.kind == &"telephone_ring":
-			$RingCue.position = _cell_center(event.location.cell) + Vector3.UP * 1.55
-			_ring_time_left = RING_DISPLAY_SECONDS
-			$RingCue.show()
-			return
-	_ring_time_left = maxf(0.0, _ring_time_left - delta)
-	$RingCue.visible = _ring_time_left > 0.0
+		var label: Label3D = _sound_labels.get(event.kind)
+		if label != null:
+			label.position = _cell_center(event.location.cell) + Vector3.UP * 1.55
+			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
+	for kind: StringName in _sound_labels:
+		_sound_labels[kind].visible = _sound_time_left[kind] > 0.0
+	# A staged ring and a knock at the phone imprint can both be captured.
+	var knock: Label3D = $KnockCue
+	var ring: Label3D = $RingCue
+	knock.position.y = 1.55
+	if ring.visible and knock.position.is_equal_approx(ring.position):
+		knock.position.y += 0.45
 
 
 func _add_contestant_marker(id: StringName) -> Node3D:
