@@ -12,16 +12,13 @@ enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELI
 enum Temperature { COMFORTABLE, HOT, COLD }
 enum RingAppraisal { UNEXPLAINED, ANOMALOUS, STAGED }
 enum Bulb { UNPREPARED, READY, SPENT, REPLACED }
+enum OrdinaryPhase { RETRIEVE, BOOK_IN_HAND, SUSTAIN }
 
-# Provisional activity spots near the preview's existing furniture.
-const _ORDINARY_SPOTS := {
-	Vector3i(-3, 0, 0): &"rest", # By the sofa.
-	Vector3i(-2, 0, 1): &"read", # Near the parlor table.
-	Vector3i(-4, 0, 1): &"rest", # At the quiet end of the parlor.
-	Vector3i(2, 0, 0): &"read", # By the desk.
-	Vector3i(0, 0, -2): &"read", # Beside the bookshelves.
-	Vector3i(3, 0, 1): &"rest", # At the quiet end of the study.
-}
+# The shelf has one open end; the desk blocks its front. Interact from the
+# adjacent walkable cell, then read somewhere distinct from the shelf.
+const _BOOKSHELF_ACCESS := Vector3i(0, 0, -2)
+const _READING_SPOTS := [Vector3i(-2, 0, 1), Vector3i(2, 0, 0), Vector3i(0, 0, -1)]
+const _REST_SPOTS := [Vector3i(-3, 0, 0), Vector3i(-4, 0, 1), Vector3i(3, 0, 1)]
 const _REFUGES := {&"parlor": Vector3i(2, 0, 0), &"study": Vector3i(-3, 0, 0)}
 const _MAX_ORDINARY_DWELL := 3
 const _LEAD_OFFSETS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
@@ -87,7 +84,7 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 			"stay_motivation": stay_motivations.get(id, _DEFAULT_STAY_MOTIVATION),
 			"trusted_contacts": trusted_contacts.get(id, []).duplicate(),
 			"pending_cue": null,
-			"ordinary_dwell": 0,
+			"ordinary": {},
 			"activity": &"",
 			"route": [] as Array[Vector3i],
 			"memory": [],
@@ -383,13 +380,15 @@ func _step() -> void:
 			believers_by_room[room] = believers_by_room.get(room, 0) + 1
 		var route: Array[Vector3i] = actor.route
 		if not route.is_empty():
-			actor.cell = route.pop_front()
-			actor["last_move_tick"] = _clock.current_tick()
-			if _creaky_cells.has(actor.cell):
+			if not _move_one_cell(actor):
+				_finish_ordinary(id, actor, &"failed")
+				_begin(actor, &"", [])
+				actor.erase("knock_lead")
+			elif _creaky_cells.has(actor.cell):
 				creaks.append(actor.cell)
 		else:
 			var cue: Variant = actor.pending_cue
-			var reason := _choose(actor)
+			var reason := _choose(id, actor)
 			if reason != &"":
 				_clock._trace(&"decision", {"contestant_id": id, "activity": actor.activity,
 					"reason": reason, "cue": cue, "route": actor.route, "motive": actor.motive,
@@ -423,7 +422,16 @@ func _step() -> void:
 	_clock.schedule_autonomous(_clock.current_tick() + 1, _step)
 
 
-func _choose(actor: Dictionary) -> StringName:
+func _move_one_cell(actor: Dictionary) -> bool:
+	var route: Array[Vector3i] = actor.route
+	if not House.can_step(actor.cell, route.front()):
+		return false
+	actor.cell = route.pop_front()
+	actor["last_move_tick"] = _clock.current_tick()
+	return true
+
+
+func _choose(id: StringName, actor: Dictionary) -> StringName:
 	var start: Vector3i = actor.cell
 	# Distrust can outweigh the reason to stay. Chronic pressure can tip a
 	# close choice, but a startle alone still only prompts a cue reaction.
@@ -432,6 +440,7 @@ func _choose(actor: Dictionary) -> StringName:
 	if actor.staging_suspicion > 0 and leave_pressure > actor.stay_motivation:
 		var exit_route := House.route_to_exit(start, _exit_id)
 		if not exit_route.is_empty():
+			_finish_ordinary(id, actor, &"interrupted")
 			_begin(actor, &"leave", exit_route)
 			if distrust_pressure > actor.stay_motivation:
 				return &"distrust_outweighs_staying"
@@ -454,6 +463,7 @@ func _choose(actor: Dictionary) -> StringName:
 			# If the cue cuts off the refuge, stay put for this reaction.
 			reaction = House.find_route(start, refuge, blocked)
 		if activity == &"avoid" or not reaction.is_empty():
+			_finish_ordinary(id, actor, &"interrupted")
 			if (reaction.size() > 1 and pending.kind == Cue.TELEPHONE_RING
 					and House.room_at(start) == House.room_at(cue)):
 				_show_gesture(actor, &"turns_toward_sound")
@@ -462,10 +472,13 @@ func _choose(actor: Dictionary) -> StringName:
 				actor["knock_lead"] = cue
 			return &"investigate_perceived_cue" if activity == &"investigate" else &"avoid_perceived_cue"
 
-	# Dwell only at the destination. Cues and departure still take priority
-	# at this route-free decision point, even during an ordinary activity.
-	if actor.ordinary_dwell > 0:
-		actor.ordinary_dwell -= 1
+	# As with cue reactions, finish the current travel leg before reconsidering.
+	# A pending priority action can supersede retrieval, the next leg, or a dwell.
+	if not actor.ordinary.is_empty():
+		if actor.ordinary.phase == OrdinaryPhase.BOOK_IN_HAND:
+			_choose_reading_destination(id, actor)
+		else:
+			_perform_ordinary(id, actor)
 		return &""
 	# A contestant at an ordinary activity break can visibly respond to
 	# sustained discomfort. Passing through a room or choosing a more urgent
@@ -473,24 +486,86 @@ func _choose(actor: Dictionary) -> StringName:
 	if actor.thermal_load == _THERMAL_LIMIT and actor.thermal_baseline == _THERMAL_LIMIT:
 		var setting: Temperature = _temperatures[House.room_at(start)]
 		_show_gesture(actor, &"fans_self" if setting == Temperature.HOT else &"rubs_arms")
-	_choose_ordinary(actor, start)
-	return &"ordinary_routine"
+	return &"ordinary_routine" if _choose_ordinary(actor) else &""
 
 
-func _choose_ordinary(actor: Dictionary, start: Vector3i) -> void:
+func _routes_to(start: Vector3i, spots: Array) -> Array[Array]:
 	var routes: Array[Array] = []
-	for goal: Vector3i in _ORDINARY_SPOTS:
+	for goal: Vector3i in spots:
 		if goal == start:
 			continue
 		var route := House.find_route(start, goal)
 		if not route.is_empty():
 			routes.append(route)
+	return routes
+
+
+func _choose_ordinary(actor: Dictionary) -> bool:
+	var start: Vector3i = actor.cell
+	var rest_routes := _routes_to(start, _REST_SPOTS)
+	var shelf_route := House.find_route(start, _BOOKSHELF_ACCESS)
+	var can_read := not shelf_route.is_empty() and not _routes_to(_BOOKSHELF_ACCESS, _READING_SPOTS).is_empty()
+	# Weight reading comparably to the rest choices when both legs are viable.
+	var choices := rest_routes.size() + (_READING_SPOTS.size() if can_read else 0)
+	if choices == 0:
+		return false
+	var choice := _clock.draw_int(0, choices - 1)
+	var reading := choice >= rest_routes.size()
+	var route: Array[Vector3i] = shelf_route if reading else rest_routes[choice]
+	actor.ordinary = {
+		"target": route.back(),
+		"phase": OrdinaryPhase.RETRIEVE if reading else OrdinaryPhase.SUSTAIN,
+		"remaining": _clock.draw_int(1, _MAX_ORDINARY_DWELL),
+		"holds_book": false,
+	}
+	_begin(actor, &"read" if reading else &"rest", route)
+	return true
+
+
+func _choose_reading_destination(id: StringName, actor: Dictionary) -> void:
+	var routes := _routes_to(actor.cell, _READING_SPOTS)
 	if routes.is_empty():
-		_begin(actor, &"rest", [])
-	else:
-		var route: Array[Vector3i] = routes[_clock.draw_int(0, routes.size() - 1)]
-		_begin(actor, _ORDINARY_SPOTS[route.back()], route)
-	actor.ordinary_dwell = _clock.draw_int(1, _MAX_ORDINARY_DWELL)
+		_finish_ordinary(id, actor, &"failed")
+		return
+	var route: Array[Vector3i] = routes[_clock.draw_int(0, routes.size() - 1)]
+	actor.ordinary.target = route.back()
+	actor.ordinary.phase = OrdinaryPhase.SUSTAIN
+	_clock._trace(&"reading_destination", {"contestant_id": id, "route": route})
+	_begin(actor, &"read", route)
+
+
+# Execute only at the actual interaction cell. The next cognitive decision
+# can use the physical outcome (book in hand) without prescribing an appraisal.
+func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
+	var action: Dictionary = actor.ordinary
+	if (actor.cell != action.target or not House.is_walkable(actor.cell)
+			or (action.phase == OrdinaryPhase.RETRIEVE and actor.cell != _BOOKSHELF_ACCESS)
+			or (action.phase == OrdinaryPhase.SUSTAIN and actor.activity == &"read"
+				and (not action.holds_book or actor.cell not in _READING_SPOTS))):
+		_finish_ordinary(id, actor, &"failed")
+		return
+	if action.phase == OrdinaryPhase.RETRIEVE:
+		action.holds_book = true
+		action.phase = OrdinaryPhase.BOOK_IN_HAND
+		_show_gesture(actor, &"picks_up_book")
+		_clock._trace(&"book_retrieved", {"contestant_id": id, "cell": actor.cell})
+		return
+	actor["visible_action"] = &"reading" if actor.activity == &"read" else &"resting"
+	actor["action_tick"] = _clock.current_tick()
+	action.remaining -= 1
+	if action.remaining == 0:
+		_finish_ordinary(id, actor, &"completed")
+
+
+func _finish_ordinary(id: StringName, actor: Dictionary, outcome: StringName) -> void:
+	if actor.ordinary.is_empty():
+		return
+	_clock._trace(&"ordinary_finished", {"contestant_id": id, "activity": actor.activity,
+		"outcome": outcome, "cell": actor.cell})
+	# A fetched book is set down where the activity ends. This slice does not
+	# track loose props or deplete the shelf's supply.
+	actor.ordinary = {}
+	actor.activity = &""
 
 
 func _finish_knock_investigation(id: StringName, actor: Dictionary, lead: Vector3i) -> void:
@@ -552,7 +627,6 @@ func _investigate(start: Vector3i, cue: Vector3i) -> Array[Vector3i]:
 
 func _begin(actor: Dictionary, activity: StringName, route: Array[Vector3i]) -> void:
 	actor.activity = activity
-	actor.ordinary_dwell = 0
 	# #29 routes include the current cell; consume at most one new cell next tick.
 	if not route.is_empty():
 		route.pop_front()

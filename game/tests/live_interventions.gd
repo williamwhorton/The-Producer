@@ -6,7 +6,7 @@ const STEP := Main.TICK_USEC / 1_000_000.0
 const PARLOR := &"parlor"
 const A := &"test_a"
 const B := &"test_b"
-const WARD_SEED := 10
+const WARD_SEED := 47
 
 var _failures := 0
 var _main: Main
@@ -35,12 +35,15 @@ func _run() -> void:
 	await _load_preview()
 	_check_creak()
 	await _load_preview()
+	_check_ordinary_captions()
+	await _load_preview()
 	await _check_bulb()
 	if _failures == 0:
 		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
 		print("PASS: the configured scene shows an unexplained localized knock without producer orders")
 		print("PASS: the configured scene projects the ward gesture without exposing its result")
 		print("PASS: ordinary preview routes repeatedly cross the prepared board with silence between cues")
+		print("PASS: the configured scene shows pickup, travel, and reading while others rest or move")
 		print("PASS: the live bulb order shows one localized flash and pop, then persistent Parlor dimming")
 	quit(0 if _failures == 0 else 1)
 
@@ -68,7 +71,7 @@ func _check_creak() -> void:
 	# Advance the regular preview, with no producer orders or injected perceptions.
 	var creak: Label3D = _world.get_node("CreakCue")
 	var board := Vector3(-1.5, 0, 0)
-	var crossing_ticks := [5, 10, 21, 24, 29]
+	var crossing_ticks := [5, 10, 23, 24, 29]
 	_check(not creak.visible, "the prepared board is silent at launch")
 	for tick in range(1, 41):
 		var previous_a := _marker(A).position
@@ -81,6 +84,27 @@ func _check_creak() -> void:
 		_check(creak.visible == expected_visible, "creak caption visibility at tick %d" % tick)
 		if creak.visible:
 			_check(creak.position == board + Vector3.UP * 1.55, "creak stays at the prepared board")
+
+
+func _check_ordinary_captions() -> void:
+	var expected := {15: "Picks up a book", 18: "Reading", 19: "Reading"}
+	for tick in range(1, 21):
+		var previous_b := _marker(B).position
+		_main._process(STEP)
+		var b_caption := _gesture(B)
+		if tick >= 9:
+			_check(b_caption == expected.get(tick, ""), "shelf and reading captions at tick %d" % tick)
+		if tick == 15:
+			_check(_marker(B).position == Vector3(0.5, 0, -2) and _gesture(A) == "Resting",
+					"the pickup appears beside the bookshelf while the other contestant rests")
+		if tick == 17:
+			_check(_marker(B).position == Vector3(0.5, 0, -1)
+					and _marker(B).position != previous_b and _gesture(A) == "Resting",
+					"the reader walks to a distinct cell before the reading caption appears")
+		if tick == 19:
+			_check(_marker(B).position == previous_b
+					and _main._runtime.camera_snapshot().contestants[0].activity == &"moving",
+					"the reader stays at the reading spot while the other contestant moves")
 
 
 func _check_unavailable() -> void:
@@ -150,8 +174,9 @@ func _check_temperature() -> Vector3:
 	_click(_confirm)
 	_main._process(STEP)
 	_check(_devices.text.begins_with("Thermostat: Comfortable"), "comfort reset executes")
+	var discomfort := ["Fans self", "Rubs arms"]
 	for i in range(12):
-		_check(_gesture(A).is_empty() and _gesture(B).is_empty(),
+		_check(_gesture(A) not in discomfort and _gesture(B) not in discomfort,
 				"comfortable rooms produce no discomfort gesture")
 		_main._process(STEP)
 	return ordinary_step
@@ -204,33 +229,33 @@ func _check_knock() -> void:
 	_pick(_action, &"hot")
 	_click(_confirm)
 	_click(_pause)
-	for tick in range(6):
+	for tick in range(11):
 		_main._process(STEP)
 		_check(not knock.visible, "the heat order and silent emergence show no knock")
 	await process_frame
 	_main._process(STEP)
 	_check(knock.visible and knock.text == "KNOCK!" and not _ring.visible
-			and knock.position.is_equal_approx(Vector3(-1.5, 1.55, 1))
+			and knock.position.is_equal_approx(Vector3(-0.5, 1.55, 0))
 			and _main._pending_orders.is_empty() and _action.item_count == 5,
-			"tick 7 shows a localized knock with the existing intervention menu and no pending orders")
+			"tick 12 shows a localized knock with the existing intervention menu and no pending orders")
 	await process_frame
 	await process_frame
 	_main._process(STEP)
 	_main._process(STEP)
-	_check(not knock.visible and _main._clock.current_tick() == 9, "the cue fades as time continues")
+	_check(not knock.visible and _main._clock.current_tick() == 14, "the cue fades as time continues")
 
-	for tick in range(10, 47):
+	for tick in range(15, 43):
 		_main._process(STEP)
-		if tick == 12 or tick == 37:
+		if tick == 17 or tick == 33:
 			_check(_gesture(B) == "Raises hands" and _action.item_count == 5,
 					"both attempts show only a physical gesture and no producer control")
 			await process_frame
 			await process_frame
-		if tick == 25 or tick == 46:
+		if tick == 20 or tick == 42:
 			_check(knock.visible, "knocks continue after failure and return after suppression")
 			await process_frame
 			await process_frame
-		if tick >= 38 and tick <= 45:
+		if tick >= 34 and tick <= 41:
 			_check(not knock.visible, "the successful attempt leaves the room quiet")
 
 

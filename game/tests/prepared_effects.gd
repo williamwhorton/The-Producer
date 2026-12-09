@@ -158,11 +158,14 @@ func _test_unwitnessed(cast: Dictionary[StringName, Dictionary]) -> void:
 	var clock := _clock()
 	var away: Dictionary[StringName, Dictionary] = {B: cast[B]}
 	var runtime := Runtime.new(away, clock, MOTIVES, {}, {}, &"front", PREPARATIONS)
+	var quiet_clock := _clock()
+	var quiet := Runtime.new(away, quiet_clock, MOTIVES, {}, {}, &"front", PREPARATIONS)
 	runtime.queue_telephone_ring()
 	clock.advance(TICK_USEC)
+	quiet_clock.advance(TICK_USEC)
 	var b: Dictionary = runtime._actors[B]
 	_check(runtime._last_ring == _ring_event(1) and b.memory.is_empty()
-			and b.fear == 0 and b.ring_familiarity == 0 and b.activity == &"read",
+			and b.fear == 0 and b.ring_familiarity == 0 and b == quiet._actors[B],
 			"an empty source room still rings, with no automatic effect in the next room")
 
 
@@ -220,7 +223,10 @@ func _run(scenario: Dictionary, setting: Runtime.Temperature, fast: bool) -> Arr
 	var runtime := Runtime.new(cast, clock, MOTIVES, {}, {SKEPTIC: 9},
 			scenario.parameters.required_exit_id, PREPARATIONS)
 	# Keep the non-witness in the Study for both controlled ring exposures.
-	runtime._actors[B].ordinary_dwell = 6
+	var non_witness: Dictionary = runtime._actors[B]
+	non_witness.activity = &"rest"
+	non_witness.ordinary = {"phase": Runtime.OrdinaryPhase.SUSTAIN, "target": non_witness.cell,
+		"remaining": 6, "holds_book": false}
 	var start: Vector3i = scenario.parameters.navigation_example_start
 	var exit_id: StringName = scenario.parameters.required_exit_id
 	var preview_before := Preview.floor_plan(true, start, exit_id)

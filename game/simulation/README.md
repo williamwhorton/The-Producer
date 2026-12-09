@@ -72,20 +72,30 @@ durations. A different seed changes actual results, not just metadata.
 Same-version determinism is tested; cross-version determinism and save/load are
 not claimed.
 
-## Prototype contestant autonomy (#31, #133)
+## Prototype contestant autonomy (#31, #133, #136)
 
 `contestant_runtime.gd` consumes the validated cast from `ScenarioLoader` (#30)
 without changing its IDs or starting cells. It schedules decisions in authored
 cast order on the #28 clock and follows #29 routes one cell per tick. In the
-absence of a cue, each actor chooses among reachable reading and resting spots
-in both rooms using the scheduler's seeded randomness. They travel the normal
-shortest route, stay at the destination for one to three additional ticks,
-then choose again. Distance and dwell variation let contestants run on
-different cadences. The spots are provisional and do not model needs or personality.
+absence of a cue, each actor uses the scheduler's seeded randomness to choose
+an eligible ordinary intention. Resting takes one trip to a quiet spot, such
+as the sofa-side area in the Parlor. Reading takes a trip to the walkable end
+of the Study bookshelf, a physical pickup, and a separate trip to a reading
+spot chosen after pickup. Both activities use the same shortest-route travel
+and one- to three-tick stationary action. Each contestant advances their own
+activity on the shared clock. The spots and weights are provisional.
+
+The runtime checks each move and uses actual arrival to resolve the action.
+Picking up a book records a held book; execution requires it before reading.
+An interrupted, failed or finished activity clears its pending steps and sets
+down any held book at the current cell. Loose books are not modeled and the
+shelf has no stock limit. A failed pickup or unfulfilled travel leg does not
+count as completion.
 
 A simulation-only startle input names a walkable cell and the actual witnesses,
 not a goal or chosen reaction. Each witness considers their latest startle once
-at the next decision point after their current route, even during a dwell.
+at the next decision point after their current travel leg, before the
+next ordinary step or during a dwell.
 Voluntary departure still takes priority over cue response and ordinary activity.
 Private placeholder motives favor
 either investigating a nearby lead or avoiding the cue by taking refuge in the
@@ -94,9 +104,12 @@ that reaction instead of crossing it. From #5, circumstances and motives
 determine the response, and equally near investigation leads use the same
 scheduler for tie-breaking. After the reaction, ordinary activity resumes.
 
-The preview runs the same runtime. Its markers use authorized camera data under
-ADR-0004, and `--show-navigation` draws the fixed route example. It exposes no
-commands for controlling contestants.
+The preview uses authorized camera data under ADR-0004 to display a pickup
+caption at the bookshelf and **Reading** or **Resting** during the sustained
+action. Plans, targets and timers stay private. `--show-navigation` draws the
+fixed route example. Leave the default seed-21 preview on **Normal** with no
+orders: `test_b` picks up a book around 7.5 seconds, moves one cell at 8.5
+seconds while `test_a` is resting, then reads from around 9 to 10 seconds.
 
 From the repository root:
 
@@ -322,7 +335,7 @@ godot --headless --path game --script res://tests/entity_autonomy.gd
 godot --path game --script res://tests/live_interventions.gd
 ```
 
-With identical orders to heat the Parlor, seed 10 emerges silently at tick 5
+With identical orders to heat the Parlor, seed 1 emerges silently at tick 4
 and knocks at tick 7; `test_b` chooses avoidance at tick 9 and leaves the
 hot room a tick earlier than in the quiet control. The control uses emergence
 seed 1181 and the same seed for ordinary activity. The headless fixture also
@@ -358,11 +371,11 @@ godot --headless --path game --script res://tests/contestant_counterplay.gd
 godot --path game --script res://tests/live_interventions.gd
 ```
 
-The seed-10 fixture heats the Parlor on tick 1, then issues no more orders.
-`test_b` investigates on tick 9, and `test_a` avoids a knock on tick 30.
-`test_b` tries the ward alone on tick 12 and with company on tick 37. Knocks
-continue after the first attempt, are suppressed on ticks 38–45, and return
-on tick 46.
+The seed-47 fixture heats the Parlor on tick 1, then issues no more orders.
+`test_b` investigates on tick 16, and `test_a` avoids a knock on tick 30.
+`test_b` tries the ward alone on tick 17 and with company on tick 33. Knocks
+continue after the first attempt, are suppressed on ticks 34–41, and return
+on tick 42.
 The fixture also checks replay at 2× and a synthetic run without any cameras
 or microphones, where the simulation resolves identically with no public evidence.
 

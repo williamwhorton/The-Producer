@@ -90,8 +90,16 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 				gesture.text = "Turns toward sound"
 			&"raises_hands":
 				gesture.text = "Raises hands"
+			&"picks_up_book":
+				gesture.text = "Picks up a book"
 			_:
-				gesture.text = ""
+				match entry.activity:
+					&"reading":
+						gesture.text = "Reading"
+					&"resting":
+						gesture.text = "Resting"
+					_:
+						gesture.text = ""
 
 	for id: StringName in missing:
 		var marker: Node3D = _contestant_markers[id]

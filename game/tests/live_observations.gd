@@ -86,7 +86,10 @@ func _run(scenario: Dictionary, fast: bool) -> Array:
 		trace.append(frame)
 
 	# B's normal routine brings B back to the study, leaving the parlor empty.
-	clock.advance(3 * elapsed)
+	for i in range(24):
+		if House.room_at(runtime._actors[B].cell) == STUDY:
+			break
+		clock.advance(elapsed)
 	var observed_cast: Array = runtime.camera_snapshot().contestants
 	_check(observed_cast.size() == 1 and observed_cast.front().location.room_id == STUDY,
 			"the parlor is empty before the next rings")
@@ -98,6 +101,7 @@ func _run(scenario: Dictionary, fast: bool) -> Array:
 	var sounds := runtime.take_audible_events()
 	_check(sounds == [_ring(1, &"stale"), _ring(tick, &"current"), _ring(tick, &"current")],
 			"real rings preserve order, locality, source, tick and freshness, including an empty room")
+	_check(runtime._actors[B].memory.is_empty(), "the out-of-room contestant does not hear those rings")
 	_check(runtime.take_audible_events().is_empty() and projector.attended_speech_history().is_empty(),
 			"delivered cues cannot replay and a ring never makes a call or transcript")
 	trace.append(sounds.duplicate(true))
