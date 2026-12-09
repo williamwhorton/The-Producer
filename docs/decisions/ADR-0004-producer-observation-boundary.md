@@ -7,6 +7,10 @@
 **Requirements:** G-02, G-06 (CONFIRMED); S-01, S-02, S-04, T-02 (PROPOSED); T-03 (approved separation principle under ADR-0002)  
 **Dependencies:** [ADR-0002](ADR-0002-engine-and-presentation-approach.md), approved [vision v0.3](../vision.md). Related open decisions: [#16 producer powers/surveillance](https://github.com/williamwhorton/The-Producer/issues/16), [#17 pacing](https://github.com/williamwhorton/The-Producer/issues/17), [#26 UI workflow](https://github.com/williamwhorton/The-Producer/issues/26), [#7 contestant fates](https://github.com/williamwhorton/The-Producer/issues/7).
 
+## Current design clarification — #26 (2026-12-08 ET)
+
+The source-mediated boundary remains approved. [Revised ADR-0005](ADR-0005-house-surveillance-and-communications.md) and [#26](../issue-26-observation-workflow.md) supersede older speech-bubble, unrestricted in-house audio, optional estimate and report examples for the initial design: all-room visual coverage, one deliberate room microphone focus, actual audibility/intelligibility, no omniscient conversation indicators, no automated interpretation, attended-only intelligible conversation history and no other automatic surveillance history. Historical examples below are not authorization to implement superseded mechanics.
+
 ## Approved decision and scope
 
 The Creative Director approves the **architectural contract** that private contestant/world state is never returned directly to producer-facing gameplay presentation. Instead, an explicit **source-mediated observation projection** creates fresh, allowlisted, attributable records of what the producer could plausibly learn. The producer may infer hidden motives from evidence; the system must not quietly disclose exact beliefs, plans or knowledge.
