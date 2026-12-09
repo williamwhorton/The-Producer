@@ -36,24 +36,6 @@ text = "BRRING!"
 font_size = 60
 pixel_size = 0.008
 
-[node name="KnockCue" type="Label3D" parent="."]
-visible = false
-billboard = 1
-no_depth_test = true
-modulate = Color(1, 0.89, 0.62, 1)
-text = "KNOCK!"
-font_size = 60
-pixel_size = 0.008
-
-[node name="CreakCue" type="Label3D" parent="."]
-visible = false
-billboard = 1
-no_depth_test = true
-modulate = Color(1, 0.89, 0.62, 1)
-text = "CREAK"
-font_size = 60
-pixel_size = 0.008
-
 [node name="PopCue" type="Label3D" parent="."]
 visible = false
 billboard = 1
@@ -63,8 +45,7 @@ text = "POP!"
 font_size = 60
 pixel_size = 0.008
 
-[node name="PopAudio" type="AudioStreamPlayer3D" parent="."]
-unit_size = 12.0
+[node name="PopAudio" type="AudioStreamPlayer" parent="."]
 
 [node name="BulbFlash" type="MeshInstance3D" parent="."]
 visible = false

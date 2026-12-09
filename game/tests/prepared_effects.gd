@@ -54,6 +54,7 @@ func _initialize() -> void:
 func _test_bulb_lifecycle(cast: Dictionary[StringName, Dictionary]) -> void:
 	var clock := _clock()
 	var projector := Projector.new([PARLOR, STUDY], [PARLOR, STUDY])
+	projector.focus_room(PARLOR)
 	var runtime := Runtime.new(cast, clock, MOTIVES, {}, {}, &"front",
 			{"bulb_cells": [BULB, Vector3i(2, 0, 3)]}, projector)
 	var control_clock := _clock()
@@ -119,6 +120,7 @@ func _test_bulb_coverage(cast: Dictionary[StringName, Dictionary]) -> void:
 	for audio_only: bool in [true, false]:
 		var clock := _clock()
 		var projector := Projector.new([STUDY] if audio_only else [PARLOR], [PARLOR] if audio_only else [])
+		projector.focus_room(PARLOR)
 		var runtime := Runtime.new(cast_away, clock, MOTIVES, {}, {}, &"front",
 				{"bulb_cells": [BULB]}, projector)
 		runtime.queue_bulb_pop(PARLOR)

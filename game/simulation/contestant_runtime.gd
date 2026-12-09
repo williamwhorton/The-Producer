@@ -125,6 +125,14 @@ func take_audible_events() -> Array[Dictionary]:
 	return _observations._take_audible_events(_clock.current_tick())
 
 
+func focus_room(room: StringName) -> void:
+	_observations.focus_room(room)
+
+
+func attended_speech_history() -> Array[Dictionary]:
+	return _observations.attended_speech_history()
+
+
 func take_bulb_flashes() -> Array[Dictionary]:
 	return _observations._take_bulb_flashes(_clock.current_tick())
 
@@ -181,7 +189,7 @@ func _pop_bulb(room: StringName) -> void:
 	var tick := _clock.current_tick()
 	var event := {"kind": &"bulb_pop", "cell": cell, "tick": tick}
 	_clock._trace(&"bulb_popped", event)
-	_observations._capture_sound(event, tick)
+	_observations._capture_sound(event, tick, ObservationProjector.Loudness.LOUD)
 	_observations._capture_bulb_flash(event, tick)
 	# This cutaway fixture uses the source room for both sight and hearing.
 	# Register the combined cue once per witness; both channels describe one event.

@@ -42,6 +42,7 @@ func _fixture(seed_value: int, cast: Dictionary[StringName, Dictionary]) -> Dict
 	var trace: Array[Dictionary] = []
 	var clock := Scheduler.new(seed_value, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
 	var projector := Projector.new(House.ROOMS.keys(), House.ROOMS.keys())
+	projector.focus_room(PARLOR)
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front", PREPARATIONS, projector)
 	return {"clock": clock, "runtime": runtime, "trace": trace}
 
@@ -152,9 +153,11 @@ func _test_seeded_emergence() -> void:
 			and hot.history.is_empty(),
 			"no genuine event or private announcement is projected before or during emergence")
 	var later_knocks: Array = hot.audio.filter(func(event: Dictionary) -> bool: return event.kind == &"knock")
+	var actions := _events(hot, &"entity_action")
 	_check(not later_knocks.is_empty() and later_knocks.all(func(event: Dictionary) -> bool:
-		return event.location.cell == PHONE and event.tick > 4
-	), "a later action can use the established imprint cell")
+		return event.location == {"room_id": PARLOR} and event.tick > 4
+	) and not actions.is_empty() and actions[0].details.event.cell == PHONE,
+			"a later action uses the imprint privately while the mic reports only a knock")
 	if _failures == 0:
 		print("Fixture: tick 4 seed 23 rolled 25 (chance 27 with belief, 22 without); emergence seed 8 stayed entity-free on the same ordinary routes.")
 

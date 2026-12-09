@@ -20,7 +20,7 @@ godot --path game
 1. The window opens to **The Producer / HOUSE PREVIEW / LIVE CAMERAS**, with a furnished
    parlor and study visible together from a fixed elevated angle. Look for
    the gap in the dividing wall and the marked **EXIT** in the near study wall.
-   The footer reads **No room selected**.
+   The footer reads **Mic off**.
 2. Watch `test_a` and `test_b` move autonomously. Their markers show the latest
    camera-projected cells; a gold name shows movement on that tick. A contestant
    absent from the latest camera snapshot has no marker.
@@ -28,41 +28,58 @@ godot --path game
    that point without catching up on paused wall time. Choose **Normal**,
    **Fast**, or **Very Fast** to change clock speed. The preview uses a
    provisional 0.5-second normal tick and 2×/4× faster rates.
-4. Left-click the exposed greenish floor in the parlor by the sofa. Only that
-   floor turns gold and the footer reads **Parlor**.
-5. Left-click the exposed tan floor in the study by the desk. Only the study
-   floor turns gold and the footer reads **Study**.
-6. Click the top of the desk. The floor returns to its original color and the
-   footer reads **No room selected**. Select either floor again, then click
-   the dark background outside the house to clear the selection again.
-7. Right-drag to pan and scroll to zoom. Navigation and room picking also
-   work while the simulation is paused.
+4. Left-click an exposed floor, contestant or prepared fixture. A compact
+   contextual menu opens and the footer names that target's room as the
+   microphone focus. Hover highlights a target; hold **Alt** to highlight
+   interactive targets together and release to restore the ordinary view.
+5. Right-drag to pan and scroll to zoom. The mic remains in the selected room
+   even offscreen or when a selected contestant walks away. Click the
+   background or press **Esc** to dismiss the menu without changing focus.
+   Navigation and selection also work while paused.
 
 `res://main.tscn` is the configured entry point. No prior editor import,
 asset downloads, plugins, or runtime services are needed.
 
 ### Prepared effects (#42, #122)
 
-Select the exposed **Parlor** floor to see its thermostat setpoint, prepared
-disconnected phone and prepared bulb. The **Study** has no prepared devices. Choose **Set hot**,
-**Set cold**, **Set comfortable**, or **Ring disconnected phone**, then confirm.
+Select the exposed **Parlor** floor for all the installed equipment, or select
+the blue thermostat, red phone or pale raised bulb for just that fixture.
+Choose **Set hot**, **Set cold**, **Set comfortable**, or **Ring disconnected
+phone**, then confirm. The **Study** has no prepared devices.
 Each confirmed order retains its target and reaches the scheduler on the next
-running tick. While paused you can confirm several orders, choose any pending
-order and cancel it. Pending orders do not change setpoints, move contestants,
-or produce sound cues until the simulation resumes.
+running tick. While paused you can confirm several orders, then open **Orders**
+to select and cancel one. Pending orders do not execute until the simulation
+resumes.
 
 The thermostat readout shows the producer's setpoint. Watch for **Fans self**
 or **Rubs arms** at a contestant's activity break after sustained exposure;
 changing the setpoint alone does not guarantee a visible response. The phone's
-**BRRING!** cue marks a captured house sound at the source, even if the Parlor is
-empty. A nearby witness may turn toward the sound and change course. These are
-visible actions; there are no private meters, surveillance replay, or call details.
+**BRRING!** cue can be captured with the mic in the Parlor, even if the room
+is empty. A nearby witness may turn toward the sound and change course.
 
-Choose **Pop prepared bulb** and confirm to see a brief flash and hear a pop
-near the Parlor sofa, also captioned **POP!**. Its floor and furnishings stay
-dim once the cue clears. The HUD shows **Bulb: spent** and stops offering the
-order. Changing rooms or resuming after a pause does not restore lighting.
+Choose **Pop prepared bulb** and confirm to see a brief flash and persistent
+Parlor dimming on the cameras. The Parlor mic can localize the pop; the Study
+mic captures a sharp pop without marking a source. The HUD shows **Bulb: spent**
+in the Parlor menu and stops offering the order.
 The repair transition is exercised by the tests; the preview has no repair control.
+
+### Room surveillance (#41)
+
+**History** opens the attended conversation records. The ordinary runtime does
+not generate literal dialogue: its internal evidence sharing and the staged
+telephone ring do not create captions or history entries. Use the separate
+controlled fixture to see captions and records in the rendered UI:
+
+```sh
+godot --path game --script res://tests/room_surveillance.gd --quit-after 500 -- --screenshots
+```
+
+The fixture exits automatically and writes `game/.godot/issue-41-context.png`
+and `game/.godot/issue-41-history.png`. The first shows locally captured speech
+with known attribution; the second shows separate records at ticks 1, 4 and 6.
+Tick 4 is unattributed; whispers, missed speech and environmental sounds are
+absent. The current house has one floor and two adjacent rooms. The very-loud
+category and spoken words are exercised with QA inputs.
 
 ### Static navigation preview (#29)
 
@@ -100,8 +117,8 @@ is not used at startup or offered as another playable property.
 | --- | --- |
 | `main.tscn`, `main.gd` | Load the scenario and preview preparations, route HUD time and intervention orders to the runtime, and send the known floor plan and authorized observations to the world view. |
 | `observation/` | Project the producer-known floor plan and, separately, the runtime's [authorized live evidence](simulation/README.md#live-producer-observations-39) under ADR-0004/0005. |
-| `world/` | Preview geometry, observed contestant markers, camera, lighting, cutaway, picking and floor highlight. The adapter emits a room ID, not a collider or 3D position. |
-| `ui/` | Room, prepared device and pending-order display; time and intervention controls without a world or domain script dependency. |
+| `world/` | Preview geometry, observed contestant markers, camera, lighting, cutaway and target picking. Picks emit the target, its room and the world-space menu anchor. |
+| `ui/` | Room focus, contextual equipment and orders, time controls, live captions and attended history. |
 | `scenarios/` | Local authored scenario input; no gameplay scene or saved state. |
 | `simulation/` | Scenario validation and [private seeded scheduler, authored house topology, routing, and contestant runtime](simulation/README.md). |
 | `persistence/` | Reserved for save/load and campaign state. No save API, format or storage is chosen or used. |
@@ -135,6 +152,7 @@ godot --headless --path game --script res://tests/house_navigation.gd
 godot --headless --path game --script res://tests/scenario_loading.gd
 godot --headless --path game --script res://tests/live_dollhouse.gd
 godot --headless --path game --script res://tests/live_interventions.gd
+godot --headless --path game --script res://tests/room_surveillance.gd
 ```
 
 The first two commands should exit successfully without script/scene errors.

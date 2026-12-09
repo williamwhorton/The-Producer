@@ -43,6 +43,7 @@ func _run(seed_value: int, fast: bool = false, audio_rooms: Array = [PARLOR, STU
 	var trace: Array[Dictionary] = []
 	var clock := Scheduler.new(seed_value, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
 	var projector := Projector.new(House.ROOMS.keys(), audio_rooms)
+	projector.focus_room(PARLOR)
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front",
 			{"thermostat_rooms": [PARLOR]}, projector)
 	if emergence_seed != -1:
@@ -87,7 +88,7 @@ func _test_manifestation(run: Dictionary, control: Dictionary) -> void:
 			"only the lone Parlor occupant perceives an ordinary unexplained startle")
 	_check(not run.sounds.is_empty() and run.sounds[0] ==
 			{"kind": &"knock", "source": Projector.HOUSE_AUDIO, "tick": 7,
-			"location": {"room_id": PARLOR, "cell": cell}, "freshness": &"current"}
+			"location": {"room_id": PARLOR}, "freshness": &"current"}
 			and run.history.is_empty(), "house audio reveals the noise without its cause or a transcript")
 	_check(_events(control, &"entity_emerged").is_empty() and control.sounds.is_empty()
 			and run.frames.slice(0, 8) == control.frames.slice(0, 8)

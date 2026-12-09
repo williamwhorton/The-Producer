@@ -28,6 +28,7 @@ func _initialize() -> void:
 		_check(not trace.is_empty() and trace == _run(loaded.scenario, true),
 				"live observations repeat across playback speeds")
 		_test_coverage(loaded.scenario)
+		_test_sound_reach()
 		_test_speech()
 	if _failures == 0:
 		print("PASS: live camera motion and departure, localized ringing, coverage, and attended-only text")
@@ -40,6 +41,7 @@ func _run(scenario: Dictionary, fast: bool) -> Array:
 		clock.set_speed(Scheduler.Speed.FAST)
 	var elapsed := TICK_USEC / 2 if fast else TICK_USEC
 	var projector := Projector.new(scenario.surveillance.camera_rooms, House.ROOMS.keys())
+	projector.focus_room(PARLOR)
 	var exit_id: StringName = scenario.parameters.required_exit_id
 	var runtime := Runtime.new(scenario.cast, clock, {}, {}, {A: 1}, exit_id, PREPARATIONS, projector)
 	var exit_route := House.route_to_exit(scenario.cast[A].start_cell, exit_id)
@@ -116,6 +118,7 @@ func _test_coverage(scenario: Dictionary) -> void:
 	var cameras: Array[StringName] = [STUDY, &"outside"]
 	var audio: Array[StringName] = [STUDY, &"outside"]
 	var projector := Projector.new(cameras, audio)
+	projector.focus_room(STUDY)
 	cameras.append(PARLOR)
 	audio.append(PARLOR)
 	var clock := Scheduler.new(21, TICK_USEC, 2, 4)
@@ -143,6 +146,7 @@ func _test_coverage(scenario: Dictionary) -> void:
 	var no_source := Runtime.new(scenario.cast, clock, {}, {}, {}, &"front", PREPARATIONS)
 	var unprepared := Runtime.new(scenario.cast, clock, {}, {}, {}, &"front", {},
 			Projector.new([], [PARLOR]))
+	unprepared.focus_room(PARLOR)
 	no_source.queue_telephone_ring()
 	unprepared.queue_telephone_ring()
 	clock.advance(TICK_USEC)
@@ -152,48 +156,99 @@ func _test_coverage(scenario: Dictionary) -> void:
 			"an unprepared trigger produces no audible evidence")
 
 
+func _test_sound_reach() -> void:
+	var projector := Projector.new(House.ROOMS.keys(), House.ROOMS.keys())
+	var sound := {"kind": &"knock", "cell": PHONE_CELL, "tick": 1, "private_cause": "hidden"}
+	projector._capture_sound(sound, 1, Projector.Loudness.VERY_LOUD)
+	_check(projector._take_audible_events(1).is_empty(), "even very loud sounds need a selected mic")
+	projector.focus_room(STUDY)
+	_check(House.rooms_are_adjacent(PARLOR, STUDY) and House.rooms_are_adjacent(STUDY, PARLOR)
+			and not House.rooms_are_adjacent(PARLOR, &"outside"),
+			"audio adjacency follows the actual doorway")
+	projector._capture_sound(sound, 1)
+	_check(projector._take_audible_events(1).is_empty(), "ordinary sounds are room-local")
+	for loudness in [Projector.Loudness.LOUD, Projector.Loudness.VERY_LOUD]:
+		projector._capture_sound(sound, 1, loudness)
+		_check(projector._take_audible_events(1) == [{
+			"kind": &"knock", "source": Projector.HOUSE_AUDIO, "tick": 1, "freshness": &"current",
+		}], "loud adjacent and very loud house-wide sounds omit source location and cause")
+	sound.cell = OUTSIDE
+	projector._capture_sound(sound, 1, Projector.Loudness.VERY_LOUD)
+	_check(projector._take_audible_events(1).is_empty(), "house-wide does not mean off-site")
+
+
 func _test_speech() -> void:
-	var projector := Projector.new([PARLOR, STUDY], [PARLOR])
-	var room := {"kind": &"room_speech", "stream_id": &"room", "tick": 1,
-		"cell": PHONE_CELL, "text": "I'm fine.", "private": {"belief": "I am not fine."}}
-	var phone := {"kind": &"phone_speech", "stream_id": &"phone", "tick": 1,
-		"cell": PHONE_CELL, "side": &"local", "text": "Missed phone words."}
-	projector._capture_speech(room, 1)
-	_check(projector.attended_speech_history().is_empty(), "no words before attention")
-	projector.focus_audio_stream(&"room")
-	projector._capture_speech(room, 1)
-	projector._capture_speech(phone, 1)
-	projector.focus_audio_stream(&"phone")
-	projector._capture_speech(phone, 2)
-	phone.tick = 2
+	var projector := Projector.new([PARLOR, STUDY], [PARLOR, STUDY])
+	var room := {"kind": &"room_speech", "stream_id": &"hidden", "tick": 1, "cell": PHONE_CELL,
+		"text": "First.", "private": {"belief": "Hidden."}, "recognized_voice": A}
+	projector._capture_speech([room], 1)
+	projector.focus_room(PARLOR)
+	projector._capture_speech([room], 1)
+	_check(projector._take_audible_events(1).is_empty(), "no retroactive speech after focus")
 	room.tick = 2
-	room.text = "Now unattended room words."
-	projector._capture_speech(room, 2)
+	projector._capture_speech([room], 2)
+	room.tick = 3
+	room.text = "Continuation."
+	room.continues_audibly = true
+	projector._capture_speech([room], 3)
+	var first_cues := projector._take_audible_events(3)
+	_check(first_cues.size() == 2 and first_cues[0].speaker == A, "recognized local voice is attributed")
+	room.tick = 4
+	room.text = "Whispered secret."
+	room.loudness = Projector.Loudness.WHISPER
+	projector._capture_speech([room], 4)
+	var indistinct := {"kind": &"indistinct_speech", "source": Projector.HOUSE_AUDIO, "tick": 4,
+		"freshness": &"current"}
+	_check(projector._take_audible_events(4) == [indistinct], "a whisper is audible without any words")
+	room.loudness = Projector.Loudness.ORDINARY
+	room.tick = 5
+	room.text = "Missed words."
+	projector.focus_room(STUDY)
+	projector._capture_speech([room], 5)
+	room.tick = 6
+	room.text = "Loud words."
+	room.loudness = Projector.Loudness.LOUD
+	projector._capture_speech([room], 6)
+	var cues := projector._take_audible_events(6)
+	_check(cues.size() == 1 and cues[0].text == "Loud words."
+			and not cues[0].has("speaker") and not cues[0].has("location"),
+			"adjacent speech can be intelligible without attribution")
+	projector.focus_room(PARLOR)
+	room.tick = 7
+	room.text = "Overlapping words."
+	var phone := {"kind": &"phone_speech", "tick": 7, "cell": PHONE_CELL,
+		"side": &"local", "text": "Other overlapping words."}
+	projector._capture_speech([room, phone], 7)
+	indistinct.tick = 7
+	_check(projector._take_audible_events(7) == [indistinct], "overlapping speech does not isolate streams")
+	phone.tick = 8
 	phone.side = &"remote"
-	phone.text = "Remote words."
-	projector._capture_speech(phone, 2)
+	projector._capture_speech([phone], 8)
+	_check(projector._take_audible_events(8).is_empty(), "remote phone audio is not authorized")
+	phone.tick = 9
 	phone.side = &"local"
-	phone.text = "Attended local words."
-	projector._capture_speech(phone, 2)
-	phone.cell = OUTSIDE
-	phone.text = "Off-site words."
-	projector._capture_speech(phone, 2)
-	phone.cell = Vector3i.ZERO
-	phone.text = "Uncovered study words."
-	projector._capture_speech(phone, 2)
-	projector.focus_audio_stream(&"")
+	phone.text = "Local phone words."
+	phone.speaker_id = B
+	projector._capture_speech([phone], 9)
 	var expected := [
-		{"stream_id": &"room", "source": Projector.HOUSE_AUDIO, "tick": 1,
-			"location": {"room_id": PARLOR, "cell": PHONE_CELL}, "text": "I'm fine."},
-		{"stream_id": &"phone", "source": Projector.HOUSE_PHONE, "tick": 2,
-			"location": {"room_id": PARLOR, "cell": PHONE_CELL}, "text": "Attended local words."},
+		{"lines": [_line(2, "First.", true), _line(3, "Continuation.", true)]},
+		{"lines": [{"source": Projector.HOUSE_AUDIO, "tick": 6, "text": "Loud words."}]},
+		{"lines": [_line(9, "Local phone words.", false)]},
 	]
 	var history := projector.attended_speech_history()
-	_check(history == expected, "only live, focused, source-authorized words enter the text history")
+	_check(history == expected, "history retains grounded chronological fragments with gaps and no hidden IDs")
 	if not history.is_empty():
-		history.front().location.room_id = STUDY
+		history.front().lines.front().location.room_id = STUDY
 		history.clear()
 	_check(projector.attended_speech_history() == expected, "attended history is rereadable and detached")
+
+
+func _line(tick: int, words: String, recognizable: bool) -> Dictionary:
+	var result := {"source": Projector.HOUSE_AUDIO, "tick": tick, "text": words,
+		"location": {"room_id": PARLOR}}
+	if recognizable:
+		result["speaker"] = A
+	return result
 
 
 func _marker(id: StringName, room: StringName, cell: Vector3i, tick: int, activity: StringName) -> Dictionary:

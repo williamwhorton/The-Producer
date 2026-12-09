@@ -4,13 +4,29 @@ signal pause_changed(paused: bool)
 signal speed_changed(index: int)
 signal action_confirmed(action: StringName)
 signal order_cancelled(ticket: int)
+signal history_opened
+signal drawer_opened
+
+const HousePreview = preload("res://observation/house_preview.gd")
+const CAPTION_SECONDS := 1.5
+const SOUND_TEXT := {
+	&"telephone_ring": "Ring",
+	&"knock": "Knock",
+	&"floorboard_creak": "Creak",
+	&"bulb_pop": "Sharp pop",
+	&"sharp_pop": "Sharp pop",
+	&"indistinct_speech": "Indistinct speech",
+}
+
+var _captions: Dictionary[StringName, Dictionary] = {}
 
 @onready var _room: Label = $Footer/Room
 @onready var _pause: Button = $TimeControls/Pause
 @onready var _action: OptionButton = $Interventions/Action
 @onready var _confirm: Button = $Interventions/Confirm
-@onready var _pending: OptionButton = $Interventions/Pending
-@onready var _cancel: Button = $Interventions/Cancel
+@onready var _pending: OptionButton = $OrdersPanel/List/Pending
+@onready var _cancel: Button = $OrdersPanel/List/Cancel
+@onready var _context: VBoxContainer = $Interventions
 
 
 func _ready() -> void:
@@ -18,12 +34,25 @@ func _ready() -> void:
 	$TimeControls/Speed.item_selected.connect(speed_changed.emit)
 	_confirm.pressed.connect(_confirm_action)
 	_cancel.pressed.connect(_cancel_order)
+	$TimeControls/History.toggled.connect(_toggle_history)
+	$TimeControls/Orders.toggled.connect(_toggle_orders)
+	show_focus("")
+	show_target("", "", {})
 	show_pending({})
 
 
+func show_tick(tick: int) -> void:
+	$TimeControls/Tick.text = "Tick %d" % tick
+
+
+func show_focus(room_name: String) -> void:
+	_room.text = "Mic off" if room_name.is_empty() else "Mic · " + room_name
+
+
 func show_target(room_name: String, devices: String, actions: Dictionary[StringName, String]) -> void:
-	_room.text = "No room selected" if room_name.is_empty() else room_name
+	$Interventions/Heading.text = room_name
 	$Interventions/Devices.text = devices
+	$Interventions/Devices.visible = not devices.is_empty()
 	var previous: Variant = _action.get_selected_metadata()
 	_action.clear()
 	for action: StringName in actions:
@@ -38,6 +67,98 @@ func show_target(room_name: String, devices: String, actions: Dictionary[StringN
 		_action.select(0)
 	_action.disabled = actions.is_empty()
 	_confirm.disabled = _action.disabled
+	_action.visible = not actions.is_empty()
+	_confirm.visible = _action.visible
+
+
+func place_target(anchor: Vector2) -> void:
+	var view := get_viewport().get_visible_rect()
+	if not view.has_point(anchor):
+		hide_target()
+		return
+	_context.show()
+	_context.reset_size()
+	var menu_size := _context.get_combined_minimum_size()
+	var side := -menu_size.x - 18 if anchor.x < view.get_center().x else 18.0
+	var position := anchor + Vector2(side, 12)
+	_context.position = position.clamp(Vector2(14, 64), view.end - menu_size - Vector2(14, 116))
+	$ContextBackground.position = _context.position - Vector2(8, 6)
+	$ContextBackground.size = menu_size + Vector2(16, 12)
+	$ContextBackground.show()
+
+
+func hide_target() -> void:
+	_context.hide()
+	$ContextBackground.hide()
+
+
+func close_drawers() -> void:
+	$TimeControls/History.button_pressed = false
+	$TimeControls/Orders.button_pressed = false
+
+
+func _toggle_history(open: bool) -> void:
+	$HistoryPanel.visible = open
+	if open:
+		$TimeControls/Orders.button_pressed = false
+		drawer_opened.emit()
+		history_opened.emit()
+
+
+func _toggle_orders(open: bool) -> void:
+	$OrdersPanel.visible = open
+	if open:
+		$TimeControls/History.button_pressed = false
+		drawer_opened.emit()
+
+
+func history_visible() -> bool:
+	return $HistoryPanel.visible
+
+
+func show_history(records: Array[Dictionary]) -> void:
+	var blocks: Array[String] = []
+	for record: Dictionary in records:
+		var lines: Array[String] = []
+		for line: Dictionary in record.lines:
+			lines.append("Tick %d · Room mic\n%s" % [line.tick, _speech_text(line)])
+		blocks.append("\n".join(lines))
+	$HistoryPanel/Records.text = "No attended dialogue yet." if blocks.is_empty() else "\n\n".join(blocks)
+
+
+func update_captions(delta: float, events: Array[Dictionary]) -> void:
+	for kind: StringName in _captions.keys():
+		_captions[kind].seconds -= delta
+		if _captions[kind].seconds <= 0.0:
+			_captions.erase(kind)
+	for event: Dictionary in events:
+		var kind: StringName = event.kind
+		var text: String
+		if kind in [&"speech", &"indistinct_speech"]:
+			# Replace the last speech caption even when intelligibility changes.
+			text = _speech_text(event) if kind == &"speech" else SOUND_TEXT[kind]
+			kind = &"speech"
+		else:
+			text = SOUND_TEXT[kind]
+		_captions[kind] = {"text": text, "seconds": CAPTION_SECONDS}
+	var lines: Array[String] = []
+	for caption: Dictionary in _captions.values():
+		lines.append(caption.text)
+	$Caption.text = "\n".join(lines)
+
+
+func clear_captions() -> void:
+	_captions.clear()
+	$Caption.text = ""
+
+
+func _speech_text(line: Dictionary) -> String:
+	var attribution: Array[String] = []
+	if line.has("location"):
+		attribution.append(HousePreview.room_name(line.location.room_id))
+	if line.has("speaker"):
+		attribution.append(String(line.speaker))
+	return line.text if attribution.is_empty() else "%s: %s" % [" · ".join(attribution), line.text]
 
 
 func show_pending(orders: Dictionary[int, String]) -> void:
@@ -52,6 +173,9 @@ func show_pending(orders: Dictionary[int, String]) -> void:
 	if _pending.selected == -1:
 		_pending.select(0)
 	_pending.disabled = orders.is_empty()
+	if orders.is_empty():
+		$TimeControls/Orders.button_pressed = false
+	$TimeControls/Orders.visible = not orders.is_empty()
 	_update_cancel()
 
 

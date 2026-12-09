@@ -1,9 +1,10 @@
 extends Node3D
 
-signal room_selected(room_id: StringName)
+signal target_selected(room_id: StringName, target: StringName, anchor: Vector3)
+signal selection_dismissed
 
 const NO_ROOM := &""
-const SELECTION_COLOR := Color("#a8814f")
+const SELECTION_COLOR := Color("#887c61")
 const STATIONARY_COLOR := Color("#dce8ee")
 const MOVING_COLOR := Color("#ffe297")
 const SOUND_DISPLAY_SECONDS := 1.0
@@ -20,18 +21,23 @@ var _pending_click := false
 var _click_position := Vector2.ZERO
 var _sound_time_left: Dictionary[StringName, float] = {}
 var _flash_time_left := 0.0
+var _interactive: Array[MeshInstance3D] = []
+var _highlight_all := false
+var _highlight_material := StandardMaterial3D.new()
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _initial_camera_size: float = _camera.size
 @onready var _sound_labels := {
-	&"telephone_ring": $RingCue, &"knock": $KnockCue, &"floorboard_creak": $CreakCue,
-	&"bulb_pop": $PopCue,
+	&"telephone_ring": $RingCue, &"bulb_pop": $PopCue,
 }
 
 
 func _ready() -> void:
 	_camera.look_at(Vector3(0, 0.25, 0))
 	_selection_material.albedo_color = SELECTION_COLOR
+	_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_highlight_material.albedo_color = Color(1.0, 0.83, 0.50, 0.32)
 	$PopAudio.stream = _preview_pop_sound()
 
 
@@ -58,6 +64,19 @@ func show_plan(plan: Dictionary) -> void:
 		_draw_route(plan.example_route)
 
 
+func show_prepared_fixture(target: StringName, room: StringName, cell: Vector3i) -> void:
+	var details := {
+		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.125],
+		&"thermostat": [Vector3(0.26, 0.32, 0.16), Color("#8ba9b7"), 0.36],
+		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), 0.96],
+	}
+	var fixture: Array = details[target]
+	var body := _box(_cell_center(cell) + Vector3.UP * fixture[2], fixture[0], fixture[1], room)
+	body.set_meta(&"room_id", room)
+	body.set_meta(&"target", target)
+	_interactive.append(body.get_child(1))
+
+
 func show_contestants(observed: Array[Dictionary]) -> void:
 	var missing := _contestant_markers.keys()
 	var cell_counts: Dictionary[Vector3i, int] = {}
@@ -70,6 +89,7 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 			_contestant_markers[id] = marker
 		missing.erase(id)
 		marker.position = _cell_center(cell)
+		marker.get_node("PickBody").set_meta(&"room_id", entry.location.room_id)
 
 		# Contestant routes can cross or share a cell. Stack the labels
 		# without displacing the projected positions. Reserve space for a gesture
@@ -103,6 +123,7 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 
 	for id: StringName in missing:
 		var marker: Node3D = _contestant_markers[id]
+		_interactive.erase(marker.get_node("PickBody").get_child(1))
 		$Contestants.remove_child(marker)
 		marker.queue_free()
 		_contestant_markers.erase(id)
@@ -115,22 +136,22 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 	# cell, even if several ticks elapsed before this rendered frame.
 	for event: Dictionary in events:
 		var label: Label3D = _sound_labels.get(event.kind)
-		if label != null:
+		if label != null and event.get("location", {}).has("cell"):
 			var source := _cell_center(event.location.cell) + Vector3.UP * 1.55
 			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
 			if event.kind == &"bulb_pop":
 				label.position.y += 0.35
-				$PopAudio.position = source
-				$PopAudio.play()
+		if event.kind in [&"bulb_pop", &"sharp_pop"]:
+			$PopAudio.play()
 	for kind: StringName in _sound_labels:
 		_sound_labels[kind].visible = _sound_time_left[kind] > 0.0
-	# A staged ring and a knock at the phone imprint can both be captured.
-	var knock: Label3D = $KnockCue
-	var ring: Label3D = $RingCue
-	knock.position.y = 1.55
-	if ring.visible and knock.position.is_equal_approx(ring.position):
-		knock.position.y += 0.45
+
+
+func clear_sound_cues() -> void:
+	_sound_time_left.clear()
+	update_sound_cues(0.0, [])
+	$PopAudio.stop()
 
 
 func show_room_lighting(observed: Array[Dictionary]) -> void:
@@ -181,7 +202,11 @@ func _preview_pop_sound() -> AudioStreamWAV:
 func _add_contestant_marker(id: StringName) -> Node3D:
 	var marker := Node3D.new()
 	$Contestants.add_child(marker)
-	_mesh_box(marker, Vector3(0, 0.25, 0), Vector3(0.26, 0.5, 0.26), STATIONARY_COLOR, true)
+	var body := _box(Vector3(0, 0.25, 0), Vector3(0.26, 0.5, 0.26),
+			STATIONARY_COLOR, NO_ROOM, false, marker)
+	body.name = "PickBody"
+	body.set_meta(&"target", &"contestant")
+	_interactive.append(body.get_child(1))
 	var label := Label3D.new()
 	label.name = "Identity"
 	label.text = String(id)
@@ -200,7 +225,20 @@ func _add_contestant_marker(id: StringName) -> Node3D:
 	return marker
 
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.physical_keycode == KEY_ALT:
+		_highlight_all = event.pressed
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_highlight_all = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		selection_dismissed.emit()
+		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		var units_per_pixel := _camera.size / get_viewport().get_visible_rect().size.y
 		var axes := _camera.transform.basis
@@ -221,17 +259,32 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	var hovered := _pick(get_viewport().get_mouse_position()) \
+			if get_viewport().gui_get_hovered_control() == null else {}
+	for mesh: MeshInstance3D in _interactive:
+		var highlighted: bool = hovered.get("collider") == mesh.get_parent() or _highlight_all
+		mesh.material_overlay = _highlight_material if highlighted else null
 	if not _pending_click:
 		return
 	_pending_click = false
-	var origin := _camera.project_ray_origin(_click_position)
-	var direction := _camera.project_ray_normal(_click_position)
-	var ray := PhysicsRayQueryParameters3D.create(origin, origin + direction * _camera.far)
-	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	var room_id: StringName = NO_ROOM
-	if not hit.is_empty():
-		room_id = hit.collider.get_meta(&"room_id", NO_ROOM)
+	var hit := _pick(_click_position)
+	if hit.is_empty() or not hit.collider.has_meta(&"room_id"):
+		selection_dismissed.emit()
+		return
+	var room_id: StringName = hit.collider.get_meta(&"room_id")
 	_select_room(room_id)
+	target_selected.emit(room_id, hit.collider.get_meta(&"target", &"room"), hit.position)
+
+
+func _pick(point: Vector2) -> Dictionary:
+	var origin := _camera.project_ray_origin(point)
+	var direction := _camera.project_ray_normal(point)
+	var ray := PhysicsRayQueryParameters3D.create(origin, origin + direction * _camera.far)
+	return get_world_3d().direct_space_state.intersect_ray(ray)
+
+
+func screen_anchor(point: Vector3) -> Vector2:
+	return _camera.unproject_position(point)
 
 
 func _select_room(room_id: StringName) -> void:
@@ -243,7 +296,6 @@ func _select_room(room_id: StringName) -> void:
 	if _floors.has(_selected):
 		_selection_material.albedo_color = _room_lit_color(_selected, SELECTION_COLOR)
 		_floors[_selected].material_override = _selection_material
-	room_selected.emit(_selected)
 
 
 func _furnish(obstacles: Dictionary) -> void:
@@ -307,11 +359,11 @@ func _rect_center(bounds: Rect2i) -> Vector3:
 
 
 func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
-		is_floor := false) -> void:
+		is_floor := false, parent: Node3D = null) -> StaticBody3D:
 	# The pick collider matches the mesh, so walls and furniture block floor picks.
 	var body := StaticBody3D.new()
 	body.position = center
-	add_child(body)
+	(parent if parent != null else self).add_child(body)
 
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -319,13 +371,15 @@ func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
 	collider.shape = shape
 	body.add_child(collider)
 
-	var visual := _mesh_box(body, Vector3.ZERO, size, color)
+	var visual := _mesh_box(body, Vector3.ZERO, size, color, parent != null)
 	if room_id != NO_ROOM:
 		var materials: Dictionary = _room_materials.get_or_add(room_id, {})
 		materials[visual.mesh.material] = color
 	if is_floor:
 		body.set_meta(&"room_id", room_id)
 		_floors[room_id] = visual
+		_interactive.append(visual)
+	return body
 
 
 func _mesh_box(
