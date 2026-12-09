@@ -65,6 +65,7 @@ func _test_bulb_lifecycle(cast: Dictionary[StringName, Dictionary]) -> void:
 	runtime.queue_bulb_pop(&"unknown")
 	clock.advance(TICK_USEC)
 	control_clock.advance(TICK_USEC)
+	var before_pop: StringName = runtime._actors[A].activity
 	_check(runtime.take_audible_events().is_empty() and runtime.take_bulb_flashes().is_empty()
 			and runtime.dimmed_room_observations().is_empty() and runtime._actors == control._actors,
 			"invalid orders do not change lighting, emit events or affect contestants")
@@ -86,7 +87,7 @@ func _test_bulb_lifecycle(cast: Dictionary[StringName, Dictionary]) -> void:
 				"tick": 2, "location": BULB_LOCATION, "freshness": &"current"}],
 			"same-tick duplicate resolves to exactly one sound and one flash at the fixture")
 	_check(runtime._actors[A].memory == [{"tick": 2, "cell": BULB, "cue": Runtime.Cue.BULB_POP}]
-			and runtime._actors[A].fear > 0 and runtime._actors[A].activity == &"rest"
+			and runtime._actors[A].fear > 0 and runtime._actors[A].activity == before_pop
 			and runtime._actors[B].memory.is_empty() and runtime._actors[B].fear == 0,
 			"only the Parlor witness appraises the combined cue and can continue an existing action")
 	_check(runtime.take_audible_events().is_empty() and runtime.take_bulb_flashes().is_empty()
@@ -197,9 +198,12 @@ func _test_relief(cast: Dictionary[StringName, Dictionary]) -> void:
 		if restore_comfort:
 			runtime.queue_temperature(PARLOR, Runtime.Temperature.COMFORTABLE)
 		else:
-			# A's own read routine crosses into the study at tick 7.
-			clock.advance(4 * TICK_USEC)
-			_check(House.room_at(a.cell) == STUDY and a.stress == 3,
+			for tick in range(24):
+				clock.advance(TICK_USEC)
+				if House.room_at(a.cell) == STUDY:
+					break
+			_check(House.room_at(a.cell) == STUDY and a.stress == 3
+					and runtime.thermostat_setting(PARLOR) == Runtime.Temperature.HOT,
 					"autonomous movement leaves the hot room without changing its setpoint")
 		for remaining: int in [2, 1, 0]:
 			clock.advance(TICK_USEC)
@@ -215,6 +219,8 @@ func _run(scenario: Dictionary, setting: Runtime.Temperature, fast: bool) -> Arr
 	var clock := _clock()
 	var runtime := Runtime.new(cast, clock, MOTIVES, {}, {SKEPTIC: 9},
 			scenario.parameters.required_exit_id, PREPARATIONS)
+	# Keep the non-witness in the Study for both controlled ring exposures.
+	runtime._actors[B].ordinary_dwell = 6
 	var start: Vector3i = scenario.parameters.navigation_example_start
 	var exit_id: StringName = scenario.parameters.required_exit_id
 	var preview_before := Preview.floor_plan(true, start, exit_id)

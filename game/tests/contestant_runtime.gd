@@ -10,6 +10,7 @@ const TICK_USEC := 100
 const CUE := Vector3i(-2, 0, 1)
 const A := &"test_a"
 const B := &"test_b"
+const ORDINARY := [&"rest", &"read"]
 const MOTIVES := {A: Runtime.Motive.UNDERSTAND_CUE, B: Runtime.Motive.KEEP_DISTANCE}
 const SWAPPED := {A: Runtime.Motive.KEEP_DISTANCE, B: Runtime.Motive.UNDERSTAND_CUE}
 
@@ -22,6 +23,8 @@ func _initialize() -> void:
 	_check(original.error.is_empty() and modified.error.is_empty(), "both scenarios load")
 	if _failures == 0:
 		_test_authored_runtime(original.scenario)
+		_test_ordinary_choices(original.scenario.cast)
+		_test_dwell_priorities(original.scenario.cast)
 		_test_motives(original.scenario)
 		_test_avoiding_blocked_door(original.scenario.cast)
 		var other := Runtime.new(modified.scenario.cast, _new_clock(21), {})
@@ -45,7 +48,7 @@ func _test_authored_runtime(scenario: Dictionary) -> void:
 			and not runtime.present_disturbance(Vector3i(2, 0, 3))
 			and _snapshot(runtime) == before, "blocked and exterior cues are ignored")
 	clock.advance(TICK_USEC)
-	_check(runtime._actors[A].activity == &"rest" and runtime._actors[B].activity == &"read",
+	_check(runtime._actors[A].activity in ORDINARY and runtime._actors[B].activity in ORDINARY,
 			"without a cue the actors choose ordinary activities")
 	_check(runtime.present_disturbance(CUE), "walkable cue is accepted during ordinary activities")
 
@@ -108,7 +111,98 @@ func _test_avoiding_blocked_door(cast: Dictionary[StringName, Dictionary]) -> vo
 	_check(runtime._actors[A].activity == &"avoid" and runtime._actors[A].route.is_empty()
 			and runtime._actors[A].cell == start, "avoider stays put if no safe route exists")
 	clock.advance(TICK_USEC)
-	_check(runtime._actors[A].activity == &"rest", "waiting is a bounded response")
+	_check(runtime._actors[A].activity in ORDINARY, "waiting is a bounded response")
+
+
+func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
+	var run := _ordinary_trace(cast, 21, Scheduler.Speed.NORMAL)
+	for speed in [Scheduler.Speed.NORMAL, Scheduler.Speed.FAST, Scheduler.Speed.VERY_FAST]:
+		_check(run == _ordinary_trace(cast, 21, speed),
+				"ordered ordinary decisions, dwell, and state replay at speed %s" % speed)
+	var other := _ordinary_trace(cast, 22, Scheduler.Speed.NORMAL)
+	var states := {}
+	for event: Dictionary in run:
+		if event.kind == &"contestant_state":
+			states[event.tick] = event.details.active
+	var decision_ticks := {}
+	for id: StringName in cast:
+		var choices: Array = run.filter(func(event: Dictionary) -> bool:
+			return event.kind == &"decision" and event.details.contestant_id == id)
+		decision_ticks[id] = choices.map(func(event: Dictionary) -> int: return event.tick)
+		var destinations := {}
+		var activities := {}
+		var dwell_lengths := {}
+		var local_trip := false
+		var room_change := false
+		var next_choice_tick := 1
+		for choice: Dictionary in choices:
+			var state: Dictionary = states[choice.tick][id]
+			var route: Array[Vector3i] = choice.details.route
+			_check(choice.details.reason == &"ordinary_routine" and not route.is_empty()
+					and choice.tick == next_choice_tick,
+					"an ordinary choice commits to a route and waits through its entire dwell")
+			if route.is_empty():
+				continue
+			var goal: Vector3i = route.back()
+			var shortest := House.find_route(state.cell, goal)
+			shortest.pop_front()
+			_check(route == shortest and state.ordinary_dwell in [1, 2, 3],
+					"ordinary trips use the existing shortest route and a brief dwell")
+			next_choice_tick = choice.tick + route.size() + state.ordinary_dwell + 1
+			destinations[goal] = true
+			activities[state.activity] = true
+			dwell_lengths[state.ordinary_dwell] = true
+			if House.room_at(goal) == House.room_at(state.cell):
+				local_trip = true
+			else:
+				room_change = true
+		_check(destinations.size() >= 3 and activities.size() == 2 and dwell_lengths.size() > 1
+				and local_trip and room_change, "each contestant varies activity, destination and dwell")
+	_check(_first_route(run, A) != _first_route(other, A),
+			"changing only the seed changes the first ordinary route")
+	_check(decision_ticks[A] != decision_ticks[B],
+			"contestants with the same default motive do not choose in lockstep")
+
+
+func _ordinary_trace(cast: Dictionary[StringName, Dictionary], seed_value: int,
+		speed: Scheduler.Speed) -> Array[Dictionary]:
+	var trace: Array[Dictionary] = []
+	var clock := Scheduler.new(seed_value, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
+	var runtime := Runtime.new(cast, clock, {})
+	clock.set_speed(speed)
+	# Compare the same simulation time, also batching multiple ticks at faster speeds.
+	clock.advance(TICK_USEC * 64 / (1 << speed))
+	_check(clock.current_tick() == 64 and runtime._actors.size() == cast.size(),
+			"each bounded run advances the whole cast for 64 ticks")
+	return trace
+
+
+func _first_route(trace: Array[Dictionary], id: StringName) -> Array:
+	for event: Dictionary in trace:
+		if event.kind == &"decision" and event.details.contestant_id == id:
+			return event.details.route
+	return []
+
+
+func _test_dwell_priorities(cast: Dictionary[StringName, Dictionary]) -> void:
+	var clock := _new_clock(21)
+	var runtime := Runtime.new(cast, clock, MOTIVES, {}, {A: 1})
+	clock.advance(3 * TICK_USEC)
+	var actor: Dictionary = runtime._actors[A]
+	_check(actor.route.is_empty() and actor.ordinary_dwell > 0, "A is dwelling after a short trip")
+	runtime.perceive_event(CUE, Runtime.Cue.TELEPHONE_RING, [A])
+	clock.advance(TICK_USEC)
+	_check(actor.activity == &"investigate" and actor.ordinary_dwell == 0,
+			"a witnessed cue is considered during dwell at the next decision")
+
+	clock = _new_clock(21)
+	runtime = Runtime.new(cast, clock, MOTIVES, {}, {A: 1})
+	clock.advance(3 * TICK_USEC)
+	runtime.perceive_event(CUE, Runtime.Cue.TELEPHONE_RING, [A])
+	runtime.perceive_event(CUE, Runtime.Cue.STAGING_EVIDENCE, [A])
+	clock.advance(TICK_USEC)
+	_check(runtime._actors[A].activity == &"leave" and runtime._actors[A].ordinary_dwell == 0,
+			"voluntary departure still outranks an active cue and dwelling")
 
 
 func _trace(cast: Dictionary[StringName, Dictionary], seed_value: int, motives: Dictionary,

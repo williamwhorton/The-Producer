@@ -13,9 +13,17 @@ enum Temperature { COMFORTABLE, HOT, COLD }
 enum RingAppraisal { UNEXPLAINED, ANOMALOUS, STAGED }
 enum Bulb { UNPREPARED, READY, SPENT, REPLACED }
 
-# Walkable activity spots near the existing furniture, not new scenario properties.
-const _REST := Vector3i(-3, 0, 0)
-const _READ := Vector3i(2, 0, 0)
+# Provisional activity spots near the preview's existing furniture.
+const _ORDINARY_SPOTS := {
+	Vector3i(-3, 0, 0): &"rest", # By the sofa.
+	Vector3i(-2, 0, 1): &"read", # Near the parlor table.
+	Vector3i(-4, 0, 1): &"rest", # At the quiet end of the parlor.
+	Vector3i(2, 0, 0): &"read", # By the desk.
+	Vector3i(0, 0, -2): &"read", # Beside the bookshelves.
+	Vector3i(3, 0, 1): &"rest", # At the quiet end of the study.
+}
+const _REFUGES := {&"parlor": Vector3i(2, 0, 0), &"study": Vector3i(-3, 0, 0)}
+const _MAX_ORDINARY_DWELL := 3
 const _LEAD_OFFSETS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 
 # Prototype values only: no final memory capacity, psychology scale, or balance.
@@ -79,7 +87,7 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 			"stay_motivation": stay_motivations.get(id, _DEFAULT_STAY_MOTIVATION),
 			"trusted_contacts": trusted_contacts.get(id, []).duplicate(),
 			"pending_cue": null,
-			"rest_next": cast[id].room_id == &"parlor",
+			"ordinary_dwell": 0,
 			"activity": &"",
 			"route": [] as Array[Vector3i],
 			"memory": [],
@@ -382,10 +390,11 @@ func _step() -> void:
 		else:
 			var cue: Variant = actor.pending_cue
 			var reason := _choose(actor)
-			_clock._trace(&"decision", {"contestant_id": id, "activity": actor.activity,
-				"reason": reason, "cue": cue, "route": actor.route, "motive": actor.motive,
-				"staging_suspicion": actor.staging_suspicion, "stress": actor.stress,
-				"stay_motivation": actor.stay_motivation})
+			if reason != &"":
+				_clock._trace(&"decision", {"contestant_id": id, "activity": actor.activity,
+					"reason": reason, "cue": cue, "route": actor.route, "motive": actor.motive,
+					"staging_suspicion": actor.staging_suspicion, "stress": actor.stress,
+					"stay_motivation": actor.stay_motivation})
 		if actor.activity == &"leave" and actor.route.is_empty():
 			departures.append(id)
 	# Resolve footsteps after movement, while a departing contestant is still
@@ -428,7 +437,6 @@ func _choose(actor: Dictionary) -> StringName:
 				return &"distrust_outweighs_staying"
 			return &"distrust_and_stress_outweigh_staying"
 
-	var routine_reason := &"ordinary_routine"
 	if actor.pending_cue != null:
 		var pending: Dictionary = actor.pending_cue
 		actor.pending_cue = null
@@ -439,7 +447,7 @@ func _choose(actor: Dictionary) -> StringName:
 			reaction = _investigate(start, cue)
 		else:
 			activity = &"avoid"
-			var refuge := _READ if House.room_at(cue) == &"parlor" else _REST
+			var refuge: Vector3i = _REFUGES[House.room_at(cue)]
 			var blocked: Array[Vector3i] = []
 			if start != cue:
 				blocked.append(cue)
@@ -454,16 +462,35 @@ func _choose(actor: Dictionary) -> StringName:
 				actor["knock_lead"] = cue
 			return &"investigate_perceived_cue" if activity == &"investigate" else &"avoid_perceived_cue"
 
-	var rest: bool = actor.rest_next
+	# Dwell only at the destination. Cues and departure still take priority
+	# at this route-free decision point, even during an ordinary activity.
+	if actor.ordinary_dwell > 0:
+		actor.ordinary_dwell -= 1
+		return &""
 	# A contestant at an ordinary activity break can visibly respond to
 	# sustained discomfort. Passing through a room or choosing a more urgent
 	# activity need not produce a gesture.
 	if actor.thermal_load == _THERMAL_LIMIT and actor.thermal_baseline == _THERMAL_LIMIT:
 		var setting: Temperature = _temperatures[House.room_at(start)]
 		_show_gesture(actor, &"fans_self" if setting == Temperature.HOT else &"rubs_arms")
-	actor.rest_next = not rest
-	_begin(actor, &"rest" if rest else &"read", House.find_route(start, _REST if rest else _READ))
-	return routine_reason
+	_choose_ordinary(actor, start)
+	return &"ordinary_routine"
+
+
+func _choose_ordinary(actor: Dictionary, start: Vector3i) -> void:
+	var routes: Array[Array] = []
+	for goal: Vector3i in _ORDINARY_SPOTS:
+		if goal == start:
+			continue
+		var route := House.find_route(start, goal)
+		if not route.is_empty():
+			routes.append(route)
+	if routes.is_empty():
+		_begin(actor, &"rest", [])
+	else:
+		var route: Array[Vector3i] = routes[_clock.draw_int(0, routes.size() - 1)]
+		_begin(actor, _ORDINARY_SPOTS[route.back()], route)
+	actor.ordinary_dwell = _clock.draw_int(1, _MAX_ORDINARY_DWELL)
 
 
 func _finish_knock_investigation(id: StringName, actor: Dictionary, lead: Vector3i) -> void:
@@ -525,6 +552,7 @@ func _investigate(start: Vector3i, cue: Vector3i) -> Array[Vector3i]:
 
 func _begin(actor: Dictionary, activity: StringName, route: Array[Vector3i]) -> void:
 	actor.activity = activity
+	actor.ordinary_dwell = 0
 	# #29 routes include the current cell; consume at most one new cell next tick.
 	if not route.is_empty():
 		route.pop_front()

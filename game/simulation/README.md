@@ -72,23 +72,27 @@ durations. A different seed changes actual results, not just metadata.
 Same-version determinism is tested; cross-version determinism and save/load are
 not claimed.
 
-## Prototype contestant autonomy (#31)
+## Prototype contestant autonomy (#31, #133)
 
 `contestant_runtime.gd` consumes the validated cast from `ScenarioLoader` (#30)
 without changing its IDs or starting cells. It schedules decisions in authored
 cast order on the #28 clock and follows #29 routes one cell per tick. In the
-absence of a cue, actors alternate between resting in the parlor and reading
-in the study. These activity spots and the decision cadence are placeholders,
-not final needs, timing, or content.
+absence of a cue, each actor chooses among reachable reading and resting spots
+in both rooms using the scheduler's seeded randomness. They travel the normal
+shortest route, stay at the destination for one to three additional ticks,
+then choose again. Distance and dwell variation let contestants run on
+different cadences. The spots are provisional and do not model needs or personality.
 
 A simulation-only startle input names a walkable cell and the actual witnesses,
 not a goal or chosen reaction. Each witness considers their latest startle once
-at the next decision point after their current route. Private placeholder motives favor
+at the next decision point after their current route, even during a dwell.
+Voluntary departure still takes priority over cue response and ordinary activity.
+Private placeholder motives favor
 either investigating a nearby lead or avoiding the cue by taking refuge in the
 other room. If the cue blocks the only path to refuge, the avoider waits for
 that reaction instead of crossing it. From #5, circumstances and motives
-determine the response, and the scheduler seed only breaks ties between equally
-near investigation leads. After the reaction, ordinary activity resumes.
+determine the response, and equally near investigation leads use the same
+scheduler for tie-breaking. After the reaction, ordinary activity resumes.
 
 The preview runs the same runtime. Its markers use authorized camera data under
 ADR-0004, and `--show-navigation` draws the fixed route example. It exposes no
@@ -253,9 +257,10 @@ and specific to creaks; subsequent creaks are still heard and projected. This
 provisional appraisal adds no stress, pending reaction, or acute emergence input.
 
 House audio projects the cue only where authorized. The live preview has one
-prepared Parlor cell at `(-2, 0, 0)`, one cell inside the doorway. Both
-contestants cross it repeatedly as they alternate between their existing
-resting and reading spots. The preview displays `CREAK` through its existing
+prepared Parlor cell at `(-2, 0, 0)`, near the doorway. Some ordinary routes
+step on it; others reach their destination without touching it. With seed 21
+and no orders, crossings in the first 40 ticks occur at ticks 5, 10, 21, 24 and
+29. The preview displays `CREAK` through its existing
 sound captions. Run the live-scene regression with
 `godot --headless --path game --script res://tests/live_interventions.gd`
 and the deterministic hearing and appraisal fixture with
@@ -289,8 +294,9 @@ godot --headless --path game --script res://tests/supernatural_emergence.gd
 
 The authored-house fixture sets the Parlor to hot on tick 1, rings the prepared
 phone on tick 4, and restores comfort on tick 5. Seed 23 rolls 25 on tick 4;
-the chance is 27 with belief and 22 without it. Seed 8 under identical
-conditions produces no entity in the 18-tick window. Also check the `PASS` line
+the chance is 27 with belief and 22 without it. Using seed 8 for emergence
+while keeping the same ordinary routes produces no entity in the 18-tick
+window. Also check the `PASS` line
 for same-seed replay at 2×, localized contribution and no observation leaks.
 
 ## Autonomous manifestation (#37)
@@ -316,10 +322,11 @@ godot --headless --path game --script res://tests/entity_autonomy.gd
 godot --path game --script res://tests/live_interventions.gd
 ```
 
-With identical orders to heat the Parlor, seed 21 emerges silently at tick 10
-and knocks at tick 11; `test_b` chooses avoidance at tick 16 instead of returning
-to the heated room as soon as in seed 1181, which stays entity-free through
-tick 20. The headless fixture also checks the group and empty-room constraints,
+With identical orders to heat the Parlor, seed 10 emerges silently at tick 5
+and knocks at tick 7; `test_b` chooses avoidance at tick 9 and leaves the
+hot room a tick earlier than in the quiet control. The control uses emergence
+seed 1181 and the same seed for ordinary activity. The headless fixture also
+checks the group and empty-room constraints,
 same-seed replay at 2×, and sound coverage. The scene fixture exercises the
 localized cue through the configured preview. These tests cover G-05, G-06 and
 the approved S-03 direction.
@@ -351,10 +358,11 @@ godot --headless --path game --script res://tests/contestant_counterplay.gd
 godot --path game --script res://tests/live_interventions.gd
 ```
 
-The seed-21 fixture heats the Parlor on tick 1, then issues no more orders.
-On tick 16, `test_a` avoids a knock while `test_b` investigates. `test_b` tries
-the ward alone on tick 24 and with company on tick 36. Knocks continue after
-the first attempt, are suppressed on ticks 37–44, and return on tick 46.
+The seed-10 fixture heats the Parlor on tick 1, then issues no more orders.
+`test_b` investigates on tick 9, and `test_a` avoids a knock on tick 30.
+`test_b` tries the ward alone on tick 12 and with company on tick 37. Knocks
+continue after the first attempt, are suppressed on ticks 38–45, and return
+on tick 46.
 The fixture also checks replay at 2× and a synthetic run without any cameras
 or microphones, where the simulation resolves identically with no public evidence.
 

@@ -46,7 +46,7 @@ func _test_witnesses(cast: Dictionary[StringName, Dictionary]) -> void:
 			and a.fear > initial[A].fear and b == initial[B],
 			"only the witness remembers and responds, once per delivery")
 	clock.advance(TICK_USEC)
-	_check(a.activity == &"investigate" and b.activity == &"read",
+	_check(a.activity == &"investigate" and b.activity in [&"read", &"rest"],
 			"the unwitnessing actor continues ordinary activity")
 	runtime.perceive_event(STUDY_CUE, Runtime.Cue.STAGING_EVIDENCE, [A])
 	_check(a.memory.size() == 2 and a.memory.back() ==

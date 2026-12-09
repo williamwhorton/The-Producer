@@ -76,11 +76,15 @@ func _test_house_and_local_input() -> void:
 			"first chance uses the house total and one selected local concentration")
 
 
-func _run(seed_value: int, appraisal: Runtime.RingAppraisal, heat: bool, fast: bool = false) -> Dictionary:
+func _run(seed_value: int, appraisal: Runtime.RingAppraisal, heat: bool, fast := false,
+		emergence_seed := -1) -> Dictionary:
 	var cast := _cast.duplicate(true)
 	cast[A]["ring_appraisal"] = appraisal
 	var fixture := _fixture(seed_value, cast)
 	var runtime: Runtime = fixture.runtime
+	if emergence_seed != -1:
+		# Vary the emergence roll without changing who walks where before it.
+		runtime._emergence._rng.seed = emergence_seed ^ runtime._emergence._SEED_SALT
 	var clock: Scheduler = fixture.clock
 	var elapsed := TICK_USEC
 	if fast:
@@ -116,7 +120,7 @@ func _test_seeded_emergence() -> void:
 			"an acute startle supplies energy even when the only witness suspects staging")
 	var hot := _run(23, ANOMALOUS, true)
 	var unexplained := _run(23, UNEXPLAINED, true)
-	var miss := _run(8, ANOMALOUS, true)
+	var miss := _run(23, ANOMALOUS, true, false, 8)
 	var checks := _events(hot, &"emergence_check")
 	var unassisted_checks := _events(unexplained, &"emergence_check")
 	_check(checks.size() == 4 and unassisted_checks.size() >= 4,
@@ -152,7 +156,7 @@ func _test_seeded_emergence() -> void:
 		return event.location.cell == PHONE and event.tick > 4
 	), "a later action can use the established imprint cell")
 	if _failures == 0:
-		print("Fixture: tick 4 seed 23 rolled 25 (chance 27 with belief, 22 without); seed 8 stayed entity-free.")
+		print("Fixture: tick 4 seed 23 rolled 25 (chance 27 with belief, 22 without); emergence seed 8 stayed entity-free on the same ordinary routes.")
 
 
 func _events(fixture: Dictionary, kind: StringName) -> Array:

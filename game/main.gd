@@ -16,7 +16,7 @@ const PREVIEW_SEED := 21
 const PREPARATIONS := {
 	"thermostat_rooms": [&"parlor"],
 	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
-	# On the ordinary Parlor–Study route, one cell inside the Parlor doorway.
+	# On a walkable approach to the Study doorway; some ordinary routes bypass it.
 	"creaky_cells": [Vector3i(-2, 0, 0)],
 	"bulb_cells": [Vector3i(-3, 0, 1)],
 }
