@@ -3,6 +3,10 @@
 ## Player role and fantasy [CONFIRMED]
 The player orchestrates a deceptive residential prize competition whose concealed purpose is to create an authentic, persistent haunting. The contestants believe they have entered a legitimate contest, but the producer manipulates fear and supernatural conditions behind the scenes. Contestants are autonomous and may attempt to quit, escape, investigate or resist. No genuine television broadcast, public winner, fixed number of days or mandatory body count is required by the approved premise (Issue #1 v0.3).
 
+## Contestant autonomy [CONFIRMED architectural/design principle]
+
+We simulate people whose decisions result in movement and other behavior, not movement for its own sake. Individual cognition chooses intentions and interprets evidence; reusable physical and communicative actions execute them and produce world outcomes. The same interaction can have different psychological consequences for different contestants. Independently progressing activities, purposeful downtime and context-sensitive responses are central to gameplay. See [ADR-0007](decisions/ADR-0007-contestant-cognition-and-behavior.md). Exact motivations, activity catalogues, dialogue and relationship mechanics remain incremental design work.
+
 ## Primary loop [PROPOSED]
 Observe partial evidence -> plan production interventions -> stage scares/manipulations -> watch autonomous contestant and entity responses -> assess fear, suspicion, retention and psychic yield -> adapt/contain consequences -> invest in supernatural development.
 
