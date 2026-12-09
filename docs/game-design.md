@@ -7,6 +7,8 @@ The player orchestrates a deceptive residential prize competition whose conceale
 
 We simulate people whose decisions result in movement and other behavior, not movement for its own sake. Individual cognition chooses intentions and interprets evidence; reusable physical and communicative actions execute them and produce world outcomes. The same interaction can have different psychological consequences for different contestants. Independently progressing activities, purposeful downtime and context-sensitive responses are central to gameplay. See [ADR-0007](decisions/ADR-0007-contestant-cognition-and-behavior.md). Exact motivations, activity catalogues, dialogue and relationship mechanics remain incremental design work.
 
+**Confirmed:** no scripted live contestant events or predetermined dramatic outcomes; author initial conditions, rules and reusable capabilities, not narrative sequences. See [#26 design](issue-26-observation-workflow.md).
+
 ## Primary loop [PROPOSED]
 Observe partial evidence -> plan production interventions -> stage scares/manipulations -> watch autonomous contestant and entity responses -> assess fear, suspicion, retention and psychic yield -> adapt/contain consequences -> invest in supernatural development.
 
@@ -61,15 +63,13 @@ Some skills, tools, occult knowledge or artifacts may carry over. Haunted object
 Emotional intensity contributes psychic energy; belief facilitates probabilistic entity emergence; imprints shape entities; anchoring enables persistence. House-wide and localized conditions coexist. All genuine supernatural events originate from autonomous entities, whose actions do not consume energy. Contestant ghosts are possible but death is not required. No fixed unlock stages, guaranteed emergence or exact player-facing psychic meters. See [approved emergence design](issue-23-supernatural-escalation.md).
 
 ## Contestant agency [CONFIRMED]
-Contestants can form private beliefs and alliances, share or withhold information, investigate, flee, cooperate, defend themselves, and attempt to exorcise/banish or neutralize supernatural threats. Success must not depend solely on scripted scenes.
+Contestants can form private beliefs and alliances, share or withhold information, investigate, flee, cooperate, defend themselves, and attempt to exorcise/banish or neutralize supernatural threats. All live contestant responses must emerge from the simulation, not scripted scenes.
 
-## House observation and communications [CONFIRMED baseline from #16]
+## House observation and communications [CONFIRMED — #16 refined by #26]
 
-Hidden cameras grant full visibility into **every house room**, providing an in-world explanation for the fixed-angle dollhouse display. The producer can hear noises such as doors opening/closing. When contestants speak, an **on-screen conversation bubble** appears; the player must **click** it to see the text/details of the spoken exchange. Speech is not automatically printed and need not truthfully reflect a contestant's private belief.
+All-room visual surveillance; one deliberate room-anchored microphone focus. Quiet/local sounds, louder adjacent sounds and very loud house-wide sounds are subject to actual capture and intelligibility; whispers may be indistinct. No conversation indicators based merely on private conversation state. Only attended intelligible speech is retained, grouped into conversation records with grounded attribution/time and gaps. No other automatic surveillance history, replay or psychological assessment. One house phone; cell phones prohibited; remote call coverage remains open. See [#26 design](issue-26-observation-workflow.md) and ADR-0004/0005. Player interpretation is unaided.
 
-The house has **one shared telephone**; cell phones are **not allowed** in the contest. Telephone use has a similar inspectable bubble. **Conversation listening is selective and live:** when two contestants/groups are talking, the producer must decide which conversation to follow and **cannot retrieve a transcript of an unattended conversation afterward**. Focusing a bubble does not automatically pause the simulation. **Attended-only text history is approved:** the player can reread at any time the words actually followed, including the observed portion of phone calls. The single listening focus is **shared between house conversations and the phone**; attending one means missing simultaneous speech elsewhere. **Surveillance video/audio cannot be replayed**, and no auto-generated all-conversation history exists. Adding video recording could be a future mechanic but is **not approved**. Exact phone remote-side coverage, archive UI and possible ban violations remain undecided. Do not add camera placement, feed-selection micromanagement or blind spots as mandatory gameplay from this baseline. [ADR-0005](decisions/ADR-0005-house-surveillance-and-communications.md) documents the partial approval.
-
-The approved ADR-0004 observation projector remains in effect; **complete room visibility does not equal omniscience about minds or off-site events**.
+The house is its own UI: minimal stylistic world-first selection, on-demand highlighting, anchored contextual lists and compact time/history/menu controls. Character expressions and movement convey observable behavior; floating behavioral labels are prototype placeholders, private thoughts are never ordinary player evidence. Preparation may add compact budget/equipment controls. Player-authored notes deferred.
 
 ## Off-site events as narrative vignettes [PROPOSED]
 
@@ -80,7 +80,7 @@ Example possibilities, **not confirmed scripted events**: a contestant talks to 
 Architectural intent: game systems produce the event and determine consequences; the observation/application layer decides what the producer can legitimately learn and which interventions are offered; a UI modal renders the text/image and any choices. Neither a free-roaming town nor renderer-specific 3D nodes are prerequisites. The exact off-site mechanics, choices, art cost, real-time pause semantics and information-leakage restrictions must be tested/approved under #26, #17, #3 and #20. **No new mechanic is approved by Issue #1.**
 
 ## Information interface [CONFIRMED principle; PROPOSED details]
-Player-facing estimates of stress/fear/suspicion may exist, but should be uncertain, sourced and observational. The player should infer conspiracy from actions and evidence. Private conversations outside surveillance should not magically appear in production reports.
+No automated player-facing estimates of stress/fear/suspicion in the initial design; the player interprets source-authorized evidence. The player should infer conspiracy from actions and evidence. Private conversations outside surveillance should not magically appear in production reports.
 
 ## Outcomes and season resolution [MIXED]
 **Sole win objective [CONFIRMED #7]:** establish a persistent anchored entity after production ends. Otherwise fail. Fixed competition duration or no living contestants remaining ends the season; exact duration and persistence test open.
