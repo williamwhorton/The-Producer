@@ -64,6 +64,8 @@
 - Treat metadata field visibility as a UI convenience rather than implied permission or a value. Never invent priority, effort, dates or approval flags to fill gaps.
 
 ## Design invariants
+- **Author systems, not outcomes.** No scripted live contestant narrative events; emergent cognition/behavior and evolving interactions drive outcomes. Authored initial conditions, deterministic rules and controlled QA fixtures remain permitted.
+- **The house is its own UI; present evidence, not interpretations.** Follow [approved #26 design](docs/issue-26-observation-workflow.md): world-first contextual controls, deliberate room-anchored microphone focus, actual audibility/intelligibility, no omniscient conversation indicators or automated psychological interpretations, and attended-only dialogue records (no other surveillance history). Floating behavior labels are prototype-only; private cognition stays development-only. Final character performance communicates observable behavior.
 - Contestant cognition drives reusable physical and communicative behavior; outcomes return through perception and individualized appraisal. Keep decision-making distinct from action execution, with no stimulus-specific forced psychological responses or player access to private thoughts. Follow [ADR-0007](docs/decisions/ADR-0007-contestant-cognition-and-behavior.md) in design, implementation and review; migrate incrementally, not by speculative framework or broad rewrite.
 - The player controls production circumstances, **not contestant minds**.
 - The player cannot directly inspect private contestant beliefs, intentions, or exact internal meters in normal play.
