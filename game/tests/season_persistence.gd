@@ -87,6 +87,7 @@ func _run(scratch: String, scenario: Dictionary) -> void:
 func _start(scenario: Dictionary, seed_value: int) -> Dictionary:
 	var clock := Scheduler.new(seed_value, Checkpoint.TICK_USEC, 2, 4)
 	var projector := Projector.new(scenario.surveillance.camera_rooms, House.ROOMS.keys())
+	projector.focus_room(&"parlor")
 	var preparations := {
 		"telephone": {"cell": PHONE_CELL, "disconnected": true, "ringer_prepared": true},
 	}
@@ -162,28 +163,25 @@ func _test_rejection(path: String, binary: bool, data: Dictionary, reason: Strin
 func _test_report(scratch: String, run: Dictionary) -> void:
 	var projector: Projector = run.projector
 	var tick: int = run.clock.current_tick()
-	projector.focus_audio_stream(&"room")
-	projector._capture_speech({
-		"kind": &"room_speech", "stream_id": &"room", "tick": tick, "cell": PHONE_CELL,
+	projector._capture_speech([{
+		"kind": &"room_speech", "tick": tick, "cell": PHONE_CELL,
 		"text": ATTENDED, "nested": {"belief": PRIVATE},
-	}, tick)
+	}], tick)
+	projector.focus_room(&"study")
 	var phone := {
-		"kind": &"phone_speech", "stream_id": &"phone", "tick": tick, "cell": PHONE_CELL,
+		"kind": &"phone_speech", "tick": tick + 1, "cell": PHONE_CELL,
 		"side": &"local", "text": MISSED,
 	}
-	projector._capture_speech(phone, tick)
-	projector.focus_audio_stream(&"phone")
+	projector._capture_speech([phone], tick + 1)
+	projector.focus_room(&"parlor")
+	phone.tick += 1
 	phone.side = &"remote"
 	phone.text = REMOTE
-	projector._capture_speech(phone, tick)
-	projector.focus_audio_stream(&"")
+	projector._capture_speech([phone], tick + 2)
 
 	# Only source-authorized history crosses this boundary. A report reader
 	# needs neither the private checkpoint nor a live simulation to read it.
 	var history := projector.attended_speech_history()
-	for row: Dictionary in history:
-		var cell: Vector3i = row.location.cell
-		row.location.cell = [cell.x, cell.y, cell.z]
 	var path := scratch.path_join("attended-report.json")
 	var report := {"attended_text": history}
 	var file := FileAccess.open(path, FileAccess.WRITE)
@@ -191,16 +189,16 @@ func _test_report(scratch: String, run: Dictionary) -> void:
 			"write standalone attended report"):
 		file.close()
 		var text := FileAccess.get_file_as_string(path)
-		var expected := {"attended_text": [{
-			"stream_id": "room", "source": "house_audio", "tick": 2.0,
-			"location": {"room_id": "parlor", "cell": [-2.0, 0.0, 1.0]}, "text": ATTENDED,
-		}]}
+		var expected := {"attended_text": [{"lines": [{
+			"source": "house_audio", "tick": 2.0, "location": {"room_id": "parlor"},
+			"text": ATTENDED,
+		}]}]}
 		_check(JSON.parse_string(text) == expected,
 				"reading the report returns exactly the authorized line and provenance")
 		_check(ATTENDED in text and not MISSED in text and not REMOTE in text and not PRIVATE in text,
 				"report bytes omit missed words, remote words and private beliefs")
-		_check(projector.attended_speech_history().size() == 1
-				and projector.attended_speech_history()[0].location.cell == PHONE_CELL,
+		history.clear()
+		_check(projector.attended_speech_history().size() == 1,
 				"report construction leaves the live history detached")
 		if "--show-report" in OS.get_cmdline_user_args():
 			print(text.strip_edges())

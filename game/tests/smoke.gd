@@ -19,26 +19,25 @@ func _run() -> void:
 	var room: Label = current_scene.get_node("HouseHUD/Footer/Room")
 	var world := current_scene.get_node("Dollhouse")
 	_check(camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "orthographic camera is active")
-	_check(room.text == "No room selected", "HUD starts with no selection")
+	_check(room.text == "Mic off", "HUD starts without a focused room")
 	var overlay := world.get_node_or_null("NavigationPreview")
 	var route_requested := "--show-navigation" in OS.get_cmdline_user_args()
 	_check((overlay != null) == route_requested, "static route is opt-in")
 	if overlay != null:
 		_check(overlay.get_child_count() == 19, "ten route cells and nine connecting segments")
 
-	await _click(camera.unproject_position(Vector3(-1.60, 0, 0.85)))
-	_check(room.text == "Parlor", "parlor floor is selectable")
+	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
+	_check(room.text == "Mic · Parlor", "parlor floor is selectable")
 	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
-	_check(room.text == "Study", "study floor is selectable through the route overlay")
+	_check(room.text == "Mic · Study", "study floor is selectable through the route overlay")
 	await _click(camera.unproject_position(Vector3(2.50, 0.72, -1)))
-	_check(room.text == "No room selected", "desk blocks a floor pick and clears selection")
-	await _click(camera.unproject_position(Vector3(-1.60, 0, 0.85)))
-	_check(room.text == "Parlor", "parlor can be reselected")
+	_check(room.text == "Mic · Study" and not current_scene.get_node("HouseHUD/Interventions").visible,
+			"desk blocks a floor pick and dismisses the menu while focus stays put")
+	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
+	_check(room.text == "Mic · Parlor", "parlor can be reselected")
 	await _click(Vector2(10, 10))
-	_check(room.text == "No room selected", "background clears selection")
-
-	world.room_selected.emit(&"not_in_floor_plan")
-	_check(room.text == "No room selected", "unknown room ID does not yield a label")
+	_check(room.text == "Mic · Parlor" and not current_scene.get_node("HouseHUD/Interventions").visible,
+			"background dismisses the menu without retuning the microphone")
 
 	var space := camera.get_world_3d().direct_space_state
 	_check(not _hits_wall(space, Vector3(-0.4, 0.1, 0), Vector3(0.4, 0.1, 0)),
@@ -62,8 +61,8 @@ func _run() -> void:
 	_check(camera.size < original_size, "scrolling up zooms in")
 	_mouse_button(MOUSE_BUTTON_WHEEL_DOWN, Vector2(520, 320))
 	_check(is_equal_approx(camera.size, original_size), "scrolling down zooms back out")
-	await _click(camera.unproject_position(Vector3(-1.60, 0, 0.85)))
-	_check(room.text == "Parlor", "floor selection still works after moving the camera")
+	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
+	_check(room.text == "Mic · Study", "floor selection still works after moving the camera")
 
 	if _failures == 0:
 		print("PASS: configured main scene, room picking, pan/zoom, doorway, exit, and route overlay")

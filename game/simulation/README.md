@@ -272,9 +272,9 @@ provisional appraisal adds no stress, pending reaction, or acute emergence input
 House audio projects the cue only where authorized. The live preview has one
 prepared Parlor cell at `(-2, 0, 0)`, near the doorway. Some ordinary routes
 step on it; others reach their destination without touching it. With seed 21
-and no orders, crossings in the first 40 ticks occur at ticks 5, 10, 21, 24 and
-29. The preview displays `CREAK` through its existing
-sound captions. Run the live-scene regression with
+and no orders, crossings in the first 40 ticks occur at ticks 5, 10, 23, 24 and
+29. With the Parlor mic selected, the preview captions `Creak` without
+marking a specific floorboard. Run the live-scene regression with
 `godot --headless --path game --script res://tests/live_interventions.gd`
 and the deterministic hearing and appraisal fixture with
 `godot --headless --path game --script res://tests/creaky_floorboards.gd`.
@@ -326,8 +326,8 @@ end of the tick, so a new entity can't act until a later tick. The knock uses
 the existing startle appraisal with source-room witnesses: a witness may change
 plans without learning the cause. Manifestation doesn't spend psychic energy;
 a witness's startle can add to it through the usual path. The house microphones
-can expose a brief `KNOCK!` cue, independent of camera coverage. The cue gives
-no entity identity, cause, goal, or speech history. Entity decisions are visible
+can expose a brief `Knock` caption from the focused room, independent of camera
+coverage. The cue gives no exact location, entity identity, cause, goal, or speech history. Entity decisions are visible
 only in the private development trace.
 
 ```sh
@@ -341,7 +341,7 @@ hot room a tick earlier than in the quiet control. The control uses emergence
 seed 1181 and the same seed for ordinary activity. The headless fixture also
 checks the group and empty-room constraints,
 same-seed replay at 2×, and sound coverage. The scene fixture exercises the
-localized cue through the configured preview. These tests cover G-05, G-06 and
+live cue through the configured preview. These tests cover G-05, G-06 and
 the approved S-03 direction.
 
 ## Contestant counterplay (#38)
@@ -410,22 +410,23 @@ sources are disabled. Camera and audio coverage are independent.
   physical gesture performed on that tick. A missing marker means there is no
    current camera evidence; do not infer a destination or retain a live marker.
    `dimmed_room_observations()` separately lists currently dimmed rooms with camera coverage.
-- Call `take_audible_events()` after each advance to consume the ordered batch
-   of authorized sound cues once. Each contains only the cue kind, house audio
-  source, occurrence tick, and room/cell. `current` means the cue occurred on
-  the latest simulation tick; `stale` is an earlier cue delivered in this batch,
-   not an ongoing sound. Multiple rings can occur before a read.
+- `focus_room()` sets the one room microphone. Ordinary sounds stay local,
+  loud sounds can cross an authored doorway, and very loud sounds can reach
+  any house room. Call `take_audible_events()` after each advance to consume
+  the focused feed once. It includes sound kind, microphone source and tick,
+  with location only when established. `current` means the latest simulation
+  tick; `stale` means an earlier cue delivered in this batch. Changing focus
+  clears the old live captions; it does not change the camera coverage.
 - `take_bulb_flashes()` consumes camera-captured flashes once, using the same
   tick, location and freshness convention and the house camera source.
-- The projector retains only the words captured by an authorized source while
-  its one listening focus is on that stream. The tests supply synthetic room
-  speech and local phone speech through the trusted capture path; gameplay
-  currently produces neither. The ring changes neither focus nor dialogue
-  history. The projector provides no playback or missed-speech lookup.
-
-The live dollhouse (#40/#42) uses `camera_snapshot()` for its current marker set
-and consumes `take_audible_events()` for localized sound cues. It does not
-consume speech evidence.
+- The trusted speech input receives the simultaneous speech batch for one tick.
+  Whispers or overlapping audible voices yield an indistinct caption; the
+  prototype does not isolate voices or capture the remote side of a phone call.
+  The runtime has no literal dialogue producer; QA supplies room and local-phone
+  speech separately from gameplay. The projector retains only intelligible
+  words, with observation time and established attribution. Attested audible
+  continuity can group consecutive lines; gaps split them. Dialogue records
+  are in-memory for the current run and have no replay or missed-speech lookup.
 
 ```sh
 timeout 60s godot --headless --path game --script res://tests/live_observations.gd

@@ -71,6 +71,7 @@ func _run(scenario: Dictionary, seed_value: int, trace_enabled: bool, fast := fa
 	var sink := Callable.create(trace, &"append") if trace_enabled else Callable()
 	var clock := Scheduler.new(seed_value, TICK_USEC, 2, 4, sink)
 	var projector := Projector.new(scenario.surveillance.camera_rooms, House.ROOMS.keys())
+	projector.focus_room(&"parlor")
 	var runtime := Runtime.new(scenario.cast, clock, {A: Runtime.Motive.UNDERSTAND_CUE},
 			{}, {B: 2}, scenario.parameters.required_exit_id, PREPARATIONS, projector)
 	var initial := runtime.camera_snapshot()

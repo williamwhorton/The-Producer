@@ -4,14 +4,16 @@ extends RefCounted
 const House = preload("res://simulation/house_layout.gd")
 const HOUSE_CAMERAS := &"house_cameras"
 const HOUSE_AUDIO := &"house_audio"
-const HOUSE_PHONE := &"house_phone"
+enum Loudness { WHISPER, ORDINARY, LOUD, VERY_LOUD }
 
 var _camera_rooms: Array
 var _audio_rooms: Array
 var _pending_sounds: Array[Dictionary] = []
 var _pending_flashes: Array[Dictionary] = []
 var _listening_focus: StringName = &""
-var _attended_text: Array[Dictionary] = []
+var _conversations: Array[Dictionary] = []
+var _previous_line: Dictionary = {}
+var _last_speech_tick := -1
 
 
 func _init(camera_rooms: Array, audio_rooms: Array) -> void:
@@ -69,17 +71,29 @@ func _project_room_lighting(tick: int, dimmed_cells: Array[Vector3i]) -> Array[D
 	return dimmed_rooms
 
 
-func _capture_sound(event: Dictionary, tick: int) -> void:
+func _capture_sound(event: Dictionary, tick: int, loudness := Loudness.ORDINARY) -> void:
 	var room := _covered_room(event, tick, _audio_rooms)
 	var kind: StringName = event.get("kind", &"")
-	if room == &"" or kind not in [&"telephone_ring", &"knock", &"floorboard_creak", &"bulb_pop"]:
+	if not _can_hear(room, loudness) or kind not in [
+		&"telephone_ring", &"knock", &"floorboard_creak", &"bulb_pop",
+	]:
 		return
-	_pending_sounds.append({
-		"kind": kind,
-		"source": HOUSE_AUDIO,
-		"tick": tick,
-		"location": {"room_id": room, "cell": event.cell},
-	})
+	var evidence := {"kind": kind, "source": HOUSE_AUDIO, "tick": tick}
+	if room == _listening_focus and loudness != Loudness.VERY_LOUD:
+		evidence["location"] = {"room_id": room}
+		# Recognizable prepared devices are the only sounds pinned to a fixture.
+		if kind in [&"telephone_ring", &"bulb_pop"]:
+			evidence.location["cell"] = event.cell
+	elif kind == &"bulb_pop":
+		evidence.kind = &"sharp_pop"
+	_pending_sounds.append(evidence)
+
+
+func _can_hear(room: StringName, loudness: int) -> bool:
+	if _listening_focus == &"" or room == &"":
+		return false
+	return room == _listening_focus or loudness == Loudness.VERY_LOUD or (
+			loudness == Loudness.LOUD and House.rooms_are_adjacent(room, _listening_focus))
 
 
 func _capture_bulb_flash(event: Dictionary, tick: int) -> void:
@@ -113,40 +127,73 @@ func _mark_freshness(result: Array[Dictionary], tick: int) -> Array[Dictionary]:
 	return result
 
 
-func focus_audio_stream(stream_id: StringName) -> void:
-	_listening_focus = stream_id
+func focus_room(room: StringName) -> void:
+	var next := room if room in _audio_rooms and House.ROOMS.has(room) else &""
+	if next != _listening_focus:
+		_listening_focus = next
+		_pending_sounds.clear()
+		_previous_line = {}
 
 
 func attended_speech_history() -> Array[Dictionary]:
-	return _attended_text.duplicate(true)
+	return _conversations.duplicate(true)
 
 
-# Called only at the instant of capture, with no raw speech buffer to read back.
-# No live speech producer exists yet; tests supply synthetic, source-captured words.
-func _capture_speech(event: Dictionary, tick: int) -> void:
-	if _listening_focus == &"" or event.get("stream_id") != _listening_focus:
+# The simulation supplies all simultaneous speech for this tick at capture time.
+# Only QA currently supplies spoken words. No retrospective speech buffer exists.
+func _capture_speech(events: Array[Dictionary], tick: int) -> void:
+	if tick <= _last_speech_tick:
 		return
-	var room := _covered_room(event, tick, _audio_rooms)
-	var words: Variant = event.get("text")
-	if room == &"" or not words is String or words.is_empty():
+	_last_speech_tick = tick
+	var line: Dictionary = {}
+	var audible_continuation := false
+	for event: Dictionary in events:
+		if event.get("kind") != &"room_speech" and not (
+			event.get("kind") == &"phone_speech" and event.get("side") == &"local"
+		):
+			continue
+		var room := _covered_room(event, tick, _audio_rooms)
+		var loudness: Variant = event.get("loudness", Loudness.ORDINARY)
+		if not loudness is int or loudness < Loudness.WHISPER or loudness > Loudness.VERY_LOUD:
+			continue
+		if not _can_hear(room, loudness):
+			continue
+		if not line.is_empty():
+			# No stream isolation: when speech overlaps, only speech presence
+			# comes through in this prototype. Mixing remains a design decision.
+			line = {"kind": &"indistinct_speech", "source": HOUSE_AUDIO, "tick": tick}
+			break
+		line = {"kind": &"indistinct_speech", "source": HOUSE_AUDIO, "tick": tick}
+		var words: Variant = event.get("text")
+		if loudness == Loudness.WHISPER or not words is String or words.strip_edges().is_empty():
+			continue
+		line.kind = &"speech"
+		line["text"] = words
+		if room == _listening_focus and loudness != Loudness.VERY_LOUD:
+			line["location"] = {"room_id": room}
+			audible_continuation = event.get("continues_audibly") == true
+			# This field means the voice was recognized in the captured audio,
+			# not merely that the simulation knows the speaker's identity.
+			var voice: Variant = event.get("recognized_voice")
+			if voice is StringName and voice != &"":
+				line["speaker"] = voice
+	var previous := _previous_line
+	_previous_line = {}
+	if line.is_empty():
 		return
-	var source: StringName
-	match event.get("kind"):
-		&"room_speech":
-			source = HOUSE_AUDIO
-		&"phone_speech":
-			if event.get("side") != &"local":
-				return
-			source = HOUSE_PHONE
-		_:
-			return
-	_attended_text.append({
-		"stream_id": _listening_focus,
-		"source": source,
-		"tick": tick,
-		"location": {"room_id": room, "cell": event.cell},
-		"text": words,
-	})
+	_pending_sounds.append(line)
+	if line.kind != &"speech":
+		return
+	var entry := line.duplicate(true)
+	entry.erase("kind")
+	# Group only established on-mic continuity in the same room. Never bridge
+	# missing ticks or rely on hidden conversation identifiers.
+	if audible_continuation and not previous.is_empty() and tick == previous.tick + 1 \
+			and entry.location == previous.get("location"):
+		_conversations.back().lines.append(entry)
+	else:
+		_conversations.append({"lines": [entry]})
+	_previous_line = entry
 
 
 func _covered_room(event: Dictionary, tick: int, covered_rooms: Array) -> StringName:

@@ -46,6 +46,16 @@ static func can_step(from: Vector3i, to: Vector3i) -> bool:
 	return room_at(from) == room_at(to) or _is_door(from, to)
 
 
+static func rooms_are_adjacent(first: StringName, second: StringName) -> bool:
+	if first == second or first == &"" or second == &"":
+		return false
+	for door: Array in DOORS:
+		var rooms := [room_at(door[0]), room_at(door[1])]
+		if first in rooms and second in rooms:
+			return true
+	return false
+
+
 static func find_route(
 	start: Vector3i, goal: Vector3i, blocked_cells: Array[Vector3i] = []
 ) -> Array[Vector3i]:

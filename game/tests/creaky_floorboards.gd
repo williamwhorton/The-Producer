@@ -23,8 +23,8 @@ func _initialize() -> void:
 	var control := _run(false, [PARLOR, STUDY], false)
 	_check(covered == _run(true, [PARLOR], true),
 			"the same footsteps, memories and observations repeat at 2x")
-	_check(covered.sounds == [_creak(FIRST_BOARD, 2), _creak(SECOND_BOARD, 4),
-			_creak(SECOND_BOARD, 5)], "one sound per step onto prepared cells, including revisits")
+	_check(covered.sounds == [_creak(2), _creak(4), _creak(5)],
+			"one sound per step onto prepared cells, including revisits")
 	_check(control.sounds.is_empty() and uncovered.sounds.is_empty(),
 			"no creaks without prepared boards, and no projection without source-room audio coverage")
 	_check(covered.states == uncovered.states and covered.cameras == control.cameras,
@@ -59,6 +59,7 @@ func _run(prepared: bool, audio_rooms: Array, fast: bool) -> Dictionary:
 	}
 	var cells := [START, FIRST_BOARD, SECOND_BOARD, SECOND_BOARD, Vector3i(2, 0, 3), "invalid"]
 	var projector := Projector.new([PARLOR, STUDY], audio_rooms)
+	projector.focus_room(PARLOR if PARLOR in audio_rooms else STUDY)
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front", {
 		"creaky_cells": cells if prepared else [],
 		"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
@@ -102,9 +103,9 @@ func _run(prepared: bool, audio_rooms: Array, fast: bool) -> Dictionary:
 	return result
 
 
-func _creak(cell: Vector3i, tick: int) -> Dictionary:
+func _creak(tick: int) -> Dictionary:
 	return {"kind": &"floorboard_creak", "source": Projector.HOUSE_AUDIO, "tick": tick,
-		"location": {"room_id": PARLOR, "cell": cell}, "freshness": &"current"}
+		"location": {"room_id": PARLOR}, "freshness": &"current"}
 
 
 func _check(passed: bool, description: String) -> void:

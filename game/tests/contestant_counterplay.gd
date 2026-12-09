@@ -40,6 +40,7 @@ func _run(camera_rooms: Array = House.ROOMS.keys(),
 	var trace: Array[Dictionary] = []
 	var clock := Scheduler.new(SEED, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
 	var projector := Projector.new(camera_rooms, audio_rooms)
+	projector.focus_room(PARLOR)
 	var runtime := Runtime.new(_cast, clock, {B: Runtime.Motive.UNDERSTAND_CUE},
 			{}, {}, &"front", {"thermostat_rooms": [PARLOR]}, projector)
 	var elapsed := TICK_USEC

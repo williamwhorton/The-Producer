@@ -1,6 +1,22 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://ui/house_hud.gd" id="1_hud"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
+content_margin_left = 12.0
+content_margin_top = 9.0
+content_margin_right = 12.0
+content_margin_bottom = 9.0
+bg_color = Color(0.07, 0.08, 0.10, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.31, 0.30, 0.29, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
 
 [node name="HouseHUD" type="CanvasLayer"]
 script = ExtResource("1_hud")
@@ -19,18 +35,17 @@ text = "The Producer"
 theme_override_colors/font_color = Color(0.70, 0.75, 0.81, 1)
 text = "HOUSE PREVIEW  /  LIVE CAMERAS"
 
-[node name="Activity" type="Label" parent="Heading"]
-theme_override_colors/font_color = Color(1, 0.886, 0.592, 1)
-text = "Gold name: movement on the latest tick"
-
 [node name="TimeControls" type="HBoxContainer" parent="."]
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -222.0
+offset_left = -560.0
 offset_top = 28.0
 offset_right = -28.0
 alignment = 2
 mouse_filter = 2
+
+[node name="Tick" type="Label" parent="TimeControls"]
+text = "Tick 0"
 
 [node name="Pause" type="Button" parent="TimeControls"]
 custom_minimum_size = Vector2(72, 0)
@@ -48,17 +63,26 @@ popup/item_1/id = 1
 popup/item_2/text = "Very Fast"
 popup/item_2/id = 2
 
+[node name="History" type="Button" parent="TimeControls"]
+toggle_mode = true
+text = "History"
+
+[node name="Orders" type="Button" parent="TimeControls"]
+visible = false
+toggle_mode = true
+text = "Orders"
+
+[node name="ContextBackground" type="Panel" parent="."]
+visible = false
+mouse_filter = 0
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
 [node name="Interventions" type="VBoxContainer" parent="."]
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -250.0
-offset_top = 68.0
-offset_right = -28.0
-mouse_filter = 2
+visible = false
+custom_minimum_size = Vector2(218, 0)
 
 [node name="Heading" type="Label" parent="Interventions"]
 theme_override_colors/font_color = Color(0.96, 0.90, 0.78, 1)
-text = "PREPARED EFFECTS"
 
 [node name="Devices" type="Label" parent="Interventions"]
 
@@ -67,10 +91,34 @@ text = "PREPARED EFFECTS"
 [node name="Confirm" type="Button" parent="Interventions"]
 text = "Confirm order"
 
-[node name="Pending" type="OptionButton" parent="Interventions"]
+[node name="OrdersPanel" type="PanelContainer" parent="."]
+visible = false
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -275.0
+offset_top = 68.0
+offset_right = -28.0
+theme_override_styles/panel = SubResource("StyleBox_panel")
 
-[node name="Cancel" type="Button" parent="Interventions"]
+[node name="List" type="VBoxContainer" parent="OrdersPanel"]
+
+[node name="Pending" type="OptionButton" parent="OrdersPanel/List"]
+
+[node name="Cancel" type="Button" parent="OrdersPanel/List"]
 text = "Cancel selected order"
+
+[node name="HistoryPanel" type="PanelContainer" parent="."]
+visible = false
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -425.0
+offset_top = 68.0
+offset_right = -28.0
+offset_bottom = 335.0
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="Records" type="RichTextLabel" parent="HistoryPanel"]
+selection_enabled = true
 
 [node name="Footer" type="VBoxContainer" parent="."]
 anchor_top = 1.0
@@ -86,4 +134,21 @@ theme_override_font_sizes/font_size = 22
 
 [node name="Hint" type="Label" parent="Footer"]
 theme_override_colors/font_color = Color(0.70, 0.75, 0.81, 1)
-text = "Click an exposed floor to select  ·  Right-drag to pan  ·  Scroll to zoom"
+text = "Click to focus  ·  Hold Alt to highlight  ·  Right-drag / scroll to navigate"
+
+[node name="Caption" type="Label" parent="."]
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = -355.0
+offset_right = 355.0
+offset_top = -161.0
+offset_bottom = -85.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.73, 1)
+theme_override_colors/font_outline_color = Color(0.06, 0.05, 0.07, 1)
+theme_override_constants/outline_size = 7
+horizontal_alignment = 1
+vertical_alignment = 2
+autowrap_mode = 2

@@ -38,13 +38,16 @@ func _run() -> void:
 	_check_ordinary_captions()
 	await _load_preview()
 	await _check_bulb()
+	await _load_preview()
+	await _check_adjacent_effects()
 	if _failures == 0:
 		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
-		print("PASS: the configured scene shows an unexplained localized knock without producer orders")
+		print("PASS: the configured scene captions an unexplained knock without producer orders")
 		print("PASS: the configured scene projects the ward gesture without exposing its result")
 		print("PASS: ordinary preview routes repeatedly cross the prepared board with silence between cues")
 		print("PASS: the configured scene shows pickup, travel, and reading while others rest or move")
 		print("PASS: the live bulb order shows one localized flash and pop, then persistent Parlor dimming")
+		print("PASS: adjacent audio withholds a local ring and captures the bulb pop without a source marker")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -57,9 +60,9 @@ func _load_preview() -> void:
 	_main = current_scene
 	_main.set_process(false)
 	_action = _main.get_node("HouseHUD/Interventions/Action")
-	_pending = _main.get_node("HouseHUD/Interventions/Pending")
+	_pending = _main.get_node("HouseHUD/OrdersPanel/List/Pending")
 	_confirm = _main.get_node("HouseHUD/Interventions/Confirm")
-	_cancel = _main.get_node("HouseHUD/Interventions/Cancel")
+	_cancel = _main.get_node("HouseHUD/OrdersPanel/List/Cancel")
 	_pause = _main.get_node("HouseHUD/TimeControls/Pause")
 	_devices = _main.get_node("HouseHUD/Interventions/Devices")
 	_world = _main.get_node("Dollhouse")
@@ -69,10 +72,11 @@ func _load_preview() -> void:
 
 func _check_creak() -> void:
 	# Advance the regular preview, with no producer orders or injected perceptions.
-	var creak: Label3D = _world.get_node("CreakCue")
+	var caption: Label = _main.get_node("HouseHUD/Caption")
+	_main._select_target(PARLOR, &"room", Vector3(-0.55, 0, 1.4))
 	var board := Vector3(-1.5, 0, 0)
 	var crossing_ticks := [5, 10, 23, 24, 29]
-	_check(not creak.visible, "the prepared board is silent at launch")
+	_check(caption.text.is_empty(), "the prepared board is silent at launch")
 	for tick in range(1, 41):
 		var previous_a := _marker(A).position
 		var previous_b := _marker(B).position
@@ -80,10 +84,9 @@ func _check_creak() -> void:
 		var crossed := (_marker(A).position == board and previous_a != board
 				or _marker(B).position == board and previous_b != board)
 		_check(crossed == (tick in crossing_ticks), "ordinary board crossing at tick %d" % tick)
-		var expected_visible := tick in crossing_ticks or tick - 1 in crossing_ticks
-		_check(creak.visible == expected_visible, "creak caption visibility at tick %d" % tick)
-		if creak.visible:
-			_check(creak.position == board + Vector3.UP * 1.55, "creak stays at the prepared board")
+		var expected_visible := tick in crossing_ticks or tick - 1 in crossing_ticks \
+				or tick - 2 in crossing_ticks
+		_check(("Creak" in caption.text) == expected_visible, "creak caption visibility at tick %d" % tick)
 
 
 func _check_ordinary_captions() -> void:
@@ -111,18 +114,17 @@ func _check_unavailable() -> void:
 	_check(_confirm.disabled and _action.disabled and _pending.disabled,
 			"the HUD needs a valid selected target and starts with an empty queue")
 	await _select_floor(Vector3(0.50, 0, 0))
-	_check(_confirm.disabled and _devices.text == "Thermostat: not prepared\nNo prepared phone here",
+	_check(_confirm.disabled and _devices.text.is_empty(),
 			"Study is selectable but neither intervention is prepared there")
 	_main._confirm_action(&"hot")
 	_main._confirm_action(&"ring")
 	_main._confirm_action(&"pop_bulb")
-	_main._show_room(&"unknown")
 	_main._confirm_action(&"cold")
 	_check(_main._pending_orders.is_empty(), "invalid targets cannot submit prepared interventions")
 
 
 func _check_temperature() -> Vector3:
-	await _select_floor(Vector3(-1.60, 0, 0.85))
+	await _select_floor(Vector3(-0.55, 0, 1.4))
 	_check(not _confirm.disabled and _action.item_count == 5
 			and _devices.text == "Thermostat: Comfortable\nDisconnected phone: ready\nPrepared bulb: ready",
 			"Parlor exposes the installed thermostat setpoint, ready phone and ready bulb")
@@ -136,6 +138,8 @@ func _check_temperature() -> Vector3:
 	_pick(_action, &"ring")
 	_click(_confirm)
 	_check(_pending.item_count == 3 and not _cancel.disabled, "all confirmed orders are listed")
+	_click(_main.get_node("HouseHUD/TimeControls/Orders"))
+	await process_frame
 	_pending.get_popup().index_pressed.emit(2)
 	_click(_cancel)
 	_pending.get_popup().index_pressed.emit(1)
@@ -154,7 +158,7 @@ func _check_temperature() -> Vector3:
 	_check(_main._clock.current_tick() == 0 and not _pending.disabled,
 			"a confirmed order remains pending until a tick is due")
 	_main._process(STEP / 2)
-	await _select_floor(Vector3(-1.60, 0, 0.85))
+	await _select_floor(Vector3(-0.55, 0, 1.4))
 	_check(_main._clock.current_tick() == 1 and _pending.disabled and not _ring.visible
 			and _devices.text.begins_with("Thermostat: Hot"),
 			"only the uncancelled heat order executes on the first tick after resume")
@@ -183,7 +187,7 @@ func _check_temperature() -> Vector3:
 
 
 func _check_ring(ordinary_step: Vector3) -> void:
-	await _select_floor(Vector3(-1.60, 0, 0.85))
+	await _select_floor(Vector3(-0.55, 0, 1.4))
 	_click(_pause)
 	_pick(_action, &"ring")
 	_click(_confirm)
@@ -223,28 +227,28 @@ func _check_knock() -> void:
 	# Match the counterplay regression seed for its known lone and paired attempts.
 	_main._clock._rng.seed = WARD_SEED
 	_main._runtime._emergence._rng.seed = WARD_SEED ^ _main._runtime._emergence._SEED_SALT
-	var knock: Label3D = _world.get_node("KnockCue")
-	await _select_floor(Vector3(-1.60, 0, 0.85))
+	var caption: Label = _main.get_node("HouseHUD/Caption")
+	await _select_floor(Vector3(-0.55, 0, 1.4))
 	_click(_pause)
 	_pick(_action, &"hot")
 	_click(_confirm)
 	_click(_pause)
 	for tick in range(11):
 		_main._process(STEP)
-		_check(not knock.visible, "the heat order and silent emergence show no knock")
+		_check("Knock" not in caption.text, "the heat order and silent emergence show no knock")
 	await process_frame
 	_main._process(STEP)
-	_check(knock.visible and knock.text == "KNOCK!" and not _ring.visible
-			and knock.position.is_equal_approx(Vector3(-0.5, 1.55, 0))
+	_check("Knock" in caption.text and not _ring.visible
 			and _main._pending_orders.is_empty() and _action.item_count == 5,
-			"tick 12 shows a localized knock with the existing intervention menu and no pending orders")
+			"tick 12 captions a captured knock without pinning its hidden origin")
 	await process_frame
 	await process_frame
 	_main._process(STEP)
 	_main._process(STEP)
-	_check(not knock.visible and _main._clock.current_tick() == 14, "the cue fades as time continues")
+	_main._process(STEP)
+	_check("Knock" not in caption.text and _main._clock.current_tick() == 15, "the cue fades as time continues")
 
-	for tick in range(15, 43):
+	for tick in range(16, 43):
 		_main._process(STEP)
 		if tick == 17 or tick == 33:
 			_check(_gesture(B) == "Raises hands" and _action.item_count == 5,
@@ -252,15 +256,15 @@ func _check_knock() -> void:
 			await process_frame
 			await process_frame
 		if tick == 20 or tick == 42:
-			_check(knock.visible, "knocks continue after failure and return after suppression")
+			_check("Knock" in caption.text, "knocks continue after failure and return after suppression")
 			await process_frame
 			await process_frame
-		if tick >= 34 and tick <= 41:
-			_check(not knock.visible, "the successful attempt leaves the room quiet")
+		if tick >= 35 and tick <= 41:
+			_check("Knock" not in caption.text, "the successful attempt leaves the room quiet")
 
 
 func _check_bulb() -> void:
-	await _select_floor(Vector3(-1.60, 0, 0.85))
+	await _select_floor(Vector3(-0.55, 0, 1.4))
 	var flash: MeshInstance3D = _world.get_node("BulbFlash")
 	var pop: Label3D = _world.get_node("PopCue")
 	var parlor: MeshInstance3D = _world._floors[PARLOR]
@@ -295,7 +299,7 @@ func _check_bulb() -> void:
 	_check(_confirm.disabled and parlor.material_override == null
 			and parlor.mesh.material.albedo_color.v < parlor_before.v,
 			"Study offers no trigger and changing rooms does not clear dimming")
-	await _select_floor(Vector3(-1.60, 0, 0.85))
+	await _select_floor(Vector3(-0.55, 0, 1.4))
 	await process_frame
 	_check(_main._runtime.replace_spent_bulb(PARLOR), "a trusted replacement is accepted")
 	_main._process(STEP)
@@ -311,6 +315,30 @@ func _advance_until_gesture(text: String) -> bool:
 		if _gesture(A) == text or _gesture(B) == text:
 			return true
 	return false
+
+
+func _check_adjacent_effects() -> void:
+	await _select_floor(Vector3(-1.5, 0.20, 1.0))
+	_check(_main._selected_target == &"phone" and _action.item_count == 1,
+			"direct phone selection offers only the phone order")
+	_click(_pause)
+	_click(_confirm)
+	await _select_floor(Vector3(-2.5, 0.98, 1.0))
+	_check(_main._selected_target == &"bulb" and _action.item_count == 1,
+			"direct bulb selection offers only the bulb order")
+	_click(_confirm)
+	await _select_floor(Vector3(0.50, 0, 0))
+	_click(_pause)
+	_main._process(STEP)
+	var caption: Label = _main.get_node("HouseHUD/Caption")
+	var pop: Label3D = _world.get_node("PopCue")
+	var flash: MeshInstance3D = _world.get_node("BulbFlash")
+	var audio: AudioStreamPlayer = _world.get_node("PopAudio")
+	_check(_main._selected_room == &"study" and not _ring.visible and not pop.visible
+			and flash.visible and caption.text == "Sharp pop" and _pending.disabled and audio.playing,
+			"adjacent audio hears an unlocated pop but misses the ring; cameras still show the flash")
+	if audio.playing:
+		await audio.finished
 
 
 func _marker(id: StringName) -> Node3D:
