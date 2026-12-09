@@ -10,7 +10,7 @@ const TICK_USEC := 100
 const PARLOR := &"parlor"
 const A := &"test_a"
 const B := &"test_b"
-const SEED := 10
+const SEED := 47
 
 var _failures := 0
 var _cast: Dictionary[StringName, Dictionary]
@@ -30,7 +30,7 @@ func _initialize() -> void:
 	_check_ward(run)
 	_check_observations(run)
 	if _failures == 0:
-		print("Seed 10: lone ward fails on tick 12; paired ward suppresses knocks on ticks 38–45; knock returns on tick 46.")
+		print("Seed 47: lone ward fails on tick 17; paired ward suppresses knocks on ticks 34–41; knock returns on tick 42.")
 		print("PASS: autonomous contestant counterplay, conditional ward, and observation isolation")
 	quit(0 if _failures == 0 else 1)
 
@@ -49,7 +49,7 @@ func _run(camera_rooms: Array = House.ROOMS.keys(),
 	runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
 	var sounds: Array[Dictionary] = []
 	var frames: Array[Dictionary] = []
-	for tick in range(46):
+	for tick in range(42):
 		clock.advance(elapsed)
 		sounds.append_array(runtime.take_audible_events())
 		frames.append(runtime.camera_snapshot())
@@ -59,40 +59,40 @@ func _run(camera_rooms: Array = House.ROOMS.keys(),
 
 func _check_reactions(run: Dictionary) -> void:
 	var perceptions := _events(run, &"perception")
-	var first := perceptions.filter(func(entry: Dictionary) -> bool: return entry.tick == 7)
+	var first := perceptions.filter(func(entry: Dictionary) -> bool: return entry.tick == 12)
 	_check(first.size() == 1 and first[0].details.witnesses == [B]
 			and first[0].details.cue == "UNEXPLAINED_KNOCK",
 			"only the occupant perceives the first unexplained knock")
 	var reactions := _events(run, &"decision").filter(func(entry: Dictionary) -> bool:
 		return entry.details.reason in [&"avoid_perceived_cue", &"investigate_perceived_cue"])
-	_check(reactions.size() >= 3 and reactions[0].tick == 9
+	_check(reactions.size() >= 3 and reactions[0].tick == 16
 			and reactions[0].details.contestant_id == B
 			and reactions[0].details.reason == &"investigate_perceived_cue"
 			and not reactions[0].details.route.is_empty()
 			and reactions[2].tick == 30 and reactions[2].details.contestant_id == A
 			and reactions[2].details.reason == &"avoid_perceived_cue",
 			"two actual witnesses choose different routes based on their own motives")
-	_check(run.frames[9].contestants[1].location.room_id == PARLOR
-			and not run.frames[9].contestants[1].has("gesture"),
-			"arriving after one witnessed knock is not enough to attempt the ward")
+	_check(run.frames[14].contestants[1].location.room_id == PARLOR
+			and not run.frames[14].contestants[1].has("gesture"),
+			"one witnessed knock is not enough to attempt the ward")
 
 
 func _check_ward(run: Dictionary) -> void:
 	var attempts := _events(run, &"ward_attempt")
 	_check(attempts == [
-		{"tick": 12, "kind": &"ward_attempt",
+		{"tick": 17, "kind": &"ward_attempt",
 			"details": {"contestant_id": B, "room": PARLOR, "reason": &"alone"}},
-		{"tick": 37, "kind": &"ward_attempt",
+		{"tick": 33, "kind": &"ward_attempt",
 			"details": {"contestant_id": B, "room": PARLOR, "reason": &"territorial_entity_suppressed"}},
 	], "a lone investigator fails; the same investigator succeeds with a companion")
 	var suppressed := _events(run, &"entity_wait").filter(func(entry: Dictionary) -> bool:
 		return entry.details.reason == &"ward_active")
 	_check(suppressed.map(func(entry: Dictionary) -> int: return entry.tick)
-			== range(38, 46), "only the successful attempt grants eight quiet ticks")
+			== range(34, 42), "only the successful attempt grants eight quiet ticks")
 	var sound_ticks: Array = run.sounds.map(func(sound: Dictionary) -> int: return sound.tick)
-	_check(sound_ticks == [7, 11, 25, 32, 36, 46]
-			and run.frames[44].contestants[0].location.room_id == &"study"
-			and run.frames[44].contestants[1].location.room_id == PARLOR,
+	_check(sound_ticks == [12, 16, 20, 28, 32, 42]
+			and run.frames[40].contestants[0].location.room_id == &"study"
+			and run.frames[40].contestants[1].location.room_id == PARLOR,
 			"knocks continue after failure, stay quiet even with a lone occupant after success, and return")
 	_check(_events(run, &"entity_emerged").size() == 1
 			and _events(run, &"live_trigger").size() == 1,
@@ -100,14 +100,14 @@ func _check_ward(run: Dictionary) -> void:
 
 
 func _check_observations(run: Dictionary) -> void:
-	for tick in [12, 37]:
+	for tick in [17, 33]:
 		var observation: Dictionary = run.frames[tick - 1].contestants[1]
 		_check(observation.keys().size() == 6 and observation.gesture == &"raises_hands"
 				and observation.contestant_id == B and observation.source == Projector.HOUSE_CAMERAS
 				and observation.tick == tick and observation.location.room_id == PARLOR
 				and observation.location.size() == 2 and observation.activity == &"moving",
 				"both outcomes expose only the same physical gesture with normal camera fields")
-	_check(run.frames[37].contestants[1].get("gesture") != &"raises_hands" and run.history.is_empty(),
+	_check(run.frames[33].contestants[1].get("gesture") != &"raises_hands" and run.history.is_empty(),
 			"gesture is current-tick only and produces no transcript")
 	var blind := _run([], [])
 	_check(blind.trace == run.trace and blind.sounds.is_empty() and blind.history.is_empty()

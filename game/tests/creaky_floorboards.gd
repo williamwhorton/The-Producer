@@ -76,9 +76,11 @@ func _run(prepared: bool, audio_rooms: Array, fast: bool) -> Dictionary:
 	var result := {"sounds": [], "states": [], "cameras": []}
 	# Control occupancy and steps here; the live scene separately exercises
 	# unmodified seed-driven routes over its board.
-	runtime._actors[WALKER].ordinary_dwell = 5
-	runtime._actors[NEARBY].ordinary_dwell = 3
-	runtime._actors[DISTANT].ordinary_dwell = 5
+	for id: StringName in cast:
+		var actor: Dictionary = runtime._actors[id]
+		actor.activity = &"rest"
+		actor.ordinary = {"phase": Runtime.OrdinaryPhase.SUSTAIN, "target": actor.cell,
+			"remaining": 5, "holds_book": false}
 	for tick in range(1, 6):
 		if tick == 2:
 			runtime._actors[WALKER].route.assign([

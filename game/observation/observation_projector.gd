@@ -38,6 +38,12 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 			"location": {"room_id": room, "cell": cell},
 			"activity": &"moving" if actor.get("last_move_tick") == tick else &"stationary",
 		}
+		if observation.activity == &"stationary" and actor.get("action_tick") == tick:
+			match actor.get("visible_action"):
+				&"reading":
+					observation.activity = &"reading"
+				&"resting":
+					observation.activity = &"resting"
 		if actor.get("gesture_tick") == tick:
 			match actor.get("visible_gesture"):
 				&"fans_self":
@@ -48,6 +54,8 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 					observation["gesture"] = &"turns_toward_sound"
 				&"raises_hands":
 					observation["gesture"] = &"raises_hands"
+				&"picks_up_book":
+					observation["gesture"] = &"picks_up_book"
 		contestants.append(observation)
 	return {"tick": tick, "contestants": contestants}
 
