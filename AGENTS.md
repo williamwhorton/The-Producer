@@ -8,6 +8,13 @@
 - **Independent Reviewer/QA agent:** reviews changes against requirements, tests and privacy boundaries; does not approve its own implementation.
 - **Design/Narrative specialist (optional):** proposes mechanics, scenarios, characters and dialogue; proposals remain unapproved.
 
+## Operational integrity (all agents; Lead accountable)
+- **Consistency first:** use the approved, version-controlled workflow. No silent fallbacks or procedural changes; obtain Creative Director approval before changing the operating contract.
+- **Technical ownership:** the Lead owns knowledge of required capabilities, access methods, permissions, dependencies, limitations and recovery procedures. Maintain a reproducible baseline with integration checks; verify required capabilities at session start and before dependent operations.
+- **Evidence:** identify authoritative sources for operational claims; distinguish verified facts, inferences, assumptions and unknowns. Requesting an action, executing it and verifying its result are separate. Read native Project fields for board decisions; never substitute issue text, historical events or guessed values for live state.
+- **Risk escalation:** report emerging risks as soon as visible, without waiting for root-cause certainty. State evidence, uncertainty, impact, mitigation and any owner action needed. Escalate critical risks immediately; stop affected work when prerequisites or verification fail until restored or an alternative is approved. Do not promise monitoring outside active sessions unless a verified monitoring mechanism exists.
+- **Continuity and auditability:** preserve integration contracts, material decisions, known risks and verification evidence in durable project records. At handoff, disclose unresolved blockers and changes in capability. Future sessions must read this contract; conversational memory is not the authority.
+
 ## Model selection and review independence
 - Use `docs/agent-workflow.md`, [the proposed Lead orchestration plan](docs/agent-orchestration.md), and [ADR-0003](docs/decisions/ADR-0003-cloud-first-agent-development.md) for the **cloud-first development workflow**. ADR-0003 supersedes ADR-0001's local-model defaults. The validated implementation baseline is **OpenCode Build with a ChatGPT-connected cloud model**; specialized profiles remain optional and have distinct tool permissions. Do not hard-code provider IDs or treat model selection as a gameplay-engine decision.
 - Developer and Reviewer may use the **same underlying model**, but must use separate, fresh sessions. The Reviewer inspects the actual code/diff and tests rather than inheriting the Developer's claims.
