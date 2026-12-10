@@ -14,6 +14,14 @@ The four furniture footprints exclude cells conservatively; the remaining
 cells are traversable. Walls span the partition except for a bidirectional
 door between `(-1, 0, 0)` and `(0, 0, 0)`.
 
+The #143 expansion adds the Bedroom at columns `0..3`, rows `-5..-3`, and
+the Bathroom at columns `-3..-1`, rows `-5..-3`. The Study connects to the
+Bedroom at `(0, 0, -2)` / `(0, 0, -3)`; the Bedroom connects to the Bathroom
+at `(0, 0, -4)` / `(-1, 0, -4)`. The Bathroom shares a wall with the Parlor,
+but they are acoustically nonadjacent: only authored doorway edges establish
+audio adjacency. Add room bounds, door edges, and camera coverage together;
+the preview derives the floor and cutaways from the layout.
+
 `find_route()` returns a shortest cardinal-cell route including both endpoints,
 or an empty array for invalid, blocked or unreachable endpoints. Callers can
 exclude obstructed cells for a query without mutating the plan. The `front`
@@ -99,7 +107,7 @@ next ordinary step or during a dwell.
 Voluntary departure still takes priority over cue response and ordinary activity.
 Private placeholder motives favor
 either investigating a nearby lead or avoiding the cue by taking refuge in the
-other room. If the cue blocks the only path to refuge, the avoider waits for
+a room away from the cue. If the cue blocks the only path to refuge, the avoider waits for
 that reaction instead of crossing it. From #5, circumstances and motives
 determine the response, and equally near investigation leads use the same
 scheduler for tie-breaking. After the reaction, ordinary activity resumes.
@@ -107,9 +115,10 @@ scheduler for tie-breaking. After the reaction, ordinary activity resumes.
 The preview uses authorized camera data under ADR-0004 to display a pickup
 caption at the bookshelf and **Reading** or **Resting** during the sustained
 action. Plans, targets and timers stay private. `--show-navigation` draws the
-fixed route example. Leave the default seed-21 preview on **Normal** with no
-orders: `test_b` picks up a book around 7.5 seconds, moves one cell at 8.5
-seconds while `test_a` is resting, then reads from around 9 to 10 seconds.
+fixed route example. With seed 21 and no orders, `test_a` picks up a book in
+the Study at tick 33, then reads in the Bedroom at tick 39 while `test_b`
+moves. The Bedroom adds an authored reading destination via the scenario;
+the action still requires acquiring the book at the original bookshelf.
 
 From the repository root:
 

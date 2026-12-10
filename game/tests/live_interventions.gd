@@ -52,12 +52,17 @@ func _run() -> void:
 
 
 func _load_preview() -> void:
-	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	if scene == null:
 		push_error("Cannot load the configured main scene")
 		quit(1)
 		return
-	await scene_changed
-	_main = current_scene
+	# Preserve the seed's exact two-room activity, cue and timing regressions.
+	if is_instance_valid(_main):
+		_main.free()
+	_main = scene.instantiate()
+	_main.scenario_path = "res://tests/fixtures/original_activities.json"
+	root.add_child(_main)
 	_main.set_process(false)
 	_action = _main.get_node("HouseHUD/Interventions/Action")
 	_pending = _main.get_node("HouseHUD/OrdersPanel/List/Pending")

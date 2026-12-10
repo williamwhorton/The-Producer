@@ -19,7 +19,10 @@ enum OrdinaryPhase { RETRIEVE, BOOK_IN_HAND, SUSTAIN }
 const _BOOKSHELF_ACCESS := Vector3i(0, 0, -2)
 const _READING_SPOTS := [Vector3i(-2, 0, 1), Vector3i(2, 0, 0), Vector3i(0, 0, -1)]
 const _REST_SPOTS := [Vector3i(-3, 0, 0), Vector3i(-4, 0, 1), Vector3i(3, 0, 1)]
-const _REFUGES := {&"parlor": Vector3i(2, 0, 0), &"study": Vector3i(-3, 0, 0)}
+const _REFUGES := {
+	&"parlor": Vector3i(2, 0, 0), &"study": Vector3i(-3, 0, 0),
+	&"bedroom": Vector3i(-3, 0, 0), &"bathroom": Vector3i(-3, 0, 0),
+}
 const _MAX_ORDINARY_DWELL := 3
 const _LEAD_OFFSETS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 
@@ -50,6 +53,7 @@ var _bulbs: Dictionary[StringName, Dictionary] = {}
 var _telephone: Dictionary
 var _last_ring: Dictionary = {}
 var _observations: ObservationProjector
+var _reading_spots: Array = _READING_SPOTS.duplicate()
 var _emergence: SupernaturalEmergence
 var _next_knock_tick := 0
 var _ward_until_tick := 0
@@ -58,10 +62,13 @@ var _ward_until_tick := 0
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
 		trusted_contacts: Dictionary = {}, stay_motivations: Dictionary = {},
 		exit_id: StringName = &"front", preparations: Dictionary = {},
-		observations: ObservationProjector = null) -> void:
+		observations: ObservationProjector = null, additional_reading_spots: Array[Vector3i] = []) -> void:
 	_clock = clock
 	_exit_id = exit_id
 	_observations = observations if observations != null else ObservationProjector.new([], [])
+	for spot: Vector3i in additional_reading_spots:
+		if spot != _BOOKSHELF_ACCESS and spot not in _reading_spots:
+			_reading_spots.append(spot)
 	_emergence = SupernaturalEmergence.new(clock)
 	# Installed capabilities are supplied at setup; live commands cannot add them.
 	for room: StringName in preparations.get("thermostat_rooms", []):
@@ -512,9 +519,9 @@ func _choose_ordinary(actor: Dictionary) -> bool:
 	var start: Vector3i = actor.cell
 	var rest_routes := _routes_to(start, _REST_SPOTS)
 	var shelf_route := House.find_route(start, _BOOKSHELF_ACCESS)
-	var can_read := not shelf_route.is_empty() and not _routes_to(_BOOKSHELF_ACCESS, _READING_SPOTS).is_empty()
+	var can_read := not shelf_route.is_empty() and not _routes_to(_BOOKSHELF_ACCESS, _reading_spots).is_empty()
 	# Weight reading comparably to the rest choices when both legs are viable.
-	var choices := rest_routes.size() + (_READING_SPOTS.size() if can_read else 0)
+	var choices := rest_routes.size() + (_reading_spots.size() if can_read else 0)
 	if choices == 0:
 		return false
 	var choice := _clock.draw_int(0, choices - 1)
@@ -531,7 +538,7 @@ func _choose_ordinary(actor: Dictionary) -> bool:
 
 
 func _choose_reading_destination(id: StringName, actor: Dictionary) -> void:
-	var routes := _routes_to(actor.cell, _READING_SPOTS)
+	var routes := _routes_to(actor.cell, _reading_spots)
 	if routes.is_empty():
 		_finish_ordinary(id, actor, &"failed")
 		return
@@ -549,7 +556,7 @@ func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 	if (actor.cell != action.target or not House.is_walkable(actor.cell)
 			or (action.phase == OrdinaryPhase.RETRIEVE and actor.cell != _BOOKSHELF_ACCESS)
 			or (action.phase == OrdinaryPhase.SUSTAIN and actor.activity == &"read"
-				and (not action.holds_book or actor.cell not in _READING_SPOTS))):
+				and (not action.holds_book or actor.cell not in _reading_spots))):
 		_finish_ordinary(id, actor, &"failed")
 		return
 	if action.phase == OrdinaryPhase.RETRIEVE:

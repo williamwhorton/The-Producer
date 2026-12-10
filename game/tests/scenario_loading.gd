@@ -35,8 +35,11 @@ func _test_authored_scenarios() -> void:
 	_check(second.cast == {
 		&"test_c": {"room_id": &"study", "start_cell": Vector3i(2, 0, 1)},
 	}, "modified cast and start were loaded")
-	_check(second.surveillance.camera_rooms == [&"study", &"parlor"],
+	_check(second.surveillance.camera_rooms == [&"study", &"parlor", &"bedroom", &"bathroom"],
 			"authored surveillance values were retained")
+	_check(first.parameters.additional_reading_spots == [Vector3i(2, 0, -4)]
+			and second.parameters.additional_reading_spots.is_empty(),
+			"the live scenario adds a validated bedroom reading spot; old scenarios need no extra field")
 	var start: Vector3i = second.parameters.navigation_example_start
 	var exit_id: StringName = second.parameters.required_exit_id
 	var plan := Preview.floor_plan(true, start, exit_id)
@@ -61,14 +64,19 @@ func _test_rejections() -> void:
 		_expect_error(Loader.parse(text.replace("[1, 0, 1]", cell)), "is not walkable in room 'study'")
 	for cell in ["[1.5, 0, 1]", "[4294967297, 0, 1]", "[1, 0]"]:
 		_expect_error(Loader.parse(text.replace("[1, 0, 1]", cell)), "expected three integers")
-	_expect_error(Loader.parse(text.replace('["parlor", "study"]', '["parlor", "attic"]')),
+	_expect_error(Loader.parse(text.replace('"study", "bedroom"', '"attic", "bedroom"')),
 			"surveillance.camera_rooms: unknown room 'attic'")
-	_expect_error(Loader.parse(text.replace('["parlor", "study"]', '["parlor", "parlor"]')),
+	_expect_error(Loader.parse(text.replace('"study", "bedroom"', '"parlor", "bedroom"')),
 			"surveillance.camera_rooms: duplicate room 'parlor'")
-	_expect_error(Loader.parse(text.replace('["parlor", "study"]', '["parlor"]')),
+	_expect_error(Loader.parse(text.replace('"study", "bedroom"', '"bedroom"')),
 			"surveillance.camera_rooms: missing coverage for room 'study'")
+	_expect_error(Loader.parse(text.replace(', "bathroom"', '')),
+			"surveillance.camera_rooms: missing coverage for room 'bathroom'")
 	_expect_error(Loader.parse(text.replace('"navigation_example_start": [-3, 0, 2]',
 			'"navigation_example_start": [2, 0, 3]')), "expected a walkable cell with a route")
+	for invalid in ["{}", "[[2, 1, -4]]", "[[2, 0, -1]]", "[[2, 0, -4], [2, 0, -4]]"]:
+		_expect_error(Loader.parse(text.replace("[[2, 0, -4]]", invalid)),
+				"parameters.additional_reading_spots")
 
 
 func _expect_error(result: Dictionary, reason: String) -> void:

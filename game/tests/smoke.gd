@@ -1,5 +1,14 @@
 extends SceneTree
 
+const Main = preload("res://main.gd")
+const House = preload("res://simulation/house_layout.gd")
+const Projector = preload("res://observation/observation_projector.gd")
+const STEP := Main.TICK_USEC / 1_000_000.0
+const BEDROOM := &"bedroom"
+const BATHROOM := &"bathroom"
+const BEDROOM_FLOOR := Vector3(2.5, 0, -4)
+const BATHROOM_FLOOR := Vector3(-1.5, 0, -4)
+
 var _failures := 0
 
 
@@ -14,6 +23,7 @@ func _run() -> void:
 		quit(1)
 		return
 	await scene_changed
+	current_scene.set_process(false)
 
 	var camera: Camera3D = root.get_camera_3d()
 	var room: Label = current_scene.get_node("HouseHUD/Footer/Room")
@@ -25,6 +35,7 @@ func _run() -> void:
 	_check((overlay != null) == route_requested, "static route is opt-in")
 	if overlay != null:
 		_check(overlay.get_child_count() == 19, "ten route cells and nine connecting segments")
+	await _screenshot("overview")
 
 	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
 	_check(room.text == "Mic · Parlor", "parlor floor is selectable")
@@ -48,6 +59,11 @@ func _run() -> void:
 			"front exit is an opening")
 	_check(_hits_wall(space, Vector3(1.5, 0.1, 2.3), Vector3(1.5, 0.1, 2.8)),
 			"front wall still blocks the adjacent crossing")
+	_check(not _hits_wall(space, Vector3(0.5, 0.1, -2.7), Vector3(0.5, 0.1, -2.3)),
+			"the Study–Bedroom doorway is open")
+	_check(not _hits_wall(space, Vector3(-0.3, 0.1, -4), Vector3(0.3, 0.1, -4))
+			and _hits_wall(space, Vector3(-0.3, 0.1, -3), Vector3(0.3, 0.1, -3)),
+			"the Bedroom–Bathroom doorway is open next to a cutaway wall")
 
 	var original_position := camera.position
 	var original_size := camera.size
@@ -63,10 +79,118 @@ func _run() -> void:
 	_check(is_equal_approx(camera.size, original_size), "scrolling down zooms back out")
 	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
 	_check(room.text == "Mic · Study", "floor selection still works after moving the camera")
+	camera.position = original_position
+	await _check_expanded_preview(camera, room)
 
 	if _failures == 0:
 		print("PASS: configured main scene, room picking, pan/zoom, doorway, exit, and route overlay")
 	quit(0 if _failures == 0 else 1)
+
+
+func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
+	var main: Main = current_scene
+	var world := main.get_node("Dollhouse")
+	var devices: Label = main.get_node("HouseHUD/Interventions/Devices")
+	var caption: Label = main.get_node("HouseHUD/Caption")
+	await _click(camera.unproject_position(BEDROOM_FLOOR))
+	_check(mic.text == "Mic · Bedroom" and devices.text.is_empty()
+			and world._floors[BEDROOM].material_override != null,
+			"Bedroom floor is selectable and highlighted with no prepared devices")
+	await _screenshot("bedroom")
+	await _click(Vector2(10, 10))
+	await _click(camera.unproject_position(BATHROOM_FLOOR))
+	_check(mic.text == "Mic · Bathroom" and devices.text.is_empty()
+			and world._floors[BATHROOM].material_override != null
+			and world._floors[BEDROOM].material_override == null,
+			"Bathroom selection moves the highlight and does not offer Bedroom or Parlor actions")
+	await _screenshot("bathroom")
+	await _click(Vector2(10, 10))
+	var alt := InputEventKey.new()
+	alt.physical_keycode = KEY_ALT
+	alt.pressed = true
+	root.push_input(alt)
+	await physics_frame
+	await physics_frame
+	_check(world._floors[BEDROOM].material_overlay != null
+			and world._floors[BATHROOM].material_overlay != null, "Alt highlights both added floors")
+	alt.pressed = false
+	root.push_input(alt)
+	await physics_frame
+	await physics_frame
+	_check(world._floors[BEDROOM].material_overlay == null
+			and world._floors[BATHROOM].material_overlay == null, "releasing Alt clears both overlays")
+
+	var previous := {}
+	var picked_up := {}
+	var reading_tick := -1
+	for tick in range(121):
+		var snapshot := main._runtime.camera_snapshot()
+		_check(snapshot.contestants.size() == 2, "camera coverage follows both actors across rooms")
+		for actor: Dictionary in snapshot.contestants:
+			var id: StringName = actor.contestant_id
+			var cell: Vector3i = actor.location.cell
+			if previous.has(id) and previous[id] != cell:
+				_check(House.can_step(previous[id], cell), "ordinary movement uses a legal step")
+			previous[id] = cell
+			if actor.get("gesture") == &"picks_up_book" and actor.location.room_id == &"study":
+				picked_up[id] = tick
+			if actor.location.room_id == BEDROOM and actor.activity == &"reading":
+				_check(picked_up.has(id) and picked_up[id] < tick,
+						"the contestant reads in the Bedroom only after picking up a book")
+				reading_tick = tick
+				print("Preview seed %d: %s picks up a book at tick %d and reads in the Bedroom at tick %d"
+						% [Main.PREVIEW_SEED, id, picked_up.get(id, -1), tick])
+		if reading_tick >= 0:
+			await _screenshot("reading")
+			break
+		main._process(STEP)
+	_check(reading_tick >= 0 and mic.text == "Mic · Bathroom",
+			"the default seed reads in the expansion without retuning the microphone")
+
+	# Controlled QA cue from the Bedroom: same source, different microphone reach.
+	var source := {"kind": &"knock", "cell": Vector3i(2, 0, -4), "tick": main._clock.current_tick()}
+	var projector := main._runtime._observations
+	await _click(camera.unproject_position(Vector3(2.0, 0, -4.4)))
+	projector._capture_sound(source, source.tick, Projector.Loudness.ORDINARY)
+	var sounds := main._runtime.take_audible_events()
+	_check(mic.text == "Mic · Bedroom" and sounds.size() == 1
+			and sounds[0].get("location") == {"room_id": BEDROOM},
+			"the local Bedroom microphone captures and locates an ordinary cue")
+	await _click(Vector2(10, 10))
+	await _click(camera.unproject_position(BATHROOM_FLOOR))
+	projector._capture_sound(source, source.tick, Projector.Loudness.ORDINARY)
+	_check(main._runtime.take_audible_events().is_empty(), "ordinary sound stays in the Bedroom")
+	projector._capture_sound(source, source.tick, Projector.Loudness.LOUD)
+	sounds = main._runtime.take_audible_events()
+	_check(sounds.size() == 1 and not sounds[0].has("location"),
+			"the adjacent Bathroom captures a loud cue without its location")
+	await _click(Vector2(10, 10))
+	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
+	_check(mic.text == "Mic · Parlor", "Parlor still offers deliberate selection")
+	projector._capture_sound(source, source.tick, Projector.Loudness.LOUD)
+	_check(main._runtime.take_audible_events().is_empty(), "the nonadjacent Parlor misses the loud cue")
+	projector._capture_sound(source, source.tick, Projector.Loudness.VERY_LOUD)
+	sounds = main._runtime.take_audible_events()
+	_check(sounds.size() == 1 and not sounds[0].has("location"), "the house-wide cue reaches Parlor without attribution")
+	main._confirm_action(&"ring")
+	main._confirm_action(&"pop_bulb")
+	await _click(Vector2(10, 10))
+	await _click(camera.unproject_position(BATHROOM_FLOOR))
+	main._process(STEP)
+	_check(mic.text == "Mic · Bathroom" and caption.text.is_empty()
+			and world.get_node("BulbFlash").visible
+			and not world.get_node("PopAudio").playing
+			and main._runtime.bulb_status(&"parlor") == main.ContestantRuntime.Bulb.SPENT,
+			"Parlor effects execute and are visible without leaking sound to the nonadjacent Bathroom")
+
+
+func _screenshot(label: String) -> void:
+	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var path := "res://.godot/issue-143-%s.png" % label
+	_check(DirAccess.make_dir_recursive_absolute("res://.godot") == OK
+			and root.get_texture().get_image().save_png(path) == OK, "saved screenshot " + path)
 
 
 func _click(position: Vector2) -> void:

@@ -13,6 +13,7 @@ var _failures := 0
 func _initialize() -> void:
 	_test_plan()
 	_test_routes()
+	_test_expansion()
 	if _failures == 0:
 		print("PASS: house cells, doorway constraints, shortest routes, and exit threshold")
 	quit(0 if _failures == 0 else 1)
@@ -71,6 +72,42 @@ func _test_routes() -> void:
 	_check(obstruction not in detour, "detour avoids the obstructed cell")
 	for index in range(1, detour.size()):
 		_check(Layout.can_step(detour[index - 1], detour[index]), "detour uses valid steps")
+
+
+func _test_expansion() -> void:
+	var bathroom := Vector3i(-2, 0, -4)
+	var bedroom_door := Vector3i(0, 0, -3)
+	var shelf_landing := Vector3i(0, 0, -2)
+	_check(Layout.can_step(bedroom_door, shelf_landing)
+			and Layout.can_step(shelf_landing, bedroom_door), "Study–Bedroom doorway works in both directions")
+	_check(not Layout.can_step(Vector3i(-1, 0, -2), Vector3i(-1, 0, -3)),
+			"the bathroom shares a wall with Parlor, not a doorway")
+	_check(Layout.rooms_are_adjacent(&"bedroom", &"bathroom")
+			and Layout.rooms_are_adjacent(&"study", &"bedroom")
+			and not Layout.rooms_are_adjacent(&"study", &"bathroom")
+			and not Layout.rooms_are_adjacent(&"parlor", &"bathroom"),
+			"audio adjacency uses actual doors, not wall contact or transitive reach")
+	var route := Layout.route_to_exit(bathroom, &"front")
+	var rooms: Array[StringName] = []
+	for index in route.size():
+		var room_id := Layout.room_at(route[index])
+		if rooms.is_empty() or rooms.back() != room_id:
+			rooms.append(room_id)
+		if index > 0:
+			_check(Layout.can_step(route[index - 1], route[index]), "expanded exit route uses legal steps")
+	_check(rooms == [&"bathroom", &"bedroom", &"study"] and route.back() == THRESHOLD,
+			"the bathroom reaches the original legal exit through both doors")
+	_check(Layout.route_to_exit(bathroom, &"front", [bedroom_door]).is_empty(),
+			"blocking the only Study–Bedroom passage cuts off the rear rooms")
+	for room_id: StringName in Layout.ROOMS:
+		var bounds: Rect2i = Layout.ROOMS[room_id]
+		for row in range(bounds.position.y, bounds.end.y):
+			for column in range(bounds.position.x, bounds.end.x):
+				var cell := Vector3i(column, 0, row)
+				_check(Layout.room_at(cell) == room_id, "room bounds do not overlap at %s" % cell)
+				if Layout.is_walkable(cell):
+					_check(not Layout.route_to_exit(cell, &"front").is_empty(),
+							"every walkable cell can reach the original exit: %s" % cell)
 
 
 func _check(passed: bool, description: String) -> void:

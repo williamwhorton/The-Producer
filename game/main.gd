@@ -26,6 +26,8 @@ const SETPOINTS := {
 	&"comfortable": ContestantRuntime.Temperature.COMFORTABLE,
 }
 
+@export_file("*.json") var scenario_path := ScenarioLoader.DEFAULT_PATH
+
 var _clock: Scheduler
 var _runtime: ContestantRuntime
 var _selected_room: StringName = &""
@@ -39,7 +41,7 @@ var _paused := false
 
 
 func _ready() -> void:
-	var result := ScenarioLoader.load_file(ScenarioLoader.DEFAULT_PATH)
+	var result := ScenarioLoader.load_file(scenario_path)
 	if not result.error.is_empty():
 		push_error("Cannot launch house preview: " + result.error)
 		set_process(false)
@@ -51,7 +53,7 @@ func _ready() -> void:
 	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
 	var motives := {&"test_b": ContestantRuntime.Motive.UNDERSTAND_CUE}
 	_runtime = ContestantRuntime.new(result.scenario.cast, _clock, motives, {}, {},
-			parameters.required_exit_id, PREPARATIONS, projector)
+			parameters.required_exit_id, PREPARATIONS, projector, parameters.additional_reading_spots)
 
 	var show_navigation := "--show-navigation" in OS.get_cmdline_user_args()
 	$Dollhouse.show_plan(HousePreview.floor_plan(

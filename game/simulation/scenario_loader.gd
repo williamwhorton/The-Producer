@@ -38,6 +38,17 @@ static func parse(text: String) -> Dictionary:
 	var example: Variant = _read_cell(parameters.get("navigation_example_start"))
 	if example == null or HouseLayout.route_to_exit(example, StringName(exit_id)).is_empty():
 		return _failure("parameters.navigation_example_start: expected a walkable cell with a route to exit '%s'" % exit_id)
+	var reading_rows: Variant = parameters.get("additional_reading_spots", [])
+	if not reading_rows is Array:
+		return _failure("parameters.additional_reading_spots: expected an array of cells")
+	var reading_spots: Array[Vector3i] = []
+	for row: Variant in reading_rows:
+		var spot: Variant = _read_cell(row)
+		if spot == null or HouseLayout.route_to_exit(spot, StringName(exit_id)).is_empty():
+			return _failure("parameters.additional_reading_spots: expected a walkable cell with a route to the exit")
+		if spot in reading_spots:
+			return _failure("parameters.additional_reading_spots: duplicate cell %s" % str(spot))
+		reading_spots.append(spot)
 
 	var cast_rows: Variant = data.get("cast")
 	if not cast_rows is Array or cast_rows.is_empty():
@@ -83,7 +94,10 @@ static func parse(text: String) -> Dictionary:
 		"house_id": house_id,
 		"cast": cast,
 		"surveillance": {"camera_rooms": camera_rooms},
-		"parameters": {"required_exit_id": StringName(exit_id), "navigation_example_start": example},
+		"parameters": {
+			"required_exit_id": StringName(exit_id), "navigation_example_start": example,
+			"additional_reading_spots": reading_spots,
+		},
 	}}
 
 
