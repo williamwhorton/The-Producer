@@ -52,7 +52,9 @@ func _ready() -> void:
 	var projector := ObservationProjector.new(result.scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
 	var motives := {&"test_b": ContestantRuntime.Motive.UNDERSTAND_CUE}
-	_runtime = ContestantRuntime.new(result.scenario.cast, _clock, motives, {}, {},
+	# Provisional directional contact from #33, independent of any intervention.
+	var trusted_contacts := {&"test_a": [&"test_b"]}
+	_runtime = ContestantRuntime.new(result.scenario.cast, _clock, motives, trusted_contacts, {},
 			parameters.required_exit_id, PREPARATIONS, projector, parameters.additional_reading_spots)
 
 	var show_navigation := "--show-navigation" in OS.get_cmdline_user_args()

@@ -1,5 +1,5 @@
 extends SceneTree
-## Runs against the normal scene. Only this QA entry point supplies spoken words.
+## Runs against the normal scene with controlled acoustic inputs.
 
 const Main = preload("res://main.gd")
 const Projector = preload("res://observation/observation_projector.gd")

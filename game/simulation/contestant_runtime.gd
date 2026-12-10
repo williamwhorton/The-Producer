@@ -57,6 +57,7 @@ var _reading_spots: Array = _READING_SPOTS.duplicate()
 var _emergence: SupernaturalEmergence
 var _next_knock_tick := 0
 var _ward_until_tick := 0
+var _speech_actions: Dictionary[StringName, Dictionary] = {}
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -286,25 +287,87 @@ func perceive_event(cell: Vector3i, cue: Cue, witnesses: Array[StringName]) -> b
 	return true
 
 
-# A trusted simulation caller supplies a two-person contact opportunity, not an
-# order to speak. This resolves private knowledge only, not surveillance access.
+# The #33 synthetic no-source contact resolves immediately in its test fixture.
+# Live contact selects evidence with the same rule and delivers it through speech.
 func consider_sharing_evidence(speaker_id: StringName, listener_id: StringName,
 		cell: Vector3i, cue: Cue) -> bool:
-	if speaker_id == listener_id or not _actors.has(speaker_id) or not _actors.has(listener_id):
-		return false
-	if cue != Cue.ANOMALOUS_EVIDENCE and cue != Cue.STAGING_EVIDENCE:
-		return false
-	var speaker: Dictionary = _actors[speaker_id]
-	if listener_id not in speaker.trusted_contacts:
-		return false
-	for entry: Dictionary in speaker.memory:
-		# This slice allows sharing retained first-hand evidence, not relaying hearsay.
-		if entry.cell == cell and entry.cue == cue and not entry.has("reported_by"):
-			_clock._trace(&"shared_evidence", {"cell": cell, "cue": Cue.keys()[cue],
-				"speaker": speaker_id, "listener": listener_id})
-			_remember(_actors[listener_id], cell, cue, speaker_id)
+	for entry: Dictionary in _shareable_evidence(speaker_id, listener_id):
+		if entry.cell == cell and entry.cue == cue:
+			_deliver_claim(speaker_id, listener_id, entry)
 			return true
 	return false
+
+
+func _shareable_evidence(speaker: StringName, listener: StringName) -> Array[Dictionary]:
+	var claims: Array[Dictionary] = []
+	if (speaker == listener or not _actors.has(speaker) or not _actors.has(listener)
+			or listener not in _actors[speaker].trusted_contacts):
+		return claims
+	for entry: Dictionary in _actors[speaker].memory:
+		if not entry.has("reported_by") and entry.cue in [
+			Cue.ANOMALOUS_EVIDENCE, Cue.STAGING_EVIDENCE, Cue.TELEPHONE_RING,
+		]:
+			claims.append(entry)
+	return claims
+
+
+func _choose_speech(speaker: StringName, room: StringName) -> bool:
+	for listener: StringName in _actors[speaker].trusted_contacts:
+		if not _available_for_speech(listener, room):
+			continue
+		var claims := _shareable_evidence(speaker, listener)
+		claims.reverse()
+		for claim: Dictionary in claims:
+			if listener not in claim.get("shared_with", []):
+				_speech_actions[speaker] = {"listener": listener, "room": room, "claim": claim,
+					"parts": _utterance(claim), "next_part": 0}
+				return true
+	return false
+
+
+func _utterance(claim: Dictionary) -> Array[String]:
+	var room := String(House.room_at(claim.cell)).capitalize()
+	match claim.cue:
+		Cue.TELEPHONE_RING:
+			return ["I heard a phone ring.", "It was in the %s." % room]
+		Cue.STAGING_EVIDENCE:
+			return ["I noticed something in the %s." % room, "It looked staged to me."]
+		_: # Anomalous evidence
+			return ["I noticed something in the %s." % room, "I couldn't explain it."]
+
+
+func _available_for_speech(id: StringName, room: StringName) -> bool:
+	return (room != &"" and _actors.has(id) and _actors[id].activity != &"leave"
+			and House.room_at(_actors[id].cell) == room)
+
+
+func _perform_speech() -> void:
+	var tick := _clock.current_tick()
+	var sounds: Array[Dictionary] = []
+	for speaker: StringName in _speech_actions.keys():
+		var action: Dictionary = _speech_actions[speaker]
+		var listener: StringName = action.listener
+		# Check both participants after movement and departures, before each fragment.
+		if not _available_for_speech(speaker, action.room) or not _available_for_speech(listener, action.room):
+			_speech_actions.erase(speaker)
+			continue
+		sounds.append({"kind": &"room_speech", "tick": tick, "cell": _actors[speaker].cell,
+			"text": action.parts[action.next_part], "continues_audibly": action.next_part > 0})
+		action.next_part += 1
+		if action.next_part == action.parts.size():
+			_speech_actions.erase(speaker)
+			if not action.claim.has("shared_with"):
+				action.claim["shared_with"] = []
+			action.claim.shared_with.append(listener)
+			_deliver_claim(speaker, listener, action.claim)
+	if not sounds.is_empty():
+		_observations._capture_speech(sounds, tick)
+
+
+func _deliver_claim(speaker: StringName, listener: StringName, claim: Dictionary) -> void:
+	_clock._trace(&"shared_evidence", {"cell": claim.cell, "cue": Cue.keys()[claim.cue],
+		"speaker": speaker, "listener": listener})
+	_remember(_actors[listener], claim.cell, claim.cue, speaker)
 
 
 func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringName = &"") -> void:
@@ -330,9 +393,11 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 			actor.synthetic_pressure = _NATURAL_BASELINE
 			_update_stress(actor)
 		Cue.TELEPHONE_RING:
-			var spike := maxi(1, _UNLOADED_STARTLE + actor.stress - actor.ring_familiarity)
-			_startle(actor, cell, spike, cue)
-			actor.ring_familiarity = mini(actor.ring_familiarity + 1, _RING_FAMILIARITY_LIMIT)
+			# An attributed report can inform appraisal but isn't another ring.
+			if reported_by == &"":
+				var spike := maxi(1, _UNLOADED_STARTLE + actor.stress - actor.ring_familiarity)
+				_startle(actor, cell, spike, cue)
+				actor.ring_familiarity = mini(actor.ring_familiarity + 1, _RING_FAMILIARITY_LIMIT)
 			match actor.ring_appraisal:
 				RingAppraisal.ANOMALOUS:
 					actor.supernatural_belief = _EVIDENCE_SUPPORT
@@ -432,6 +497,7 @@ func _step() -> void:
 			var lead: Vector3i = actor.knock_lead
 			actor.erase("knock_lead")
 			_finish_knock_investigation(id, actor, lead)
+	_perform_speech()
 	_trace_state()
 	_emergence._step(stress_by_room, believers_by_room)
 	_clock.schedule_autonomous(_clock.current_tick() + 1, _step)
@@ -455,6 +521,7 @@ func _choose(id: StringName, actor: Dictionary) -> StringName:
 	if actor.staging_suspicion > 0 and leave_pressure > actor.stay_motivation:
 		var exit_route := House.route_to_exit(start, _exit_id)
 		if not exit_route.is_empty():
+			_speech_actions.erase(id)
 			_finish_ordinary(id, actor, &"interrupted")
 			_begin(actor, &"leave", exit_route)
 			if distrust_pressure > actor.stay_motivation:
@@ -478,6 +545,7 @@ func _choose(id: StringName, actor: Dictionary) -> StringName:
 			# If the cue cuts off the refuge, stay put for this reaction.
 			reaction = House.find_route(start, refuge, blocked)
 		if activity == &"avoid" or not reaction.is_empty():
+			_speech_actions.erase(id)
 			_finish_ordinary(id, actor, &"interrupted")
 			if (reaction.size() > 1 and pending.kind == Cue.TELEPHONE_RING
 					and House.room_at(start) == House.room_at(cue)):
@@ -486,6 +554,11 @@ func _choose(id: StringName, actor: Dictionary) -> StringName:
 			if activity == &"investigate" and pending.kind == Cue.UNEXPLAINED_KNOCK:
 				actor["knock_lead"] = cue
 			return &"investigate_perceived_cue" if activity == &"investigate" else &"avoid_perceived_cue"
+
+	if _speech_actions.has(id):
+		return &""
+	if _choose_speech(id, House.room_at(start)):
+		return &"share_evidence"
 
 	# As with cue reactions, finish the current travel leg before reconsidering.
 	# A pending priority action can supersede retrieval, the next leg, or a dwell.

@@ -46,6 +46,7 @@ check --script res://tests/entity_autonomy.gd
 check --script res://tests/contestant_counterplay.gd
 check --script res://tests/live_observations.gd
 check --script res://tests/room_surveillance.gd
+check --script res://tests/live_speech.gd
 check --script res://tests/season_persistence.gd
 check --script res://tests/live_interventions.gd
 check --script res://tests/causal_trace.gd
