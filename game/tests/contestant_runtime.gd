@@ -101,8 +101,8 @@ func _test_motives(scenario: Dictionary) -> void:
 
 	var plan := Preview.floor_plan(true, scenario.parameters.navigation_example_start,
 			scenario.parameters.required_exit_id)
-	_check(plan.keys() == ["rooms", "walls", "exits", "obstacles", "example_route"],
-			"the unchanged player projection only contains static plan fields")
+	_check(plan.keys() == ["rooms", "walls", "exits", "stairs", "obstacles", "example_route"],
+			"the player projection only contains static plan fields")
 	_check(plan.example_route == House.route_to_exit(Vector3i(-3, 0, 2), &"front"),
 			"the preview route is the fixed exit example, not either contestant's route")
 

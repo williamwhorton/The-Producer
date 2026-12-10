@@ -35,11 +35,11 @@ func _test_authored_scenarios() -> void:
 	_check(second.cast == {
 		&"test_c": {"room_id": &"study", "start_cell": Vector3i(2, 0, 1)},
 	}, "modified cast and start were loaded")
-	_check(second.surveillance.camera_rooms == [&"study", &"parlor", &"bedroom", &"bathroom"],
+	_check(second.surveillance.camera_rooms == [&"study", &"parlor", &"bedroom", &"bathroom", &"reading_room"],
 			"authored surveillance values were retained")
-	_check(first.parameters.additional_reading_spots == [Vector3i(2, 0, -4)]
+	_check(first.parameters.additional_reading_spots == [Vector3i(2, 0, -4), Vector3i(0, 1, -1)]
 			and second.parameters.additional_reading_spots.is_empty(),
-			"the live scenario adds a validated bedroom reading spot; old scenarios need no extra field")
+			"the live scenario adds validated reading spots on both floors; old scenarios need no extra field")
 	var start: Vector3i = second.parameters.navigation_example_start
 	var exit_id: StringName = second.parameters.required_exit_id
 	var plan := Preview.floor_plan(true, start, exit_id)
@@ -72,10 +72,16 @@ func _test_rejections() -> void:
 			"surveillance.camera_rooms: missing coverage for room 'study'")
 	_expect_error(Loader.parse(text.replace(', "bathroom"', '')),
 			"surveillance.camera_rooms: missing coverage for room 'bathroom'")
+	_expect_error(Loader.parse(text.replace(', "reading_room"', '')),
+			"surveillance.camera_rooms: missing coverage for room 'reading_room'")
+	var upper_cast := Loader.parse(text.replace('"room_id": "study", "start_cell": [1, 0, 1]',
+			'"room_id": "reading_room", "start_cell": [1, 1, 0]'))
+	_check(upper_cast.error.is_empty(), "an upstairs start with stair access to the exit is valid")
 	_expect_error(Loader.parse(text.replace('"navigation_example_start": [-3, 0, 2]',
 			'"navigation_example_start": [2, 0, 3]')), "expected a walkable cell with a route")
-	for invalid in ["{}", "[[2, 1, -4]]", "[[2, 0, -1]]", "[[2, 0, -4], [2, 0, -4]]"]:
-		_expect_error(Loader.parse(text.replace("[[2, 0, -4]]", invalid)),
+	for invalid in ["{}", "[[2, 1, -4]]", "[[2, 0, -1]]", "[[2, 0, -4], [2, 0, -4]]",
+			"[[0, 1, -2]]", "[[0, 2, -1]]"]:
+		_expect_error(Loader.parse(text.replace("[[2, 0, -4], [0, 1, -1]]", invalid)),
 				"parameters.additional_reading_spots")
 
 

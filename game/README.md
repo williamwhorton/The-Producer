@@ -5,7 +5,7 @@ production Godot project. [ADR-0002](../docs/decisions/ADR-0002-engine-and-prese
 provisionally selects Godot 4, GDScript and a fixed-angle 3D orthographic view.
 The [approved prototype-first roadmap](../docs/roadmap.md) defers MVP scope
 (#20). The projects under `spikes/` are experiments, not dependencies or
-production content. This four-room preview is not a canonical house layout.
+production content. This two-floor preview is not a canonical house layout.
 
 ## Launch and inspect
 
@@ -20,7 +20,8 @@ godot --path game
 1. The window opens to **The Producer / HOUSE PREVIEW / LIVE CAMERAS**, with the
    furnished Parlor and Study in front and a provisional Bedroom (purple) and
    Bathroom (blue) behind them. Look for the doorway gaps and marked **EXIT**
-   in the near Study wall. The footer reads **Mic off**.
+   in the near Study wall, and **STAIRS UP** at the back of the Bedroom.
+   The footer reads **Mic off**.
 2. Watch `test_a` and `test_b` move autonomously. Their markers show the latest
    camera-projected cells; a gold name shows movement on that tick. A contestant
    absent from the latest camera snapshot has no marker.
@@ -35,23 +36,46 @@ godot --path game
 5. Right-drag to pan and scroll to zoom. The mic remains in the selected room
    even offscreen or when a selected contestant walks away. Click the
    background or press **Esc** to dismiss the menu without changing focus.
-    Navigation and selection also work while paused.
+   Navigation and selection also work while paused.
 
-Leave the default seed (`21`) on **Normal** with no orders. At tick 33
-`test_a` picks up a book in the Study; at tick 39 it begins reading in the
-Bedroom. Focus the Bathroom beforehand to see that the camera shows this
-activity while the microphone stays where you put it. The Bathroom has no
-ordinary activity of its own in this prototype.
+Leave the default seed (`21`) on **Normal** with no orders. `test_a` picks up
+a book at tick 54 and reads in the Bedroom at tick 60.
+The Bathroom has no ordinary activity of its own in this prototype.
 
 `res://main.tscn` is the configured entry point. No prior editor import,
 asset downloads, plugins, or runtime services are needed.
+
+### Two floors and stairs (#144)
+
+1. Pause, select the **Study** floor, and use the lower-right floor selector
+   to choose **Upper floor**. Only the Reading Room and its stair flight
+   are displayed. **Mic · Study** stays in the footer, and the Study
+   contextual menu closes. Click the reading chair for its contextual label
+   and to retune the mic to **Reading Room**. Switch back to **Ground floor**:
+   the mic remains upstairs until you click a ground-floor target.
+2. With the default seed and no orders, `test_b` takes a book at tick 125,
+   ascends the Bedroom flight at tick 133, reads beside the chair at tick 139,
+   and descends the same flight at tick 147. Watch on **Upper floor** by
+   tick 132, on **Normal**; the camera and mic stay where you set them.
+3. To see those states without waiting on the live clock, run:
+
+   ```sh
+   godot --path game --script res://tests/second_floor.gd --quit-after 1200 -- --screenshots
+   ```
+
+   Expect `PASS: two-floor traversal, camera selection, offscreen microphone,
+   acoustics and witnesses` and `game/.godot/issue-144-*.png` captures for the two
+   views, chair, stair crossings and upstairs reading. The test uses controlled
+   acoustic and intervention inputs as well as the actual unmodified seed-21
+   preview. Stair adjacency uses the same qualitative audio rules as doors
+   ([details](simulation/README.md#house-layout-and-routing-29)).
 
 ### Prepared effects (#42, #122)
 
 Select the exposed **Parlor** floor for all the installed equipment, or select
 the blue thermostat, red phone or pale raised bulb for just that fixture.
 Choose **Set hot**, **Set cold**, **Set comfortable**, or **Ring disconnected
-phone**, then confirm. The other three rooms have no prepared devices.
+phone**, then confirm. The other rooms have no prepared devices.
 Each confirmed order retains its target and reaches the scheduler on the next
 running tick. While paused you can confirm several orders, then open **Orders**
 to select and cancel one. Pending orders do not execute until the simulation
@@ -66,7 +90,8 @@ is empty. A nearby witness may turn toward the sound and change course.
 Choose **Pop prepared bulb** and confirm to see a brief flash and persistent
 Parlor dimming on the cameras. The Parlor mic can localize the pop; the Study
 mic captures a sharp pop without marking a source. The Bedroom and Bathroom
-mics are not adjacent to the Parlor and miss the pop. The HUD shows **Bulb: spent**
+mics and the upstairs Reading Room mic are not adjacent to the Parlor and
+miss the pop. The HUD shows **Bulb: spent**
 in the Parlor menu and stops offering the order.
 The repair transition is exercised by the tests; the preview has no repair control.
 
@@ -80,9 +105,9 @@ To hear autonomous speech (#140), launch `godot --path game` and pause at
 tick 0. Select the Parlor floor, choose **Ring disconnected phone**, and click
 **Confirm**. Select the Study floor, dismiss the context with **Esc**, and
 resume at **Normal**. On the default seed (`21`), listen for “I heard a phone
-ring.” and “It was in the Parlor.” in the Study at ticks 9 and 10. Open **History**
+ring.” and “It was in the Parlor.” in the Study at ticks 17 and 18. Open **History**
 to reread both lines. If you leave the microphone in the Parlor through
-tick 10, the conversation is missed; selecting Study afterward does not
+tick 18, the conversation is missed; selecting Study afterward does not
 recover it. The lines are temporary captions, without recorded voices.
 
 The following test uses the actual preview and the same producer order. With
@@ -134,7 +159,7 @@ The preview loads [`scenarios/house_preview.json`](scenarios/house_preview.json)
 on startup. It references the existing `preview_house` topology by ID and
 defines placeholder cast IDs and starting cells, camera coverage for all rooms,
 and the exit and origin of the static route example. Cells are
-`[column, floor, row]`; only floor `0` exists. A start must be inside the named
+`[column, floor, row]`; `0` is ground and `1` is upstairs. A start must be inside the named
 room, clear of furniture, and able to reach the named exit's interior threshold.
 Every room must appear once in `surveillance.camera_rooms`. A failed load
 reports the file and the offending field (or JSON line) and exits nonzero.
@@ -189,6 +214,7 @@ godot --headless --path game --script res://tests/smoke.gd -- --show-navigation
 godot --headless --path game --script res://tests/scheduler.gd
 godot --headless --path game --script res://tests/house_navigation.gd
 godot --headless --path game --script res://tests/scenario_loading.gd
+godot --headless --path game --script res://tests/second_floor.gd
 godot --headless --path game --script res://tests/live_dollhouse.gd
 godot --headless --path game --script res://tests/live_interventions.gd
 godot --headless --path game --script res://tests/room_surveillance.gd
