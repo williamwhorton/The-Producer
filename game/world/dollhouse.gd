@@ -1,6 +1,6 @@
 extends Node3D
 
-signal target_selected(room_id: StringName, target: StringName, anchor: Vector3)
+signal target_selected(room_id: StringName, target: StringName, anchor: Vector3, contestant_id: StringName)
 signal selection_dismissed
 
 const NO_ROOM := &""
@@ -210,6 +210,7 @@ func _add_contestant_marker(id: StringName) -> Node3D:
 			STATIONARY_COLOR, NO_ROOM, false, marker)
 	body.name = "PickBody"
 	body.set_meta(&"target", &"contestant")
+	body.set_meta(&"contestant_id", id)
 	_interactive.append(body.get_child(1))
 	var label := Label3D.new()
 	label.name = "Identity"
@@ -277,7 +278,8 @@ func _physics_process(_delta: float) -> void:
 		return
 	var room_id: StringName = hit.collider.get_meta(&"room_id")
 	_select_room(room_id)
-	target_selected.emit(room_id, hit.collider.get_meta(&"target", &"room"), hit.position)
+	target_selected.emit(room_id, hit.collider.get_meta(&"target", &"room"), hit.position,
+			hit.collider.get_meta(&"contestant_id", &""))
 
 
 func _pick(point: Vector2) -> Dictionary:

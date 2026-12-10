@@ -6,6 +6,7 @@ signal action_confirmed(action: StringName)
 signal order_cancelled(ticket: int)
 signal history_opened
 signal drawer_opened
+signal dossier_requested
 
 const HousePreview = preload("res://observation/house_preview.gd")
 const CAPTION_SECONDS := 1.5
@@ -36,6 +37,8 @@ func _ready() -> void:
 	_cancel.pressed.connect(_cancel_order)
 	$TimeControls/History.toggled.connect(_toggle_history)
 	$TimeControls/Orders.toggled.connect(_toggle_orders)
+	$Interventions/Dossier.pressed.connect(dossier_requested.emit)
+	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
 	show_focus("")
 	show_target("", "", {})
 	show_pending({})
@@ -49,7 +52,8 @@ func show_focus(room_name: String) -> void:
 	_room.text = "Mic off" if room_name.is_empty() else "Mic · " + room_name
 
 
-func show_target(room_name: String, devices: String, actions: Dictionary[StringName, String]) -> void:
+func show_target(room_name: String, devices: String, actions: Dictionary[StringName, String],
+		has_dossier := false) -> void:
 	$Interventions/Heading.text = room_name
 	$Interventions/Devices.text = devices
 	$Interventions/Devices.visible = not devices.is_empty()
@@ -69,6 +73,7 @@ func show_target(room_name: String, devices: String, actions: Dictionary[StringN
 	_confirm.disabled = _action.disabled
 	_action.visible = not actions.is_empty()
 	_confirm.visible = _action.visible
+	$Interventions/Dossier.visible = has_dossier
 
 
 func place_target(anchor: Vector2) -> void:
@@ -90,6 +95,25 @@ func place_target(anchor: Vector2) -> void:
 func hide_target() -> void:
 	_context.hide()
 	$ContextBackground.hide()
+
+
+func show_dossier(card: Dictionary) -> void:
+	$DossierPanel/Card/Portrait.texture = card.portrait
+	$DossierPanel/Card/Name.text = card.name
+	$DossierPanel/Card/Biography.text = "Age: %d  ·  Sex: %s\nOccupation: %s\n\n%s" % [
+		card.age, card.sex, card.occupation, card.background,
+	]
+	var hook: Label = $DossierPanel/Card/KnownHook
+	hook.visible = card.has("known_hook")
+	hook.text = "Documented hook: " + card.known_hook if hook.visible else ""
+	$DossierPanel.show()
+	# Shrink after the wrapped labels have been laid out at their card width.
+	$DossierPanel.reset_size.call_deferred()
+	$DossierPanel/Card/Close.grab_focus()
+
+
+func hide_dossier() -> void:
+	$DossierPanel.hide()
 
 
 func close_drawers() -> void:
