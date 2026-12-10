@@ -3,6 +3,8 @@ extends RefCounted
 
 const HouseLayout = preload("res://simulation/house_layout.gd")
 const DEFAULT_PATH := "res://scenarios/house_preview.json"
+const PORTRAIT_DIR := "res://scenarios/portraits/"
+const DOSSIER_TEXT_FIELDS := ["name", "sex", "occupation", "background"]
 
 
 static func load_file(path: String) -> Dictionary:
@@ -57,6 +59,7 @@ static func parse(text: String) -> Dictionary:
 	if not cast_rows is Array or cast_rows.is_empty():
 		return _failure("cast: expected a non-empty array")
 	var cast: Dictionary[StringName, Dictionary] = {}
+	var dossiers: Dictionary[StringName, Dictionary] = {}
 	for i in cast_rows.size():
 		var member: Variant = cast_rows[i]
 		var field := "cast[%d]" % i
@@ -77,6 +80,12 @@ static func parse(text: String) -> Dictionary:
 		if HouseLayout.route_to_exit(cell, StringName(exit_id)).is_empty():
 			return _failure("%s.start_cell: %s cannot reach exit '%s'" % [field, cell, exit_id])
 		cast[member_id] = {"room_id": StringName(room), "start_cell": cell}
+		# Older test/custom scenarios may omit research. A supplied card must be valid.
+		if member.has("dossier"):
+			var result := _read_dossier(member.dossier)
+			if not result.error.is_empty():
+				return _failure("%s.dossier%s" % [field, result.error])
+			dossiers[member_id] = result.dossier
 
 	var surveillance: Variant = data.get("surveillance")
 	if not surveillance is Dictionary or not surveillance.get("camera_rooms") is Array:
@@ -96,12 +105,43 @@ static func parse(text: String) -> Dictionary:
 		"id": id,
 		"house_id": house_id,
 		"cast": cast,
+		"dossiers": dossiers,
 		"surveillance": {"camera_rooms": camera_rooms},
 		"parameters": {
 			"required_exit_id": StringName(exit_id), "navigation_example_start": example,
 			"additional_reading_spots": reading_spots,
 		},
 	}}
+
+
+static func _read_dossier(value: Variant) -> Dictionary:
+	if not value is Dictionary:
+		return {"error": ": expected an object"}
+	var card := {}
+	for field: String in DOSSIER_TEXT_FIELDS:
+		var text: Variant = value.get(field)
+		if not _is_id(text):
+			return {"error": ".%s: expected non-blank text without surrounding whitespace" % field}
+		card[field] = text
+	var age: Variant = value.get("age")
+	if not age is float or age != floorf(age) or age < 1 or age > 150:
+		return {"error": ".age: expected a whole age from 1 to 150"}
+	card.age = int(age)
+	var portrait: Variant = value.get("portrait")
+	if not portrait is String or not portrait.begins_with(PORTRAIT_DIR) \
+			or portrait.get_base_dir() != PORTRAIT_DIR.trim_suffix("/") \
+			or not ResourceLoader.exists(portrait, "Texture2D"):
+		return {"error": ".portrait: expected a local portrait texture in " + PORTRAIT_DIR}
+	var texture := ResourceLoader.load(portrait, "Texture2D") as Texture2D
+	if texture == null:
+		return {"error": ".portrait: could not load portrait texture"}
+	card.portrait = texture
+	if value.has("known_hook"):
+		if not _is_id(value.known_hook):
+			return {"error": ".known_hook: expected non-blank text or an omitted field"}
+		card.known_hook = value.known_hook
+	# Only pre-contest research fields cross into the card; cast rows and runtime state do not.
+	return {"error": "", "dossier": card}
 
 
 static func _read_cell(value: Variant) -> Variant:

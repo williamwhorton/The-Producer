@@ -166,6 +166,20 @@ reports the file and the offending field (or JSON line) and exits nonzero.
 Optional `parameters.additional_reading_spots` lists walkable, exit-connected
 cells eligible for the existing read-after-pickup activity.
 
+In the preview, click a contestant marker and choose **View dossier** (#141).
+The fixed card presents authored pre-contest research separately from live
+captions and History. Close it with **Close dossier**, Escape, or another
+world selection. Opening or closing it leaves the selected microphone room and
+manual playback state alone.
+
+An optional `cast[].dossier` object supplies `name`, `age` (whole years),
+`sex`, `occupation`, `background`, and a `portrait` texture under
+`res://scenarios/portraits/`. Add `known_hook` only when the pre-contest
+research documents one. Omit the entire object when no research is furnished
+(as in older fixtures); the contestant then has no dossier action. Malformed
+supplied cards fail scenario validation. The default cast text and illustrated
+portraits are provisional.
+
 These are authored scenario inputs, not a save format. The preview starts the
 existing deterministic runtime with this cast and camera coverage. The
 [modified test fixture](tests/fixtures/modified_scenario.json) uses the same
@@ -232,7 +246,7 @@ The scene-free navigation test expects exit 0 and
 `PASS: house cells, doorway constraints, shortest routes, and exit threshold`.
 The scenario test loads both JSON files, checks that the modified parameters
 change the static route, and rejects invalid references and locations. Expect
-exit 0 and `PASS: authored and modified scenarios, reference and location validation`.
+exit 0 and `PASS: authored and modified scenarios, reference, location and dossier validation`.
 The live-dollhouse test checks projected position and movement feedback, clock
 controls, private-state isolation and removal of a departed contestant's marker.
 Expect exit 0 and `PASS: live dollhouse positions and activity, time controls, and observation isolation`.

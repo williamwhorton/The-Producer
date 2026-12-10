@@ -54,8 +54,9 @@ func _run() -> void:
 	await physics_frame
 	_check(fixture.material_overlay == null, "releasing Alt removes the fixture highlight")
 	await _select(actor.position + Vector3.UP * 0.32)
-	_check(_main._selected_target == &"contestant" and mic.text == "Mic · Parlor",
-			"clicking a visible contestant selects its current room")
+	_check(_main._selected_target == &"contestant" and mic.text == "Mic · Parlor"
+			and not _hud.get_node("Interventions/Dossier").is_visible_in_tree(),
+			"clicking a visible contestant selects its room without inventing absent research")
 	_schedule_speech(1, "The door was open.", Projector.Loudness.ORDINARY)
 	_schedule_speech(2, "Unheard whisper words.", Projector.Loudness.WHISPER)
 	_schedule_speech(3, "Missed while in Study.", Projector.Loudness.ORDINARY)

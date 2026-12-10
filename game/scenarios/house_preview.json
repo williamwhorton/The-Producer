@@ -2,8 +2,23 @@
   "id": "prototype_preview",
   "house_id": "preview_house",
   "cast": [
-    {"id": "test_a", "room_id": "parlor", "start_cell": [-3, 0, 2]},
-    {"id": "test_b", "room_id": "study", "start_cell": [1, 0, 1]}
+    {
+      "id": "test_a", "room_id": "parlor", "start_cell": [-3, 0, 2],
+      "dossier": {
+        "name": "Contestant A", "age": 34, "sex": "Female", "occupation": "Bookshop clerk",
+        "portrait": "res://scenarios/portraits/test_a.svg",
+        "background": "Volunteered at the local library's book sale.",
+        "known_hook": "Reported a fear of porcelain dolls in her casting interview."
+      }
+    },
+    {
+      "id": "test_b", "room_id": "study", "start_cell": [1, 0, 1],
+      "dossier": {
+        "name": "Contestant B", "age": 41, "sex": "Male", "occupation": "Print technician",
+        "portrait": "res://scenarios/portraits/test_b.svg",
+        "background": "Previously worked at a neighborhood print shop."
+      }
+    }
   ],
   "surveillance": {"camera_rooms": ["parlor", "study", "bedroom", "bathroom", "reading_room"]},
   "parameters": {

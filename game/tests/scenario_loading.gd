@@ -9,8 +9,9 @@ var _failures := 0
 func _initialize() -> void:
 	_test_authored_scenarios()
 	_test_rejections()
+	_test_dossiers()
 	if _failures == 0:
-		print("PASS: authored and modified scenarios, reference and location validation")
+		print("PASS: authored and modified scenarios, reference, location and dossier validation")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -83,6 +84,44 @@ func _test_rejections() -> void:
 			"[[0, 1, -2]]", "[[0, 2, -1]]"]:
 		_expect_error(Loader.parse(text.replace("[[2, 0, -4], [0, 1, -1]]", invalid)),
 				"parameters.additional_reading_spots")
+
+
+func _test_dossiers() -> void:
+	var text := FileAccess.get_file_as_string(Loader.DEFAULT_PATH)
+	var original: Dictionary = JSON.parse_string(text)
+	var result := Loader.parse(text)
+	if not result.error.is_empty():
+		_check(false, result.error)
+		return
+	var dossiers: Dictionary = result.scenario.dossiers
+	_check(dossiers.size() == 2 and dossiers[&"test_a"].age == 34
+			and dossiers[&"test_a"].has("known_hook") and not dossiers[&"test_b"].has("known_hook")
+			and dossiers[&"test_a"].portrait is Texture2D and dossiers[&"test_b"].portrait is Texture2D,
+			"both cards have portraits; only one has a documented hook")
+	var authored: Dictionary = original.cast[0].dossier
+	for field: String in authored.keys():
+		var incomplete := original.duplicate(true)
+		incomplete.cast[0].dossier.erase(field)
+		if field != "known_hook":
+			_expect_error(Loader.parse(JSON.stringify(incomplete)), "cast[0] (test_a).dossier." + field)
+	for invalid: Array in [
+		["age", 34.5], ["age", 0], ["age", "34"], ["occupation", []], ["background", " "],
+		["portrait", "res://scenarios/portraits/missing.svg"],
+		["portrait", "res://scenarios/portraits/../house_preview.json"], ["known_hook", null],
+	]:
+		var changed := original.duplicate(true)
+		changed.cast[0].dossier[invalid[0]] = invalid[1]
+		_expect_error(Loader.parse(JSON.stringify(changed)), "cast[0] (test_a).dossier." + invalid[0])
+	original.cast[1].dossier = null
+	_expect_error(Loader.parse(JSON.stringify(original)), "cast[1] (test_b).dossier: expected an object")
+	original.cast[1].erase("dossier")
+	authored.private_memory = {"thought": "Do not project this"}
+	authored.fear = 90
+	result = Loader.parse(JSON.stringify(original))
+	_check(result.error.is_empty() and result.scenario.dossiers.size() == 1
+			and result.scenario.dossiers[&"test_a"] == dossiers[&"test_a"]
+			and not result.scenario.cast[&"test_a"].has("dossier"),
+			"missing cards stay absent and non-allowlisted fields never leave the authored row")
 
 
 func _expect_error(result: Dictionary, reason: String) -> void:

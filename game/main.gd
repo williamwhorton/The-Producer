@@ -30,8 +30,10 @@ const SETPOINTS := {
 
 var _clock: Scheduler
 var _runtime: ContestantRuntime
+var _dossiers: Dictionary[StringName, Dictionary]
 var _selected_room: StringName = &""
 var _selected_target: StringName = &"room"
+var _selected_contestant: StringName
 var _target_anchor := Vector3.ZERO
 var _context_open := false
 var _offered_actions: Dictionary[StringName, String] = {}
@@ -49,6 +51,7 @@ func _ready() -> void:
 		return
 
 	var parameters: Dictionary = result.scenario.parameters
+	_dossiers = result.scenario.dossiers
 	var projector := ObservationProjector.new(result.scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
 	var motives := {&"test_b": ContestantRuntime.Motive.UNDERSTAND_CUE}
@@ -69,6 +72,7 @@ func _ready() -> void:
 	$HouseHUD.speed_changed.connect(_set_speed)
 	$HouseHUD.floor_changed.connect(_show_floor)
 	$HouseHUD.action_confirmed.connect(_confirm_action)
+	$HouseHUD.dossier_requested.connect(_open_dossier)
 	$HouseHUD.order_cancelled.connect(_cancel_order)
 	$HouseHUD.history_opened.connect(_show_history)
 	$HouseHUD.drawer_opened.connect(_dismiss_context)
@@ -120,24 +124,38 @@ func _show_camera_snapshot() -> void:
 	$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
 
 
-func _select_target(room_id: StringName, target: StringName, anchor: Vector3) -> void:
+func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
+		contestant_id: StringName = &"") -> void:
 	if room_id != _selected_room:
 		_runtime.focus_room(room_id)
 		$Dollhouse.clear_sound_cues()
 		$HouseHUD.clear_captions()
 	_selected_room = room_id
 	_selected_target = target
+	_selected_contestant = contestant_id
 	_target_anchor = anchor
 	_context_open = true
 	$HouseHUD.close_drawers()
+	$HouseHUD.hide_dossier()
 	$HouseHUD.show_focus(HousePreview.room_name(room_id))
 	_show_target()
 	$HouseHUD.place_target($Dollhouse.screen_anchor(anchor))
 
 
 func _dismiss_context() -> void:
+	_close_target()
+	$HouseHUD.hide_dossier()
+
+
+func _close_target() -> void:
 	_context_open = false
 	$HouseHUD.hide_target()
+
+
+func _open_dossier() -> void:
+	if _context_open and _selected_target == &"contestant" and _dossiers.has(_selected_contestant):
+		_close_target()
+		$HouseHUD.show_dossier(_dossiers[_selected_contestant])
 
 
 func _show_history() -> void:
@@ -174,11 +192,8 @@ func _show_target() -> void:
 				details.append("Bulb: replaced")
 	if _selected_target == &"contestant":
 		details.append("Contestant camera")
-	elif _selected_target == &"stairs":
-		details.append("Stair landing")
-	elif _selected_target == &"reading_chair":
-		details.append("Reading chair")
-	$HouseHUD.show_target(room_name, "\n".join(details), actions)
+	$HouseHUD.show_target(room_name, "\n".join(details), actions,
+			_selected_target == &"contestant" and _dossiers.has(_selected_contestant))
 	_offered_actions = actions
 
 
