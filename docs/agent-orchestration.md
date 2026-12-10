@@ -17,7 +17,7 @@ After pulling the config, inspect the **effective** permissions locally using `o
 
 ## Automatic worktree cleanup and local Godot testing
 
-**Default behavior:** When a manual supervised runner invocation finishes (success, review rejection or blocked run), the runner automatically checks **all** known agent worktrees and safely removes eligible finished ones. The Ready pilot instead retains its worktrees on failure and checks only its own worktrees for safe cleanup after verified handoff. The runner reports how many were removed and why any were retained. The primary checkout, PRs, local review logs/state and repository history are never deleted. A failed cleanup is reported, not ignored.
+**Default behavior:** Standard manual assignments and review-only runs automatically check **all** known agent worktrees and safely remove eligible finished ones. The Ready pilot and human-authorized PR correction retain worktrees on failure and perform issue-scoped safe cleanup after verified handoff. The runner reports how many were removed and why any were retained. The primary checkout, PRs, local review logs/state and repository history are never deleted. A failed cleanup is reported, not ignored.
 
 **One-time cleanup of existing worktrees** from previous runs (including the previously merged #13 and #14 prototype worktrees) needs only one command **after this PR is merged**:
 
@@ -64,6 +64,32 @@ python3 tools/orchestrate.py 15 --review-pr 79 \
 Replace the model placeholder with the verified ChatGPT-connected model ID. For a no-write preflight, add `--dry-run`. The command validates the exact Issue #15/PR #79 relationship, expected branch, unchanged PR head, and real detached review SHA. It creates one new Reviewer session in a temporary worktree and records its transcript under a new issue-scoped review-only directory in `../.The-Producer-agent-runs/`. **It does not create another development branch, amend the PR, merge anything, or erase previous blocked-run transcripts.** At exit it performs the same safe worktree cleanup as the main runner. A Reviewer's `APPROVE` verdict is independent technical evidence, not Creative Director acceptance.
 
 If an individually allowlisted command is still rejected, preserve the new transcript and report the exact command/denial; no repeated developer run is needed. Any substantive `REQUEST_CHANGES` finding should be addressed against the existing PR, not by creating a duplicate.
+
+## Correct an existing PR after human acceptance testing
+
+From the clean primary checkout on `main`, verify the OpenCode version, effective Build/Reviewer permissions, and exact ChatGPT-connected model as described below. Use an **open issue and its existing non-draft PR to `main`**. Confirm the PR is on that issue's same-repository `agent/issue-N...` branch and identify the **full SHA you actually tested**. Describe the failed or unverified acceptance criterion, reproducible steps, observed result, and expected result. Keep credentials and other sensitive material out of findings; the text is passed to the agents and recorded locally.
+
+```sh
+read -r -p 'Issue number: ' ISSUE
+read -r -p 'Existing PR number: ' PR
+gh pr view "$PR" --repo williamwhorton/The-Producer --json headRefOid,headRefName,isDraft,state,baseRefName,url
+read -r -p 'Full SHA you tested: ' SHA
+read -r -p 'Exact ChatGPT-connected OpenCode model ID: ' MODEL
+read -r -p 'Acceptance finding (format: Steps: ... Actual: ... Expected: ...): ' FINDINGS
+python3 tools/orchestrate.py "$ISSUE" --correct-pr "$PR" \
+  --expect-head "$SHA" --model "$MODEL" --findings "$FINDINGS" --dry-run
+```
+
+The preview checks the issue, PR, authorized head, and local branch placement without fetching or writing state. Check that it reports the intended PR and tested SHA. When you explicitly authorize one correction to that head, invoke:
+
+```sh
+python3 tools/orchestrate.py "$ISSUE" --correct-pr "$PR" \
+  --expect-head "$SHA" --model "$MODEL" --findings "$FINDINGS" --approve-correction
+```
+
+The runner takes the local runner lock, checks for unfinished work, and uses a new isolated checkout of the existing branch at the authorized SHA. It launches one bounded Build session and requires a pushed descendant commit on the same PR and updated actionable **Human Testing** steps. It then starts a fresh read-only Reviewer in a separate detached checkout of the corrected SHA, with the original findings. Only `APPROVE` on the unchanged PR returns it to the Creative Director for another acceptance test. The command neither changes Project status nor merges.
+
+**Recovery:** The command reports `../.The-Producer-agent-runs/issue-N-correct-pr-P-.../`, containing `state.json`, `developer-0.log`, and `review-0.log` when those stages ran. Earlier transcripts and PR history remain available. On a refusal, interruption, stale head, or review blocker, read the state and transcripts, inspect the current PR and local worktrees, and preserve any edits or unpushed commits. Resolve a retained checkout before authorizing another correction; `python3 tools/orchestrate.py --cleanup-worktrees` safely removes eligible idle checkouts and reports ones it cannot remove. A differing local branch or changed OpenCode policy needs manual reconciliation; do not force-reset a branch or edit runner state to bypass a blocker. If the corrected code and PR instructions are already complete, use [review-only recovery](#re-review-an-existing-pr-without-re-running-development). To authorize additional code changes, test the current PR head and provide updated findings and a fresh `--approve-correction`. The shared lock covers this checkout's Ready and manual CLI invocations, not other hosts or directly started agents.
 
 ## Correct worktree startup and safe retry after a blocked run
 
@@ -117,7 +143,7 @@ read -r -p "Approved prototype issue number: " PILOT_ISSUE
 python3 tools/run_ready.py --model openai/gpt-6.2-sol --expect-issue "$PILOT_ISSUE"
 ```
 
-`--expect-issue` refuses a different recommendation; it never forces selection. The live command requires `gh` authentication as `williamwhorton`. Do not start a parallel manual runner, review-only run, or cleanup while this pilot is running. The primary checkout's local pilot lock excludes concurrent pilots; a scan also refuses known active or unfinished runs and in-use agent worktrees. The lock is not a remote or cross-host claim and does not coordinate with manual invocations.
+`--expect-issue` refuses a different recommendation; it never forces selection. The live command requires `gh` authentication as `williamwhorton`. The primary checkout's local runner lock excludes concurrent live pilots and manual runner commands; a scan also refuses known active or unfinished runs and in-use agent worktrees. The lock is not a remote or cross-host claim.
 
 The host rechecks the selected issue's eligibility and actual Ready card before posting `/status In Progress`, then waits for the Project field to reflect it and verifies it again immediately before Build. Status reads have a bounded verification window, not a queue loop; GitHub comment/Actions updates are asynchronous and not atomic with the card read. The host stops on observed withdrawal, ambiguous status or API failure. Build does not post a duplicate status command. The non-draft PR event owns `In Review`; a missing transition stops the handoff instead of replaying status commands or treating a technically approved PR as ready for acceptance. Consult the status workflow's Actions logs and the current card if verification fails.
 
@@ -134,7 +160,7 @@ python3 tools/run_ready.py --model openai/gpt-6.2-sol --continuous
 
 Run the second command only if you intend to authorize **all** approved, eligible Ready assignments as they become available, not just the preview's recommendation. `--dry-run` takes one read-only snapshot and cannot be combined with `--continuous`. `--expect-issue` works for a single assignment or preview only. `--poll-seconds` is continuous-only (whole seconds, 1–3600; default 60).
 
-The session holds the same local lock across assignments and idle waits. A default live invocation must acquire that lock even if the queue is empty; `--dry-run` does not take the lock. Continuous mode checks local run state and worktrees again, then refreshes the board after each verified handoff without waiting for merge to start independent work. An open PR or unresolved run still excludes a duplicate; dependent work waits for verified prerequisite acceptance, not technical approval. If nothing is eligible, it reports wait/skip reasons and polls without launching models or promoting Backlog. Each assignment uses the existing fresh `origin/main` fetch for its own worktree. Stop the session **before switching branches, pulling/updating the primary checkout, or running any manual orchestrate, review or cleanup command**. The lock only covers live Ready invocations from this host; it does not coordinate with manual runners or other hosts.
+The session holds the same local lock across assignments and idle waits. A default live invocation must acquire that lock even if the queue is empty; `--dry-run` does not take the lock. Continuous mode checks local run state and worktrees again, then refreshes the board after each verified handoff without waiting for merge to start independent work. An open PR or unresolved run still excludes a duplicate; dependent work waits for verified prerequisite acceptance, not technical approval. If nothing is eligible, it reports wait/skip reasons and polls without launching models or promoting Backlog. Each assignment uses the existing fresh `origin/main` fetch for its own worktree. Stop the session **before switching branches, pulling/updating the primary checkout, or running any live manual orchestrate, review or cleanup command**.
 
 Ctrl+C or SIGTERM stops the session; an active OpenCode process group is stopped and its artifacts retained. This includes interruption while draining the transcript after the process leader exits. If the bounded drain expires, the group is stopped and the assignment fails rather than handing off incomplete output. If an assignment with local state is interrupted before verified handoff, its local phase becomes `blocked` with a reason. An interruption does not post another status command, and interruption during cleanup does not undo a verified handoff. A failed assignment (including usage limits or failed review), uncertain claim/handoff, observed withdrawal, API/authentication error or invalid local state stops the session. A GitHub API error during post-handoff cleanup also stops the session before the next selection; ordinary worktree retention (such as for untracked files) is not an API failure. No automatic retry, model/payment fallback or resumption. Inspect the actual card, Actions logs, `state.json`, transcripts, worktrees and any PR before deciding what to do:
 

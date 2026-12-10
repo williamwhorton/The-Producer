@@ -1,5 +1,7 @@
 import argparse
+from contextlib import redirect_stderr
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -418,6 +420,197 @@ class ReviewOnlyTests(unittest.TestCase):
         self.assertIn("git status --short --branch", text)
         self.assertIn("pwd -P", text)
         self.assertIn("printf", text)
+
+
+class HumanCorrectionTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        parent = Path(temp.name)
+        self.repo = parent / "The-Producer"
+        self.repo.mkdir()
+        self.remote = parent / "test-origin.git"
+        self.run_home = parent / ".The-Producer-agent-runs"
+        self.branch = "agent/issue-14-test"
+        self.git("init", "-q", "--initial-branch=main")
+        self.git("init", "-q", "--bare", str(self.remote))
+        self.git("remote", "add", "origin", str(self.remote))
+        self.git("config", "user.name", "Correction test")
+        self.git("config", "user.email", "correction@example.test")
+        (self.repo / "scene.txt").write_text("main\n")
+        self.git("add", "scene.txt")
+        self.git("commit", "-qm", "Main")
+        self.main_sha = self.git("rev-parse", "HEAD")
+        self.git("switch", "-qc", self.branch)
+        (self.repo / "scene.txt").write_text("initial implementation\n")
+        self.git("commit", "-qam", "Implementation")
+        self.initial_sha = self.git("rev-parse", "HEAD")
+        self.git("push", "-qu", "origin", self.branch)
+        self.git("switch", "-q", "main")
+        self.pr = {**sample_pr(self.initial_sha), "isCrossRepository": False}
+        self.findings = "Steps: Run step 2. Actual: Second room is missing. Expected: Both rooms appear."
+        self.argv = [
+            "14", "--repo", str(self.repo), "--correct-pr", "90",
+            "--model", "openai/test", "--expect-head", self.initial_sha,
+            "--findings", self.findings,
+        ]
+        original_run_cmd = mod.run_cmd
+
+        def command(argv, cwd, **kwargs):
+            if argv in (["git", "remote", "get-url", "--all", "origin"],
+                        ["git", "remote", "get-url", "--push", "--all", "origin"]):
+                return f"https://github.com/{mod.REPOSITORY}.git"
+            return original_run_cmd(argv, cwd, **kwargs)
+
+        def github(argv, cwd):
+            if argv[:3] == ["gh", "issue", "view"]:
+                return {"number": 14, "state": "OPEN", "body": "Display both rooms."}
+            if argv[:3] == ["gh", "pr", "list"]:
+                return [{"number": 90}]
+            if argv[:3] == ["gh", "pr", "view"]:
+                return self.pr.copy()
+            self.fail(f"Unexpected GitHub call: {argv}")
+
+        for name, kwargs in (
+            ("run_cmd", {"side_effect": command}),
+            ("json_cmd", {"side_effect": github}),
+            ("preflight", {"side_effect": lambda repo, issue, model, **kwargs: mod.issue_details(issue, repo)}),
+            ("cleanup_worktrees", {"return_value": (0, [])}),
+        ):
+            patcher = patch.object(mod, name, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def git(self, *args, cwd=None):
+        return subprocess.check_output(["git", *args], cwd=cwd or self.repo, text=True).strip()
+
+    def test_requires_explicit_approval_head_and_findings_and_previews_without_writes(self):
+        cases = (
+            (self.argv, "--approve-correction"),
+            (self.argv[:-2] + ["--approve-correction"], "--findings"),
+            (self.argv + ["--findings", "please fix", "--approve-correction"], "--findings"),
+            (self.argv + ["--expect-head", "abc", "--approve-correction"], "--expect-head"),
+        )
+        with patch.object(mod, "run_agent") as agent:
+            for argv, message in cases:
+                with self.subTest(message=message), redirect_stderr(io.StringIO()) as output:
+                    with self.assertRaises(SystemExit) as result:
+                        mod.main(argv)
+                    self.assertEqual(result.exception.code, 2)
+                    self.assertIn(message, output.getvalue())
+            self.assertEqual(mod.main(self.argv + ["--dry-run"]), 0)
+        agent.assert_not_called()
+        self.assertFalse(self.run_home.exists())
+        self.assertEqual(len(mod.registered_worktrees(self.repo)), 1)
+
+    def test_blocks_fork_draft_stale_head_busy_checkout_and_ready_lock(self):
+        for change in ({"isCrossRepository": True}, {"isDraft": True}, {"headRefOid": "f" * 40}):
+            old_pr = self.pr.copy()
+            self.pr.update(change)
+            with self.subTest(change=change), patch.object(mod, "run_agent") as agent:
+                self.assertEqual(mod.main(self.argv + ["--approve-correction"]), 2)
+                agent.assert_not_called()
+            self.pr = old_pr
+        with mod.pilot_lock(self.run_home), patch.object(mod, "run_agent") as agent:
+            self.assertEqual(mod.main(self.argv + ["--approve-correction"]), 2)
+            agent.assert_not_called()
+        busy = self.repo.parent / "checked-out"
+        self.git("worktree", "add", "-q", str(busy), self.branch)
+        (busy / "local.txt").write_text("uncommitted human work\n")
+        with patch.object(mod, "run_agent") as agent:
+            self.assertEqual(mod.main(self.argv + ["--approve-correction"]), 2)
+        agent.assert_not_called()
+        self.assertEqual((busy / "local.txt").read_text(), "uncommitted human work\n")
+
+    def correct_and_review(self, *, stale_review=False, update_testing=True, interrupt=False,
+                           policy_change=False):
+        earlier = self.run_home / "issue-14"
+        earlier.mkdir(parents=True)
+        (earlier / "state.json").write_text('{"issue": 14, "phase": "ready_for_human_acceptance"}')
+        prior_log = earlier / "developer-0.log"
+        prior_log.write_text("Original transcript\n")
+        calls = []
+
+        def agent(argv, cwd, log_path, timeout):
+            role = argv[argv.index("--agent") + 1]
+            calls.append((role, cwd))
+            self.assertEqual(timeout, 3600)
+            self.assertNotIn("--auto", argv)
+            self.assertIn(self.findings, argv[-1])
+            log_path.write_text(f"{role}\n")
+            if role == "build":
+                self.assertEqual(self.git("branch", "--show-current", cwd=cwd), self.branch)
+                self.assertEqual(self.git("rev-parse", "HEAD", cwd=cwd), self.initial_sha)
+                if interrupt:
+                    raise KeyboardInterrupt("Stopped in Build")
+                (cwd / "scene.txt").write_text("both rooms\n")
+                if policy_change:
+                    (cwd / "opencode.jsonc").write_text("{}\n")
+                    self.git("add", "opencode.jsonc", cwd=cwd)
+                self.git("commit", "-qam", "Correct acceptance finding", cwd=cwd)
+                self.git("push", "-q", "origin", self.branch, cwd=cwd)
+                self.pr["headRefOid"] = self.git("rev-parse", "HEAD", cwd=cwd)
+                if update_testing:
+                    self.pr["body"] = self.pr["body"].replace("markers are visible", "both rooms are visible")
+                return "Pushed correction"
+            self.assertEqual(role, "producer-reviewer")
+            self.assertEqual(self.git("branch", "--show-current", cwd=cwd), "")
+            self.assertEqual(self.git("rev-parse", "HEAD", cwd=cwd), self.pr["headRefOid"])
+            if stale_review:
+                self.pr["headRefOid"] = "e" * 40
+            return "REVIEW_VERDICT: APPROVE"
+
+        argv = self.argv + ["--approve-correction"]
+        with patch.object(mod, "run_agent", side_effect=agent):
+            if interrupt:
+                with self.assertRaisesRegex(KeyboardInterrupt, "Stopped in Build"):
+                    mod.main(argv)
+            else:
+                self.assertEqual(mod.main(argv), 2 if stale_review or not update_testing or policy_change else 0)
+        state_file, = self.run_home.glob("issue-14-correct-pr-90-*/state.json")
+        state = json.loads(state_file.read_text())
+        self.assertEqual(state["authorized_head"], self.initial_sha)
+        self.assertEqual(state["pr"], self.pr["url"])
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.main_sha)
+        self.assertEqual(prior_log.read_text(), "Original transcript\n")
+        self.assertTrue((state_file.parent / "developer-0.log").is_file())
+        self.assertEqual(calls[0][0], "build")
+        if update_testing and not interrupt and not policy_change:
+            self.assertEqual(len(calls), 2)
+            self.assertNotEqual(calls[0][1], calls[1][1])
+            self.assertEqual(state["review_worktrees"][0]["sha"], state["head_sha"])
+        else:
+            self.assertEqual(len(calls), 1)
+        return state
+
+    def test_corrects_same_branch_and_reviews_exact_new_head(self):
+        # Exercise a branch created by an earlier run on a different host.
+        self.git("branch", "-d", self.branch)
+        state = self.correct_and_review()
+        self.assertEqual(state["phase"], "ready_for_human_acceptance")
+        self.assertEqual(self.git("rev-parse", self.branch), state["head_sha"])
+        self.assertEqual(self.git("rev-parse", f"{self.branch}^"), self.initial_sha)
+
+    def test_stale_review_blocks_human_handoff(self):
+        state = self.correct_and_review(stale_review=True)
+        self.assertEqual(state["phase"], "blocked")
+        self.assertIn("verdict is stale", state["reason"])
+
+    def test_missing_human_testing_update_blocks_review(self):
+        state = self.correct_and_review(update_testing=False)
+        self.assertEqual(state["phase"], "blocked")
+        self.assertIn("Human Testing", state["reason"])
+
+    def test_interrupted_build_retains_state_transcript_and_worktree(self):
+        state = self.correct_and_review(interrupt=True)
+        self.assertEqual(state["phase"], "blocked")
+        self.assertIn("Stopped in Build", state["reason"])
+        self.assertTrue(Path(state["development_worktree"]).is_dir())
+
+    def test_corrected_policy_change_blocks_reviewer_launch(self):
+        state = self.correct_and_review(policy_change=True)
+        self.assertEqual(state["phase"], "blocked")
+        self.assertIn("configuration differs", state["reason"])
 
 
 class CleanupTests(unittest.TestCase):

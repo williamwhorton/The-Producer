@@ -2,9 +2,6 @@
 """On the trusted host, run one eligible assignment or opt in to continuous execution."""
 
 import argparse
-from contextlib import contextmanager
-import fcntl
-import json
 from pathlib import Path
 import re
 import signal
@@ -70,37 +67,8 @@ def require_status(project, issue, expected, *, pending=None):
         time.sleep(3)
 
 
-@contextmanager
-def pilot_lock(run_home):
-    run_home.mkdir(parents=True, exist_ok=True)
-    # Leave the inode in place: unlinking it could allow two owners of the lock.
-    with (run_home / "ready-pilot.lock").open("a") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise runner.Blocked("Another Ready pilot holds the local lock.") from error
-        yield
-
-
-def refuse_active_work(repo, run_home):
-    terminal = {"blocked", "changes_requested", "ready_for_human_acceptance"}
-    for entry in run_home.iterdir():
-        if not re.fullmatch(r"issue-\d+(?:-review-pr-.+)?", entry.name):
-            continue
-        try:
-            state = json.loads((entry / "state.json").read_text())
-        except (OSError, ValueError) as error:
-            raise runner.Blocked(f"Cannot verify whether {entry} is active; inspect its local state.") from error
-        if not isinstance(state, dict) or state.get("phase") not in terminal:
-            raise runner.Blocked(f"Active or unfinished run at {entry}; inspect it before running the pilot.")
-
-    for tree in runner.registered_worktrees(repo):
-        path = tree["path"]
-        branch = tree.get("branch", "").removeprefix("refs/heads/")
-        named = path.parent == repo.parent and re.fullmatch(
-            rf"{re.escape(repo.name)}-(?:agent|review|issue)-\d+(?:-.+)?", path.name)
-        if (named or selector.branch_issue(branch) is not None) and runner.worktree_in_use(path):
-            raise runner.Blocked(f"An active process is using {path}; do not start parallel work.")
+pilot_lock = runner.pilot_lock
+refuse_active_work = runner.refuse_active_work
 
 
 def run_one(args, project, recheck, execute):
