@@ -17,6 +17,7 @@ func _run() -> void:
 	var main: Main = scene.instantiate()
 	root.add_child(main)
 	main.set_process(false)
+	main._start_skirmish()
 	var world: World = main.get_node("Dollhouse")
 	var hud := main.get_node("HouseHUD")
 	var panel: Control = hud.get_node("DossierPanel")

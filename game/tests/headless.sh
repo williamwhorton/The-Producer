@@ -35,6 +35,7 @@ check --script res://tests/smoke.gd -- --show-navigation
 check --script res://tests/scheduler.gd
 check --script res://tests/house_navigation.gd
 check --script res://tests/scenario_loading.gd
+check --script res://tests/skirmish_preparation.gd
 check --script res://tests/contestant_dossiers.gd
 check --script res://tests/second_floor.gd
 check --script res://tests/contestant_runtime.gd

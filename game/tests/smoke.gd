@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Main = preload("res://main.gd")
+const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const House = preload("res://simulation/house_layout.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
@@ -24,6 +25,7 @@ func _run() -> void:
 		return
 	await scene_changed
 	current_scene.set_process(false)
+	PreviewFixture.start(current_scene)
 
 	var camera: Camera3D = root.get_camera_3d()
 	var room: Label = current_scene.get_node("HouseHUD/Footer/Room")

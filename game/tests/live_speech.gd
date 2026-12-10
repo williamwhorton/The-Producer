@@ -2,6 +2,7 @@ extends SceneTree
 ## The configured preview, with the normal seed and a single producer order.
 
 const Main = preload("res://main.gd")
+const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
 const Scheduler = preload("res://simulation/event_scheduler.gd")
 const Projector = preload("res://observation/observation_projector.gd")
@@ -37,6 +38,7 @@ func _run() -> void:
 func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 	var main: Main = scene.instantiate()
 	root.add_child(main)
+	PreviewFixture.start(main)
 	main.set_process(false)
 	await process_frame
 	var hud := main.get_node("HouseHUD")

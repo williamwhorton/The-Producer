@@ -21,6 +21,7 @@ func _run() -> void:
 
 	var main: Main = current_scene
 	main.set_process(false)
+	main._start_skirmish()
 	var world: World = main.get_node("Dollhouse")
 	var markers: Node3D = world.get_node("Contestants")
 	var pause_button: Button = main.get_node("HouseHUD/TimeControls/Pause")

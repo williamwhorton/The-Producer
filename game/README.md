@@ -14,15 +14,18 @@ Linux. From the repository root, with `godot` on `PATH`:
 
 ```sh
 godot --version
+godot --headless --path game --editor --import --quit
 godot --path game
 ```
 
-1. The window opens to **The Producer / HOUSE PREVIEW / LIVE CAMERAS**, with the
+1. The window opens to **The Producer / PREPARATION / SIMULATION STOPPED**, with the
    furnished Parlor and Study in front and a provisional Bedroom (purple) and
    Bathroom (blue) behind them. Look for the doorway gaps and marked **EXIT**
    in the near Study wall, and **STAIRS UP** at the back of the Bedroom.
-   The footer reads **Mic off**.
-2. Watch `test_a` and `test_b` move autonomously. Their markers show the latest
+   Inspect the house and **Cast dossiers** before anyone arrives. The clock and
+   live camera markers appear only after **Start skirmish**.
+2. After starting, the footer reads **Mic off**. Watch `test_a` and `test_b`
+   move autonomously. Their markers show the latest
    camera-projected cells; a gold name shows movement on that tick. A contestant
    absent from the latest camera snapshot has no marker.
 3. Click **Pause** to freeze the latest camera view. **Resume** continues from
@@ -42,12 +45,34 @@ Leave the default seed (`21`) on **Normal** with no orders. `test_a` picks up
 a book at tick 54 and reads in the Bedroom at tick 60.
 The Bathroom has no ordinary activity of its own in this prototype.
 
-`res://main.tscn` is the configured entry point. No prior editor import,
-asset downloads, plugins, or runtime services are needed.
+`res://main.tscn` is the configured entry point. The import command prepares the
+local dossier portraits. No asset downloads, plugins, or runtime services are needed.
+
+### Skirmish preparation (#149)
+
+Every launch starts with no preparations installed. Pan, zoom, and switch
+floors at your leisure. **Cast dossiers** opens the same authored research
+cards that are available from contestant markers after starting.
+
+Click a room floor for its eligible sites, or a raised device marker to work
+on that fixture alone. Select **Prepare: …** and **Apply change** to install
+it; choose **Remove: …** and **Apply change** to undo it.
+
+| Effect | Provisional sites and live use |
+| --- | --- |
+| Creaky floorboards | One marked patch each in the Parlor and Study. Creaks on footsteps only. |
+| Remote thermostat | One fixture each in the Parlor and Study. Starts comfortable; choose its setpoint live. |
+| Disconnected phone ringer | One fixed Parlor telephone; its prepared ringer does not connect a call. |
+| Popping bulb | One fixture each in the Parlor and Study. Each prepared bulb can be popped once. |
+
+You can install any combination, including none. This slice has no setup
+timer or financial budget. **Start skirmish** commits the choices and starts
+normal play at tick zero. Tune the room mic intentionally after starting.
+Preparations cannot be added or removed during play; relaunch for a fresh setup.
 
 ### Two floors and stairs (#144)
 
-1. Pause, select the **Study** floor, and use the lower-right floor selector
+1. Start the skirmish, pause, select the **Study** floor, and use the lower-right floor selector
    to choose **Upper floor**. Only the Reading Room and its stair flight
    are displayed. **Mic · Study** stays in the footer, and the Study
    contextual menu closes. Click the reading chair for its contextual label
@@ -70,12 +95,14 @@ asset downloads, plugins, or runtime services are needed.
    preview. Stair adjacency uses the same qualitative audio rules as doors
    ([details](simulation/README.md#house-layout-and-routing-29)).
 
-### Prepared effects (#42, #122)
+### Live prepared effects (#42, #122)
 
-Select the exposed **Parlor** floor for all the installed equipment, or select
-the blue thermostat, red phone or pale raised bulb for just that fixture.
+To try all the live effects below, prepare the thermostat, phone ringer and
+bulb in the **Parlor**, then start the skirmish. Select the exposed floor for
+the installed equipment, or the blue thermostat, red phone or pale raised bulb
+for just that fixture.
 Choose **Set hot**, **Set cold**, **Set comfortable**, or **Ring disconnected
-phone**, then confirm. The other rooms have no prepared devices.
+phone**, then confirm.
 Each confirmed order retains its target and reaches the scheduler on the next
 running tick. While paused you can confirm several orders, then open **Orders**
 to select and cancel one. Pending orders do not execute until the simulation
@@ -101,9 +128,11 @@ The repair transition is exercised by the tests; the preview has no repair contr
 an environmental sound; only a contestant's actual intelligible speech can
 enter History.
 
-To hear autonomous speech (#140), launch `godot --path game` and pause at
-tick 0. Select the Parlor floor, choose **Ring disconnected phone**, and click
-**Confirm**. Select the Study floor, dismiss the context with **Esc**, and
+To hear autonomous speech (#140), launch `godot --path game`, prepare just the
+Parlor ringer and floorboards (matching the relevant parts of the original
+fixture), start the skirmish and immediately pause at tick 0. Select the Parlor
+floor, choose **Ring disconnected phone**, and click **Confirm for resume**.
+Select the Study floor, dismiss the context with **Esc**, and
 resume at **Normal**. On the default seed (`21`), listen for “I heard a phone
 ring.” and “It was in the Parlor.” in the Study at ticks 17 and 18. Open **History**
 to reread both lines. If you leave the microphone in the Parlor through
@@ -166,7 +195,7 @@ reports the file and the offending field (or JSON line) and exits nonzero.
 Optional `parameters.additional_reading_spots` lists walkable, exit-connected
 cells eligible for the existing read-after-pickup activity.
 
-In the preview, click a contestant marker and choose **View dossier** (#141).
+In the live preview, click a contestant marker and choose **View dossier** (#141).
 The fixed card presents authored pre-contest research separately from live
 captions and History. Close it with **Close dossier**, Escape, or another
 world selection. Opening or closing it leaves the selected microphone room and
@@ -193,7 +222,7 @@ regressions.
 
 | Path | Responsibility in this slice |
 | --- | --- |
-| `main.tscn`, `main.gd` | Load the scenario and preview preparations, route HUD time and intervention orders to the runtime, and send the known floor plan and authorized observations to the world view. |
+| `main.tscn`, `main.gd` | Load the scenario, commit player preparations on start, route HUD time and intervention orders to the runtime, and send the known floor plan and authorized observations to the world view. |
 | `observation/` | Project the producer-known floor plan and, separately, the runtime's [authorized live evidence](simulation/README.md#live-producer-observations-39) under ADR-0004/0005. |
 | `world/` | Preview geometry, observed contestant markers, camera, lighting, cutaway and target picking. Picks emit the target, its room and the world-space menu anchor. |
 | `ui/` | Room focus, contextual equipment and orders, time controls, live captions and attended history. |
@@ -228,6 +257,7 @@ godot --headless --path game --script res://tests/smoke.gd -- --show-navigation
 godot --headless --path game --script res://tests/scheduler.gd
 godot --headless --path game --script res://tests/house_navigation.gd
 godot --headless --path game --script res://tests/scenario_loading.gd
+godot --headless --path game --script res://tests/skirmish_preparation.gd --quit-after 1200
 godot --headless --path game --script res://tests/second_floor.gd
 godot --headless --path game --script res://tests/live_dollhouse.gd
 godot --headless --path game --script res://tests/live_interventions.gd
@@ -247,6 +277,10 @@ The scene-free navigation test expects exit 0 and
 The scenario test loads both JSON files, checks that the modified parameters
 change the static route, and rejects invalid references and locations. Expect
 exit 0 and `PASS: authored and modified scenarios, reference, location and dossier validation`.
+The skirmish test exercises the normal main scene twice with different choices.
+Expect `PASS: frozen setup, dossier, invalid placements, removal, start and distinct live effects`.
+For rendered captures in `game/.godot/issue-149-*.png`, run
+`godot --path game --script res://tests/skirmish_preparation.gd --quit-after 1200 -- --screenshots`.
 The live-dollhouse test checks projected position and movement feedback, clock
 controls, private-state isolation and removal of a departed contestant's marker.
 Expect exit 0 and `PASS: live dollhouse positions and activity, time controls, and observation isolation`.
