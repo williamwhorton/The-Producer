@@ -30,6 +30,9 @@ static func parse(text: String) -> Dictionary:
 	var house_id: Variant = data.get("house_id")
 	if not house_id is String or house_id != HouseLayout.ID:
 		return _failure("house_id: unknown house '%s' (expected '%s')" % [house_id, HouseLayout.ID])
+	var stair_error := HouseLayout.validate_stairs()
+	if not stair_error.is_empty():
+		return _failure(stair_error)
 
 	var parameters: Variant = data.get("parameters")
 	if not parameters is Dictionary:

@@ -10,8 +10,14 @@ const MOVING_COLOR := Color("#ffe297")
 const SOUND_DISPLAY_SECONDS := 1.0
 const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
+const FLOOR_HEIGHT := 2.0
+const STAIR_RISE_FRACTION := 0.75 # The final half-cell is the flat upper landing.
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
+var _floor_views: Dictionary[int, Node3D] = {}
+var _displayed_floor := 0
+var _stair_motion: Dictionary[Node3D, Vector3i] = {}
+var _stairs: Array
 var _room_materials: Dictionary[StringName, Dictionary] = {}
 var _dimmed_rooms: Array[StringName] = []
 var _contestant_markers: Dictionary[StringName, Node3D] = {}
@@ -20,7 +26,9 @@ var _selected := NO_ROOM
 var _pending_click := false
 var _click_position := Vector2.ZERO
 var _sound_time_left: Dictionary[StringName, float] = {}
+var _sound_floors: Dictionary[StringName, int] = {}
 var _flash_time_left := 0.0
+var _flash_floor := 0
 var _interactive: Array[MeshInstance3D] = []
 var _highlight_all := false
 var _highlight_material := StandardMaterial3D.new()
@@ -46,13 +54,23 @@ func show_plan(plan: Dictionary) -> void:
 	var room_colors := {
 		&"parlor": Color("#697d77"), &"study": Color("#867268"),
 		&"bedroom": Color("#77728a"), &"bathroom": Color("#567987"),
+		&"reading_room": Color("#587786"),
 	}
 	for room_id: StringName in plan.rooms:
-		var bounds: Rect2i = plan.rooms[room_id]
-		_box(_rect_center(bounds) + Vector3.DOWN * 0.31,
-				Vector3(bounds.size.x + 0.35, 0.42, bounds.size.y + 0.35), rim)
-		_box(_rect_center(bounds) + Vector3.DOWN * 0.1,
-				Vector3(bounds.size.x, 0.20, bounds.size.y), room_colors.get(room_id, rim), room_id, true)
+		var room: Dictionary = plan.rooms[room_id]
+		var floor: int = room.floor
+		if not _floor_views.has(floor):
+			var view := Node3D.new()
+			view.name = "Floor%d" % floor
+			add_child(view)
+			_floor_views[floor] = view
+		var bounds: Rect2i = room.bounds
+		var center := _rect_center(bounds, floor)
+		_box(center + Vector3.DOWN * 0.31,
+				Vector3(bounds.size.x + 0.35, 0.42, bounds.size.y + 0.35), rim, NO_ROOM, false, floor)
+		_box(center + Vector3.DOWN * 0.1,
+				Vector3(bounds.size.x, 0.20, bounds.size.y), room_colors.get(room_id, rim),
+				room_id, true, floor)
 	for edge: Array in plan.walls:
 		var outward: Vector3i = edge[1] - edge[0]
 		# The near walls and interior partition are cut down for floor visibility.
@@ -60,12 +78,27 @@ func show_plan(plan: Dictionary) -> void:
 		var height := 1.6 if tall else 0.2
 		var center := _cell_center(edge[0]).lerp(_cell_center(edge[1]), 0.5)
 		var size := Vector3(1, height, 0.15) if outward.x == 0 else Vector3(0.15, height, 1)
-		_box(center + Vector3.UP * height / 2, size, Color("#566176") if tall else rim)
+		_box(center + Vector3.UP * height / 2, size, Color("#566176") if tall else rim,
+				NO_ROOM, false, edge[0].y)
 	for edge: Array in plan.exits:
 		_draw_exit(edge[0], edge[1])
-	_furnish(plan.obstacles)
+	_stairs = plan.stairs
+	for flight: Array in _stairs:
+		_draw_stairs(flight, plan.rooms)
+	_furnish(plan.obstacles, plan.rooms)
 	if not plan.example_route.is_empty():
 		_draw_route(plan.example_route)
+	show_floor(_displayed_floor)
+
+
+func show_floor(floor: int) -> void:
+	_camera.position.y += (floor - _displayed_floor) * FLOOR_HEIGHT
+	_displayed_floor = floor
+	for level: int in _floor_views:
+		_floor_views[level].visible = level == floor
+	for marker: Node3D in _contestant_markers.values():
+		_show_marker(marker)
+	_show_effects_on_floor()
 
 
 func show_prepared_fixture(target: StringName, room: StringName, cell: Vector3i) -> void:
@@ -75,15 +108,15 @@ func show_prepared_fixture(target: StringName, room: StringName, cell: Vector3i)
 		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), 0.96],
 	}
 	var fixture: Array = details[target]
-	var body := _box(_cell_center(cell) + Vector3.UP * fixture[2], fixture[0], fixture[1], room)
-	body.set_meta(&"room_id", room)
-	body.set_meta(&"target", target)
-	_interactive.append(body.get_child(1))
+	var body := _box(_cell_center(cell) + Vector3.UP * fixture[2], fixture[0], fixture[1],
+			room, false, cell.y)
+	_tag_target(body, room, target)
 
 
 func show_contestants(observed: Array[Dictionary]) -> void:
 	var missing := _contestant_markers.keys()
 	var cell_counts: Dictionary[Vector3i, int] = {}
+	_stair_motion.clear()
 	for entry: Dictionary in observed:
 		var id: StringName = entry.contestant_id
 		var cell: Vector3i = entry.location.cell
@@ -92,8 +125,15 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 			marker = _add_contestant_marker(id)
 			_contestant_markers[id] = marker
 		missing.erase(id)
+		var previous: Vector3i = marker.get_meta(&"cell", cell)
+		if marker.get_meta(&"tick", -1) == entry.tick - 1 and previous.y != cell.y \
+				and ([previous, cell] in _stairs or [cell, previous] in _stairs):
+			_stair_motion[marker] = previous
+		marker.set_meta(&"cell", cell)
+		marker.set_meta(&"tick", entry.tick)
 		marker.position = _cell_center(cell)
 		marker.get_node("PickBody").set_meta(&"room_id", entry.location.room_id)
+		_show_marker(marker)
 
 		# Contestant routes can cross or share a cell. Stack the labels
 		# without displacing the projected positions. Reserve space for a gesture
@@ -133,6 +173,26 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 		_contestant_markers.erase(id)
 
 
+func update_stair_motion(progress: float) -> void:
+	for marker: Node3D in _stair_motion:
+		var previous := _stair_motion[marker]
+		var cell: Vector3i = marker.get_meta(&"cell")
+		if previous.y < cell.y:
+			marker.position = _stair_position(previous, cell, progress)
+		else:
+			marker.position = _stair_position(cell, previous, 1.0 - progress)
+
+
+func _show_marker(marker: Node3D) -> void:
+	var cell: Vector3i = marker.get_meta(&"cell")
+	var in_flight := _stair_motion.has(marker)
+	marker.visible = cell.y == _displayed_floor or (
+			in_flight and _stair_motion[marker].y == _displayed_floor)
+	# Occupancy is still the last observed cell. Don't offer a click on a
+	# marker whose in-between visual position doesn't represent that room.
+	marker.get_node("PickBody").collision_layer = 0 if in_flight else 1 << cell.y
+
+
 func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 	for kind: StringName in _sound_labels:
 		_sound_time_left[kind] = maxf(0.0, _sound_time_left.get(kind, 0.0) - delta)
@@ -144,12 +204,12 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 			var source := _cell_center(event.location.cell) + Vector3.UP * 1.55
 			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
+			_sound_floors[event.kind] = event.location.cell.y
 			if event.kind == &"bulb_pop":
 				label.position.y += 0.35
 		if event.kind in [&"bulb_pop", &"sharp_pop"]:
 			$PopAudio.play()
-	for kind: StringName in _sound_labels:
-		_sound_labels[kind].visible = _sound_time_left[kind] > 0.0
+	_show_effects_on_floor()
 
 
 func clear_sound_cues() -> void:
@@ -177,8 +237,16 @@ func update_bulb_flash(delta: float, events: Array[Dictionary]) -> void:
 	# several ticks in one frame must not swallow a flash.
 	if not events.is_empty():
 		$BulbFlash.position = _cell_center(events.back().location.cell) + Vector3.UP * 1.35
+		_flash_floor = events.back().location.cell.y
 		_flash_time_left = FLASH_SECONDS
-	$BulbFlash.visible = _flash_time_left > 0.0
+	_show_effects_on_floor()
+
+
+func _show_effects_on_floor() -> void:
+	for kind: StringName in _sound_labels:
+		_sound_labels[kind].visible = _sound_time_left.get(kind, 0.0) > 0.0 \
+				and _sound_floors[kind] == _displayed_floor
+	$BulbFlash.visible = _flash_time_left > 0.0 and _flash_floor == _displayed_floor
 
 
 func _room_lit_color(room: StringName, color: Color) -> Color:
@@ -207,11 +275,12 @@ func _add_contestant_marker(id: StringName) -> Node3D:
 	var marker := Node3D.new()
 	$Contestants.add_child(marker)
 	var body := _box(Vector3(0, 0.25, 0), Vector3(0.26, 0.5, 0.26),
-			STATIONARY_COLOR, NO_ROOM, false, marker)
+			STATIONARY_COLOR, NO_ROOM, false, 0, marker)
 	body.name = "PickBody"
 	body.set_meta(&"target", &"contestant")
 	body.set_meta(&"contestant_id", id)
 	_interactive.append(body.get_child(1))
+	_tag_target(body, NO_ROOM, &"contestant")
 	var label := Label3D.new()
 	label.name = "Identity"
 	label.text = String(id)
@@ -267,7 +336,9 @@ func _physics_process(_delta: float) -> void:
 	var hovered := _pick(get_viewport().get_mouse_position()) \
 			if get_viewport().gui_get_hovered_control() == null else {}
 	for mesh: MeshInstance3D in _interactive:
-		var highlighted: bool = hovered.get("collider") == mesh.get_parent() or _highlight_all
+		var body := mesh.get_parent() as StaticBody3D
+		var highlighted: bool = hovered.get("collider") == body or (
+				_highlight_all and mesh.is_visible_in_tree() and body.collision_layer != 0)
 		mesh.material_overlay = _highlight_material if highlighted else null
 	if not _pending_click:
 		return
@@ -285,7 +356,8 @@ func _physics_process(_delta: float) -> void:
 func _pick(point: Vector2) -> Dictionary:
 	var origin := _camera.project_ray_origin(point)
 	var direction := _camera.project_ray_normal(point)
-	var ray := PhysicsRayQueryParameters3D.create(origin, origin + direction * _camera.far)
+	var ray := PhysicsRayQueryParameters3D.create(
+			origin, origin + direction * _camera.far, 1 << _displayed_floor)
 	return get_world_3d().direct_space_state.intersect_ray(ray)
 
 
@@ -304,33 +376,78 @@ func _select_room(room_id: StringName) -> void:
 		_floors[_selected].material_override = _selection_material
 
 
-func _furnish(obstacles: Dictionary) -> void:
+func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	var oak := Color("#795c46")
 	var pine := Color("#bb9670")
 	var velvet := Color("#68374a")
 
-	var sofa := _rect_center(obstacles.sofa)
+	var sofa := _rect_center(obstacles.sofa.bounds)
 	_box(sofa + Vector3(0, 0.24, 0), Vector3(2.25, 0.48, 0.73), velvet, &"parlor")
 	_box(sofa + Vector3(0, 0.50, -0.26), Vector3(2.25, 0.55, 0.17), velvet, &"parlor")
-	var table := _rect_center(obstacles.table)
+	var table := _rect_center(obstacles.table.bounds)
 	_box(table + Vector3(0, 0.18, 0), Vector3(0.74, 0.36, 0.31), oak, &"parlor")
 	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.64), pine, &"parlor")
 
-	var shelf := _rect_center(obstacles.bookshelf)
+	var shelf := _rect_center(obstacles.bookshelf.bounds)
 	_box(shelf + Vector3(0, 0.55, -0.24), Vector3(1.88, 1.10, 0.28), oak, &"study")
 	_box(shelf + Vector3(0, 1.12, -0.18), Vector3(1.98, 0.12, 0.43), pine, &"study")
 	for i in range(6):
 		var cloth := velvet if i % 2 == 0 else Color("#b58952")
 		_box(shelf + Vector3(-0.62 + 0.22 * i, 0.76, -0.04), Vector3(0.17, 0.37, 0.16), cloth, &"study")
-	var desk := _rect_center(obstacles.desk)
+	var desk := _rect_center(obstacles.desk.bounds)
 	_box(desk + Vector3(0, 0.31, 0), Vector3(1.31, 0.62, 0.61), oak, &"study")
 	_box(desk + Vector3(0, 0.66, 0), Vector3(1.55, 0.12, 0.83), pine, &"study")
+	var chair: Dictionary = obstacles.reading_chair
+	var floor: int = rooms[chair.room].floor
+	var center := _rect_center(chair.bounds, floor)
+	var seat := _box(center + Vector3.UP * 0.23, Vector3(0.74, 0.46, 0.73),
+			velvet, chair.room, false, floor)
+	_tag_target(seat, chair.room, &"reading_chair")
+	var back := _box(center + Vector3(0, 0.49, -0.29), Vector3(0.74, 0.54, 0.15),
+			velvet, chair.room, false, floor)
+	_tag_target(back, chair.room, &"reading_chair")
+
+
+func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
+	var lower: Vector3i = flight[0]
+	var upper: Vector3i = flight[1]
+	var along_x := lower.x != upper.x
+	var size := Vector3(0.26, 0.35, 0.82) if along_x else Vector3(0.82, 0.35, 0.26)
+	for landing: Vector3i in flight:
+		var room_id: StringName
+		for room: StringName in rooms:
+			if rooms[room].floor == landing.y \
+					and rooms[room].bounds.has_point(Vector2i(landing.x, landing.z)):
+				room_id = room
+				break
+		for step in range(7):
+			var center := _stair_position(lower, upper, STAIR_RISE_FRACTION * step / 6.0)
+			center.y -= size.y / 2
+			var tread := _box(center, size, Color("#a8825e"), room_id, false, landing.y)
+			_tag_target(tread, room_id, &"stairs")
+		var signpost := Label3D.new()
+		signpost.text = "STAIRS UP" if landing == lower else "STAIRS DOWN"
+		signpost.font_size = 30
+		signpost.pixel_size = 0.009
+		signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		signpost.modulate = Color("#f7cc8f")
+		var side := Vector3.BACK if along_x else Vector3.LEFT
+		signpost.position = _cell_center(landing) + side * 0.6 + Vector3.UP * 0.45
+		_floor_views[landing.y].add_child(signpost)
+
+
+func _stair_position(lower: Vector3i, upper: Vector3i, progress: float) -> Vector3:
+	var first := _cell_center(lower)
+	var last := _cell_center(upper)
+	var position := first.lerp(last, progress)
+	position.y = lerpf(first.y, last.y, minf(progress / STAIR_RISE_FRACTION, 1.0))
+	return position
 
 
 func _draw_exit(inside: Vector3i, outside: Vector3i) -> void:
 	var center := _cell_center(inside).lerp(_cell_center(outside), 0.5)
 	var size := Vector3(0.9, 0.04, 0.24) if inside.x == outside.x else Vector3(0.24, 0.04, 0.9)
-	_mesh_box(self, center, size, Color("#d4a563"))
+	_mesh_box(_floor_views[inside.y], center, size, Color("#d4a563"))
 	var signpost := Label3D.new()
 	signpost.text = "EXIT"
 	signpost.font_size = 25
@@ -338,38 +455,44 @@ func _draw_exit(inside: Vector3i, outside: Vector3i) -> void:
 	signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	signpost.modulate = Color("#f7cc8f")
 	signpost.position = center + Vector3(outside - inside) * 0.48 + Vector3.UP * 0.12
-	add_child(signpost)
+	_floor_views[inside.y].add_child(signpost)
 
 
 func _draw_route(cells: Array[Vector3i]) -> void:
-	var overlay := Node3D.new()
-	overlay.name = "NavigationPreview"
-	add_child(overlay)
+	var overlays: Dictionary[int, Node3D] = {}
 	var color := Color("#77e8ec")
 	for index in cells.size():
-		var center := _cell_center(cells[index]) + Vector3.UP * 0.025
+		var cell := cells[index]
+		if not overlays.has(cell.y):
+			var view := Node3D.new()
+			view.name = "NavigationPreview"
+			_floor_views[cell.y].add_child(view)
+			overlays[cell.y] = view
+		var overlay := overlays[cell.y]
+		var center := _cell_center(cell) + Vector3.UP * 0.025
 		_mesh_box(overlay, center, Vector3(0.23, 0.02, 0.23), color, true)
-		if index > 0:
+		if index > 0 and cells[index - 1].y == cell.y:
 			var previous := _cell_center(cells[index - 1]) + Vector3.UP * 0.025
 			var size := (center - previous).abs() + Vector3(0.08, 0.01, 0.08)
 			_mesh_box(overlay, center.lerp(previous, 0.5), size, color, true)
 
 
 func _cell_center(cell: Vector3i) -> Vector3:
-	return Vector3(cell.x + 0.5, 0, cell.z)
+	return Vector3(cell.x + 0.5, cell.y * FLOOR_HEIGHT, cell.z)
 
 
-func _rect_center(bounds: Rect2i) -> Vector3:
+func _rect_center(bounds: Rect2i, floor := 0) -> Vector3:
 	var center := Vector2(bounds.position) + Vector2(bounds.size) / 2
-	return Vector3(center.x, 0, center.y - 0.5)
+	return Vector3(center.x, floor * FLOOR_HEIGHT, center.y - 0.5)
 
 
 func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
-		is_floor := false, parent: Node3D = null) -> StaticBody3D:
+		is_floor := false, floor := 0, parent: Node3D = null) -> StaticBody3D:
 	# The pick collider matches the mesh, so walls and furniture block floor picks.
 	var body := StaticBody3D.new()
 	body.position = center
-	(parent if parent != null else self).add_child(body)
+	body.collision_layer = 1 << floor
+	(parent if parent != null else _floor_views[floor]).add_child(body)
 
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -386,6 +509,12 @@ func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
 		_floors[room_id] = visual
 		_interactive.append(visual)
 	return body
+
+
+func _tag_target(body: StaticBody3D, room: StringName, target: StringName) -> void:
+	body.set_meta(&"room_id", room)
+	body.set_meta(&"target", target)
+	_interactive.append(body.get_child(1))
 
 
 func _mesh_box(

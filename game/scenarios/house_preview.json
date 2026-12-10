@@ -20,10 +20,10 @@
       }
     }
   ],
-  "surveillance": {"camera_rooms": ["parlor", "study", "bedroom", "bathroom"]},
+  "surveillance": {"camera_rooms": ["parlor", "study", "bedroom", "bathroom", "reading_room"]},
   "parameters": {
     "required_exit_id": "front",
     "navigation_example_start": [-3, 0, 2],
-    "additional_reading_spots": [[2, 0, -4]]
+    "additional_reading_spots": [[2, 0, -4], [0, 1, -1]]
   }
 }

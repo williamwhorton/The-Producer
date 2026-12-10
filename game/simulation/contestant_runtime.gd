@@ -22,6 +22,7 @@ const _REST_SPOTS := [Vector3i(-3, 0, 0), Vector3i(-4, 0, 1), Vector3i(3, 0, 1)]
 const _REFUGES := {
 	&"parlor": Vector3i(2, 0, 0), &"study": Vector3i(-3, 0, 0),
 	&"bedroom": Vector3i(-3, 0, 0), &"bathroom": Vector3i(-3, 0, 0),
+	&"reading_room": Vector3i(-3, 0, 0),
 }
 const _MAX_ORDINARY_DWELL := 3
 const _LEAD_OFFSETS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]

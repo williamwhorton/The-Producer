@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal pause_changed(paused: bool)
 signal speed_changed(index: int)
+signal floor_changed(floor: int)
 signal action_confirmed(action: StringName)
 signal order_cancelled(ticket: int)
 signal history_opened
@@ -33,6 +34,7 @@ var _captions: Dictionary[StringName, Dictionary] = {}
 func _ready() -> void:
 	_pause.toggled.connect(_set_paused)
 	$TimeControls/Speed.item_selected.connect(speed_changed.emit)
+	$Floor.item_selected.connect(floor_changed.emit)
 	_confirm.pressed.connect(_confirm_action)
 	_cancel.pressed.connect(_cancel_order)
 	$TimeControls/History.toggled.connect(_toggle_history)
