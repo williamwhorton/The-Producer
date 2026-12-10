@@ -30,7 +30,7 @@ func _run() -> void:
 	var world := current_scene.get_node("Dollhouse")
 	_check(camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "orthographic camera is active")
 	_check(room.text == "Mic off", "HUD starts without a focused room")
-	var overlay := world.get_node_or_null("NavigationPreview")
+	var overlay := world.get_node_or_null("Floor0/NavigationPreview")
 	var route_requested := "--show-navigation" in OS.get_cmdline_user_args()
 	_check((overlay != null) == route_requested, "static route is opt-in")
 	if overlay != null:

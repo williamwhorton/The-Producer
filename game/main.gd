@@ -67,6 +67,7 @@ func _ready() -> void:
 	$Dollhouse.selection_dismissed.connect(_dismiss_context)
 	$HouseHUD.pause_changed.connect(_set_paused)
 	$HouseHUD.speed_changed.connect(_set_speed)
+	$HouseHUD.floor_changed.connect(_show_floor)
 	$HouseHUD.action_confirmed.connect(_confirm_action)
 	$HouseHUD.order_cancelled.connect(_cancel_order)
 	$HouseHUD.history_opened.connect(_show_history)
@@ -87,6 +88,7 @@ func _process(delta: float) -> void:
 		elif _runtime.bulb_status(_selected_room) != _shown_bulb_status:
 			_show_target()
 	var live_delta := 0.0 if _paused else delta
+	$Dollhouse.update_stair_motion(_clock.tick_progress())
 	var sounds := _runtime.take_audible_events()
 	$Dollhouse.update_sound_cues(live_delta, sounds)
 	$HouseHUD.update_captions(live_delta, sounds)
@@ -105,6 +107,11 @@ func _set_paused(paused: bool) -> void:
 
 func _set_speed(index: int) -> void:
 	_clock.set_speed(Scheduler.Speed.values()[index])
+
+
+func _show_floor(floor: int) -> void:
+	_dismiss_context()
+	$Dollhouse.show_floor(floor)
 
 
 func _show_camera_snapshot() -> void:
@@ -167,6 +174,10 @@ func _show_target() -> void:
 				details.append("Bulb: replaced")
 	if _selected_target == &"contestant":
 		details.append("Contestant camera")
+	elif _selected_target == &"stairs":
+		details.append("Stair landing")
+	elif _selected_target == &"reading_chair":
+		details.append("Reading chair")
 	$HouseHUD.show_target(room_name, "\n".join(details), actions)
 	_offered_actions = actions
 

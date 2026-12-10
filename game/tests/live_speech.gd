@@ -56,7 +56,7 @@ func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 		if main._runtime._speech_actions.has(A) and main._runtime._speech_actions[A].next_part == 1:
 			first_tick = tick
 			break
-	_check(first_tick == 9, "the live scene autonomously chooses to speak at tick 9 after the ring")
+	_check(first_tick == 17, "the live scene autonomously chooses to speak at tick 17 after the ring")
 	if first_tick > 0:
 		var history := main._runtime.attended_speech_history()
 		_check(main._selected_room == (PARLOR if miss_first else STUDY),

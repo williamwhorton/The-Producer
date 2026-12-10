@@ -8,6 +8,7 @@ const ROOM_NAMES := {
 	&"study": "Study",
 	&"bedroom": "Bedroom",
 	&"bathroom": "Bathroom",
+	&"reading_room": "Reading Room",
 }
 
 
@@ -21,9 +22,10 @@ static func floor_plan(show_navigation: bool, start: Vector3i, exit_id: StringNa
 	if show_navigation:
 		example = HouseLayout.route_to_exit(start, exit_id)
 	return {
-		"rooms": HouseLayout.ROOMS.duplicate(),
+		"rooms": HouseLayout.ROOMS.duplicate(true),
 		"walls": HouseLayout.wall_edges(),
 		"exits": HouseLayout.EXITS.values().duplicate(true),
-		"obstacles": HouseLayout.OBSTACLES.duplicate(),
+		"stairs": HouseLayout.STAIRS.duplicate(true),
+		"obstacles": HouseLayout.OBSTACLES.duplicate(true),
 		"example_route": example,
 	}

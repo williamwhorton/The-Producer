@@ -42,6 +42,10 @@ func current_tick() -> int:
 	return _tick
 
 
+func tick_progress() -> float:
+	return float(_elapsed_sim_usec) / _tick_usec
+
+
 func _initial_seed() -> int:
 	return _rng.seed
 

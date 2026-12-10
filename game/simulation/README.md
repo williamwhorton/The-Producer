@@ -7,8 +7,8 @@ the known floor plan and authorized live camera observations.
 
 ## House layout and routing (#29)
 
-`house_layout.gd` models the existing [#27 preview](../README.md) as one
-authored floor. Coordinates are `(column, floor, row)`. On floor `0`, the
+`house_layout.gd` models the existing [#27 preview](../README.md) as an
+authored house. Coordinates are `(column, floor, row)`. On floor `0`, the
 parlor occupies columns `-4..-1` and the study `0..3`, both in rows `-2..2`.
 The four furniture footprints exclude cells conservatively; the remaining
 cells are traversable. Walls span the partition except for a bidirectional
@@ -18,21 +18,33 @@ The #143 expansion adds the Bedroom at columns `0..3`, rows `-5..-3`, and
 the Bathroom at columns `-3..-1`, rows `-5..-3`. The Study connects to the
 Bedroom at `(0, 0, -2)` / `(0, 0, -3)`; the Bedroom connects to the Bathroom
 at `(0, 0, -4)` / `(-1, 0, -4)`. The Bathroom shares a wall with the Parlor,
-but they are acoustically nonadjacent: only authored doorway edges establish
-audio adjacency. Add room bounds, door edges, and camera coverage together;
+but they are acoustically nonadjacent: they share no authored opening.
+Add room bounds, connection edges, and camera coverage together;
 the preview derives the floor and cutaways from the layout.
 
-`find_route()` returns a shortest cardinal-cell route including both endpoints,
+`find_route()` returns a shortest route by step count, including both endpoints,
 or an empty array for invalid, blocked or unreachable endpoints. Callers can
 exclude obstructed cells for a query without mutating the plan. The `front`
 exit in the study is an opening from `(2, 0, 2)` toward `(2, 0, 3)`;
 `route_to_exit()` ends at the interior cell. An exterior cell is never a route
 destination, and reaching the threshold does not decide whether someone leaves.
 
-No floor changes are authored. The [#4 comparison fixture](https://github.com/williamwhorton/The-Producer/issues/4)
-is disposable and only approved a stair *marker*, not character stair routing.
-Other floors are therefore invalid. The route model does not implement door
-locks or actor collision avoidance.
+#144 adds a Reading Room on floor `1`. The single authored flight connects the
+Bedroom `(3, 0, -5)` to the Reading Room `(1, 1, -5)` in both directions.
+Both landings must be walkable, one floor apart and connected by the prototype's
+two-cell cardinal stair run with a clear approach and upper opening. Only that
+edge changes floors. Simulation ticks move occupancy from one landing to the
+other as a legal route step; the dollhouse animates the traverse between
+consecutive camera observations and allows picking again after arrival.
+Room bounds and furniture occupancy are floor-specific. The route model does
+not implement door locks or actor collision avoidance.
+
+For this prototype an open stair flight is one acoustic adjacency, with the
+same thresholds as a door. Ordinary cues stay local; loud cues cross one
+connection without remote source attribution; very loud cues can reach the
+house without attribution. Rooms do not become adjacent by stacking or through
+multiple connections. Producer microphone reach is separate from contestant
+perception: prepared effects retain their existing source-room witness rules.
 
 ```sh
 godot --headless --path game --script res://tests/house_navigation.gd

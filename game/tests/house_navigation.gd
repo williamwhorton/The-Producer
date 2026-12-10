@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_test_plan()
 	_test_routes()
 	_test_expansion()
+	_test_stairs()
 	if _failures == 0:
 		print("PASS: house cells, doorway constraints, shortest routes, and exit threshold")
 	quit(0 if _failures == 0 else 1)
@@ -100,14 +101,44 @@ func _test_expansion() -> void:
 	_check(Layout.route_to_exit(bathroom, &"front", [bedroom_door]).is_empty(),
 			"blocking the only Study–Bedroom passage cuts off the rear rooms")
 	for room_id: StringName in Layout.ROOMS:
-		var bounds: Rect2i = Layout.ROOMS[room_id]
+		var room: Dictionary = Layout.ROOMS[room_id]
+		var bounds: Rect2i = room.bounds
 		for row in range(bounds.position.y, bounds.end.y):
 			for column in range(bounds.position.x, bounds.end.x):
-				var cell := Vector3i(column, 0, row)
+				var cell := Vector3i(column, room.floor, row)
 				_check(Layout.room_at(cell) == room_id, "room bounds do not overlap at %s" % cell)
 				if Layout.is_walkable(cell):
 					_check(not Layout.route_to_exit(cell, &"front").is_empty(),
 							"every walkable cell can reach the original exit: %s" % cell)
+
+
+func _test_stairs() -> void:
+	var lower := Vector3i(3, 0, -5)
+	var upper := Vector3i(1, 1, -5)
+	_check(Layout.validate_stairs().is_empty(), "authored stair flight is valid")
+	for invalid in [
+		[[lower]], [[lower, lower]], [[lower, upper + Vector3i.UP]],
+		[[Vector3i(3, 0, -2), Vector3i(1, 1, -2)]], [[lower, upper], [lower, upper]],
+		[[Vector3i(1, 0, -4), Vector3i(-1, 1, -4)]],
+	]:
+		_check(not Layout.validate_stairs(invalid).is_empty(), "reject invalid stair data: %s" % [invalid])
+	_check(Layout.find_route(lower, upper) == [lower, upper]
+			and Layout.find_route(upper, lower) == [upper, lower], "bidirectional stair route")
+	_check(Layout.route_to_exit(upper, &"front").back() == THRESHOLD
+			and Layout.find_route(Vector3i(0, 1, -1), THRESHOLD, [lower]).is_empty(),
+			"upstairs reaches the original exit unless the stair landing is blocked")
+	_check(Layout.room_at(Vector3i(1, 0, -2)) == &"study"
+			and Layout.room_at(Vector3i(1, 1, -2)) == &"reading_room"
+			and not Layout.is_walkable(Vector3i(1, 0, -2))
+			and Layout.is_walkable(Vector3i(1, 1, -2))
+			and Layout.is_walkable(Vector3i(0, 0, -2))
+			and not Layout.is_walkable(Vector3i(0, 1, -2)),
+			"stacked rooms and furniture have independent occupancy")
+	_check(not Layout.can_step(upper, upper - Vector3i.UP)
+			and not Layout.can_step(lower, upper + Vector3i.LEFT)
+			and Layout.rooms_are_adjacent(&"bedroom", &"reading_room")
+			and not Layout.rooms_are_adjacent(&"study", &"reading_room"),
+			"vertical adjacency and movement require an authored stair")
 
 
 func _check(passed: bool, description: String) -> void:
