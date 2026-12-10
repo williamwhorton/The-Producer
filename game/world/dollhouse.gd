@@ -101,16 +101,26 @@ func show_floor(floor: int) -> void:
 	_show_effects_on_floor()
 
 
-func show_prepared_fixture(target: StringName, room: StringName, cell: Vector3i) -> void:
+func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
 	var details := {
+		&"floorboards": [Vector3(0.72, 0.018, 0.45), Color("#8e7664"), 0.01],
 		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.125],
 		&"thermostat": [Vector3(0.26, 0.32, 0.16), Color("#8ba9b7"), 0.36],
 		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), 0.96],
 	}
 	var fixture: Array = details[target]
+	if target == &"floorboards":
+		# This marks the eligible patch without intercepting room-floor picks.
+		_mesh_box(_floor_views[cell.y], _cell_center(cell) + Vector3.UP * fixture[2],
+				fixture[0], fixture[1])
+		return
 	var body := _box(_cell_center(cell) + Vector3.UP * fixture[2], fixture[0], fixture[1],
 			room, false, cell.y)
 	_tag_target(body, room, target)
+
+
+func clear_room_selection() -> void:
+	_select_room(NO_ROOM)
 
 
 func show_contestants(observed: Array[Dictionary]) -> void:

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Main = preload("res://main.gd")
+const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
 const PARLOR := &"parlor"
@@ -64,6 +65,7 @@ func _load_preview() -> void:
 	_main.scenario_path = "res://tests/fixtures/original_activities.json"
 	root.add_child(_main)
 	_main.set_process(false)
+	PreviewFixture.start(_main)
 	_action = _main.get_node("HouseHUD/Interventions/Action")
 	_pending = _main.get_node("HouseHUD/OrdersPanel/List/Pending")
 	_confirm = _main.get_node("HouseHUD/Interventions/Confirm")

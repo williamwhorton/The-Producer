@@ -301,8 +301,9 @@ experience one point of brief unease on first exposure. Familiarity is private
 and specific to creaks; subsequent creaks are still heard and projected. This
 provisional appraisal adds no stress, pending reaction, or acute emergence input.
 
-House audio projects the cue only where authorized. The live preview has one
-prepared Parlor cell at `(-2, 0, 0)`, near the doorway. Some ordinary routes
+House audio projects the cue only where authorized. The original two-room
+regression fixture uses the eligible Parlor cell at `(-2, 0, 0)`, near the doorway.
+In the normal preview, the player must prepare the patch first. Some ordinary routes
 step on it; others reach their destination without touching it. With seed 21
 and no orders, crossings in the first 40 ticks occur at ticks 5, 10, 23, 24 and
 29. With the Parlor mic selected, the preview captions `Creak` without

@@ -6,20 +6,14 @@ const Scheduler = preload("res://simulation/event_scheduler.gd")
 const ContestantRuntime = preload("res://simulation/contestant_runtime.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
 const House = preload("res://simulation/house_layout.gd")
+const SkirmishPreparations = preload("res://simulation/skirmish_preparations.gd")
 
 # Provisional preview timing, independent of the simulation rules.
 const TICK_USEC := 500_000
 const FAST_RATE := 2
 const VERY_FAST_RATE := 4
 const PREVIEW_SEED := 21
-# Prototype preparations installed before the live preview starts.
-const PREPARATIONS := {
-	"thermostat_rooms": [&"parlor"],
-	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
-	# On a walkable approach to the Study doorway; some ordinary routes bypass it.
-	"creaky_cells": [Vector3i(-2, 0, 0)],
-	"bulb_cells": [Vector3i(-3, 0, 1)],
-}
+const HOUSE_TARGET_NAMES := {&"stairs": "Stair landing", &"reading_chair": "Reading chair"}
 const SETPOINTS := {
 	&"hot": ContestantRuntime.Temperature.HOT,
 	&"cold": ContestantRuntime.Temperature.COLD,
@@ -30,6 +24,8 @@ const SETPOINTS := {
 
 var _clock: Scheduler
 var _runtime: ContestantRuntime
+var _scenario: Dictionary
+var _preparations := SkirmishPreparations.new()
 var _dossiers: Dictionary[StringName, Dictionary]
 var _selected_room: StringName = &""
 var _selected_target: StringName = &"room"
@@ -50,22 +46,15 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-	var parameters: Dictionary = result.scenario.parameters
-	_dossiers = result.scenario.dossiers
-	var projector := ObservationProjector.new(result.scenario.surveillance.camera_rooms, House.ROOMS.keys())
-	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
-	var motives := {&"test_b": ContestantRuntime.Motive.UNDERSTAND_CUE}
-	# Provisional directional contact from #33, independent of any intervention.
-	var trusted_contacts := {&"test_a": [&"test_b"]}
-	_runtime = ContestantRuntime.new(result.scenario.cast, _clock, motives, trusted_contacts, {},
-			parameters.required_exit_id, PREPARATIONS, projector, parameters.additional_reading_spots)
-
+	_scenario = result.scenario
+	var parameters: Dictionary = _scenario.parameters
+	_dossiers = _scenario.dossiers
 	var show_navigation := "--show-navigation" in OS.get_cmdline_user_args()
 	$Dollhouse.show_plan(HousePreview.floor_plan(
 			show_navigation, parameters.navigation_example_start, parameters.required_exit_id))
-	$Dollhouse.show_prepared_fixture(&"phone", _runtime.telephone_room(), PREPARATIONS.telephone.cell)
-	$Dollhouse.show_prepared_fixture(&"bulb", &"parlor", PREPARATIONS.bulb_cells[0])
-	$Dollhouse.show_prepared_fixture(&"thermostat", &"parlor", Vector3i(-4, 0, 1))
+	for effect: StringName in SkirmishPreparations.SITES:
+		for room: StringName in SkirmishPreparations.SITES[effect]:
+			$Dollhouse.show_preparation_site(effect, room, SkirmishPreparations.SITES[effect][room])
 	$Dollhouse.target_selected.connect(_select_target)
 	$Dollhouse.selection_dismissed.connect(_dismiss_context)
 	$HouseHUD.pause_changed.connect(_set_paused)
@@ -76,10 +65,35 @@ func _ready() -> void:
 	$HouseHUD.order_cancelled.connect(_cancel_order)
 	$HouseHUD.history_opened.connect(_show_history)
 	$HouseHUD.drawer_opened.connect(_dismiss_context)
+	$HouseHUD.setup_dossier_requested.connect(_show_setup_dossier)
+	$HouseHUD.skirmish_started.connect(_start_skirmish)
+	$HouseHUD.show_preparation(_dossiers)
+
+
+func _start_skirmish() -> void:
+	if _runtime != null:
+		return
+	var parameters: Dictionary = _scenario.parameters
+	var projector := ObservationProjector.new(_scenario.surveillance.camera_rooms, House.ROOMS.keys())
+	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
+	var motives := {&"test_b": ContestantRuntime.Motive.UNDERSTAND_CUE}
+	# Provisional directional contact from #33, independent of any intervention.
+	var trusted_contacts := {&"test_a": [&"test_b"]}
+	_runtime = ContestantRuntime.new(_scenario.cast, _clock, motives, trusted_contacts, {},
+			parameters.required_exit_id, _preparations.runtime_setup(), projector,
+			parameters.additional_reading_spots)
+	_dismiss_context()
+	_selected_room = &""
+	$Dollhouse.clear_room_selection()
+	$HouseHUD.show_live_controls()
 	_show_camera_snapshot()
 
 
 func _process(delta: float) -> void:
+	if _runtime == null:
+		if _context_open:
+			$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
+		return
 	var previous_tick := _clock.current_tick()
 	_clock.advance(roundi(delta * 1_000_000.0))
 	if _clock.current_tick() != previous_tick:
@@ -126,7 +140,7 @@ func _show_camera_snapshot() -> void:
 
 func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
 		contestant_id: StringName = &"") -> void:
-	if room_id != _selected_room:
+	if _runtime != null and room_id != _selected_room:
 		_runtime.focus_room(room_id)
 		$Dollhouse.clear_sound_cues()
 		$HouseHUD.clear_captions()
@@ -137,7 +151,8 @@ func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
 	_context_open = true
 	$HouseHUD.close_drawers()
 	$HouseHUD.hide_dossier()
-	$HouseHUD.show_focus(HousePreview.room_name(room_id))
+	if _runtime != null:
+		$HouseHUD.show_focus(HousePreview.room_name(room_id))
 	_show_target()
 	$HouseHUD.place_target($Dollhouse.screen_anchor(anchor))
 
@@ -158,11 +173,20 @@ func _open_dossier() -> void:
 		$HouseHUD.show_dossier(_dossiers[_selected_contestant])
 
 
+func _show_setup_dossier(id: StringName) -> void:
+	if _runtime == null and _dossiers.has(id):
+		_close_target()
+		$HouseHUD.show_dossier(_dossiers[id])
+
+
 func _show_history() -> void:
 	$HouseHUD.show_history(_runtime.attended_speech_history())
 
 
 func _show_target() -> void:
+	if _runtime == null:
+		_show_preparation_target()
+		return
 	var room_name := HousePreview.room_name(_selected_room)
 	_shown_bulb_status = _runtime.bulb_status(_selected_room)
 	var actions: Dictionary[StringName, String] = {}
@@ -192,15 +216,42 @@ func _show_target() -> void:
 				details.append("Bulb: replaced")
 	if _selected_target == &"contestant":
 		details.append("Contestant camera")
+	elif HOUSE_TARGET_NAMES.has(_selected_target):
+		details.append(HOUSE_TARGET_NAMES[_selected_target])
 	$HouseHUD.show_target(room_name, "\n".join(details), actions,
 			_selected_target == &"contestant" and _dossiers.has(_selected_contestant))
 	_offered_actions = actions
 
 
+func _show_preparation_target() -> void:
+	var actions: Dictionary[StringName, String] = {}
+	var details: Array[String] = []
+	for effect: StringName in SkirmishPreparations.SITES:
+		if not SkirmishPreparations.SITES[effect].has(_selected_room) \
+				or _selected_target not in [&"room", effect]:
+			continue
+		var name: String = SkirmishPreparations.NAMES[effect]
+		var prepared := _preparations.is_prepared(effect, _selected_room)
+		if prepared:
+			details.append(name + " · prepared")
+		actions[effect] = ("Remove: " if prepared else "Prepare: ") + name
+	if actions.is_empty():
+		if HOUSE_TARGET_NAMES.has(_selected_target):
+			details.append(HOUSE_TARGET_NAMES[_selected_target])
+		details.append("No preparation sites here")
+	$HouseHUD.show_target(HousePreview.room_name(_selected_room), "\n".join(details), actions)
+	_offered_actions = actions
+
+
 func _confirm_action(action: StringName) -> void:
-	var room_name := HousePreview.room_name(_selected_room)
 	if not _context_open or not _offered_actions.has(action):
 		return
+	if _runtime == null:
+		_preparations.set_prepared(action, _selected_room,
+				not _preparations.is_prepared(action, _selected_room))
+		_show_target()
+		return
+	var room_name := HousePreview.room_name(_selected_room)
 	var ticket: int
 	var description: String
 	if action == &"ring" and _selected_room == _runtime.telephone_room():

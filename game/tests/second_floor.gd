@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Main = preload("res://main.gd")
+const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const House = preload("res://simulation/house_layout.gd")
 const Loader = preload("res://simulation/scenario_loader.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
@@ -29,6 +30,7 @@ func _run() -> void:
 	await scene_changed
 	var main: Main = current_scene
 	main.set_process(false)
+	PreviewFixture.start(main)
 	_test_acoustics()
 	_test_witnesses()
 	var snapshots := await _test_live_scene(main)
@@ -46,7 +48,7 @@ func _sample_run(scenario: Dictionary, speed: Scheduler.Speed, rate: int, ticks:
 	var projector := Projector.new(scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	var runtime := Runtime.new(scenario.cast, clock, {&"test_b": Runtime.Motive.UNDERSTAND_CUE},
 			{&"test_a": [&"test_b"]}, {}, scenario.parameters.required_exit_id,
-			Main.PREPARATIONS, projector, scenario.parameters.additional_reading_spots)
+			PreviewFixture.PREPARATIONS, projector, scenario.parameters.additional_reading_spots)
 	clock.set_speed(speed)
 	var frames := []
 	for tick in ticks:
@@ -239,11 +241,11 @@ func _test_witnesses() -> void:
 	var cast: Dictionary[StringName, Dictionary] = {
 		&"downstairs": {"start_cell": UPPER - Vector3i.UP},
 		&"upstairs": {"start_cell": UPPER},
-		&"parlor": {"start_cell": Main.PREPARATIONS.telephone.cell},
+		&"parlor": {"start_cell": PreviewFixture.PREPARATIONS.telephone.cell},
 	}
 	# Controlled bulb beside the stairs; the live Parlor preparations stay put.
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front",
-			{"telephone": Main.PREPARATIONS.telephone, "bulb_cells": [LOWER]}, projector)
+			{"telephone": PreviewFixture.PREPARATIONS.telephone, "bulb_cells": [LOWER]}, projector)
 	runtime.focus_room(READING_ROOM)
 	runtime.queue_telephone_ring()
 	runtime.queue_bulb_pop(BEDROOM)
@@ -252,7 +254,7 @@ func _test_witnesses() -> void:
 		{"tick": 1, "cell": LOWER, "cue": Runtime.Cue.BULB_POP},
 	] and runtime._actors[&"upstairs"].memory.is_empty()
 			and runtime._actors[&"parlor"].memory == [
-		{"tick": 1, "cell": Main.PREPARATIONS.telephone.cell, "cue": Runtime.Cue.TELEPHONE_RING},
+		{"tick": 1, "cell": PreviewFixture.PREPARATIONS.telephone.cell, "cue": Runtime.Cue.TELEPHONE_RING},
 	], "prepared effects reach their actual room witnesses, not stacked or stair-adjacent actors")
 	var sounds := runtime.take_audible_events()
 	_check(sounds.size() == 1 and sounds[0].kind == &"sharp_pop" and not sounds[0].has("location"),

@@ -2,6 +2,7 @@ extends SceneTree
 ## Runs against the normal scene with controlled acoustic inputs.
 
 const Main = preload("res://main.gd")
+const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const World = preload("res://world/dollhouse.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
@@ -30,6 +31,7 @@ func _run() -> void:
 	_main = scene.instantiate()
 	_main.scenario_path = "res://tests/fixtures/original_activities.json"
 	root.add_child(_main)
+	PreviewFixture.start(_main)
 	_main.set_process(false)
 	_world = _main.get_node("Dollhouse")
 	_hud = _main.get_node("HouseHUD")

@@ -8,6 +8,8 @@ signal order_cancelled(ticket: int)
 signal history_opened
 signal drawer_opened
 signal dossier_requested
+signal setup_dossier_requested(id: StringName)
+signal skirmish_started
 
 const HousePreview = preload("res://observation/house_preview.gd")
 const CAPTION_SECONDS := 1.5
@@ -41,9 +43,36 @@ func _ready() -> void:
 	$TimeControls/Orders.toggled.connect(_toggle_orders)
 	$Interventions/Dossier.pressed.connect(dossier_requested.emit)
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
+	$PreparationControls/Start.pressed.connect(skirmish_started.emit)
+	var cast_menu: PopupMenu = $PreparationControls/Cast.get_popup()
+	cast_menu.index_pressed.connect(func(index: int) -> void:
+		setup_dossier_requested.emit(cast_menu.get_item_metadata(index)))
 	show_focus("")
 	show_target("", "", {})
 	show_pending({})
+
+
+func show_preparation(dossiers: Dictionary[StringName, Dictionary]) -> void:
+	var cast_menu: PopupMenu = $PreparationControls/Cast.get_popup()
+	for id: StringName in dossiers:
+		cast_menu.add_item(dossiers[id].name)
+		cast_menu.set_item_metadata(cast_menu.item_count - 1, id)
+	$PreparationControls/Cast.visible = not dossiers.is_empty()
+	$PreparationControls.show()
+	$TimeControls.hide()
+	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
+	_room.text = "Before contestants arrive"
+	$Footer/Hint.text = "Select a floor or fixture to prepare it  ·  Right-drag / scroll to navigate"
+	_confirm.text = "Apply change"
+
+
+func show_live_controls() -> void:
+	$PreparationControls.hide()
+	$TimeControls.show()
+	$Heading/Subtitle.text = "HOUSE PREVIEW  /  LIVE CAMERAS"
+	show_focus("")
+	$Footer/Hint.text = "Click to focus  ·  Hold Alt to highlight  ·  Right-drag / scroll to navigate"
+	_confirm.text = "Confirm order"
 
 
 func show_tick(tick: int) -> void:
