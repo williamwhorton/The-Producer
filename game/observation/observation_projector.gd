@@ -140,7 +140,7 @@ func attended_speech_history() -> Array[Dictionary]:
 
 
 # The simulation supplies all simultaneous speech for this tick at capture time.
-# Only QA currently supplies spoken words. No retrospective speech buffer exists.
+# No retrospective speech buffer exists.
 func _capture_speech(events: Array[Dictionary], tick: int) -> void:
 	if tick <= _last_speech_tick:
 		return

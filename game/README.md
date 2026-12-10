@@ -72,10 +72,29 @@ The repair transition is exercised by the tests; the preview has no repair contr
 
 ### Room surveillance (#41)
 
-**History** opens the attended conversation records. The ordinary runtime does
-not generate literal dialogue: its internal evidence sharing and the staged
-telephone ring do not create captions or history entries. Use the separate
-controlled fixture to see captions and records in the rendered UI:
+**History** opens the attended conversation records. The phone ring itself is
+an environmental sound; only a contestant's actual intelligible speech can
+enter History.
+
+To hear autonomous speech (#140), launch `godot --path game` and pause at
+tick 0. Select the Parlor floor, choose **Ring disconnected phone**, and click
+**Confirm**. Select the Study floor, dismiss the context with **Esc**, and
+resume at **Normal**. On the default seed (`21`), listen for “I heard a phone
+ring.” and “It was in the Parlor.” in the Study at ticks 9 and 10. Open **History**
+to reread both lines. If you leave the microphone in the Parlor through
+tick 10, the conversation is missed; selecting Study afterward does not
+recover it. The lines are temporary captions, without recorded voices.
+
+The following test uses the actual preview and the same producer order. With
+graphics enabled, it saves `game/.godot/issue-140-caption.png` and
+`game/.godot/issue-140-history.png`:
+
+```sh
+godot --path game --script res://tests/live_speech.gd --quit-after 500 -- --screenshots
+```
+
+The separate #41 controlled acoustic fixture still exercises whispers,
+adjacent speech and other capture cases:
 
 ```sh
 godot --path game --script res://tests/room_surveillance.gd --quit-after 500 -- --screenshots

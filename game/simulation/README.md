@@ -157,15 +157,15 @@ godot --headless --path game --script res://tests/contestant_perception.gd
 
 Expect `PASS: private witness memory, separate appraisals, autonomous decisions, and no preview leakage`.
 
-## Selective evidence sharing (#33)
+## Selective evidence sharing and spoken dialogue (#33, #140)
 
 `consider_sharing_evidence()` resolves one simulation-only contact opportunity
 between two contestants for one cue category and evidence cell. The provisional
 rule is directional: a speaker shares retained, first-hand anomalous or staging
 evidence with a trusted contact; otherwise they withhold it. The constructor
-accepts optional private fixture data mapping each speaker ID to an array of
-trusted IDs, empty by default. This is not a player command, a final
-relationship model, or an automatic conversation scheduler.
+accepts optional private setup data mapping each speaker ID to an array of
+trusted IDs, empty by default. The preview gives `test_a` a trusted contact in
+`test_b` using this same directional rule.
 
 Only the listener gains a new memory, marked with the speaker's ID
 (`reported_by`) and the receipt tick. This supports the relevant private theory
@@ -174,14 +174,25 @@ verified cause, or an order to react. It cannot be relayed as first-hand
 evidence. The fixture exercises sharing in both directions, withholding, and
 an uninvolved third contestant who learns nothing.
 
-The test contact is explicitly **synthetic and has no producer source**. The
-evidence cell is not the conversation venue. No text is generated and there is
-no public conversation feed or archive. This does not designate a blind spot in
-the house: under ADR-0004/0005, future in-house speech must go through authorized
-surveillance and only speech actually attended live may enter readable history.
+The #33 synthetic contact has no producer source. In the live runtime, a
+contestant free to make a decision can choose to speak to a trusted contact
+in the same room. They can also report a ring they heard firsthand. A report
+uses the recipient's existing ring appraisal without simulating another ring,
+startle or increase in familiarity.
+
+Speech uses two short placeholder fragments on consecutive simulation ticks.
+Priority reactions and departure can interrupt it; losing the intended
+listener before completion prevents delivery. Completed claims go only to the
+addressed listener and are not repeated to that listener while retained.
+The current speech location can differ from the evidence location. All spoken
+fragments go through the #41 room microphone projector at the time they are
+spoken. Only attended intelligible words enter History, even when an
+interruption or focus change leaves a partial line. Placeholder voices don't
+establish speaker identification.
 
 ```sh
 godot --headless --path game --script res://tests/contestant_sharing.gd
+godot --headless --path game --script res://tests/live_speech.gd
 ```
 
 Expect `PASS: selective evidence sharing, attributed memory, recipient isolation, and no public report`.
