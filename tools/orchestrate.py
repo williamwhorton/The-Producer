@@ -11,6 +11,7 @@ import argparse
 import codecs
 from contextlib import contextmanager
 import datetime as dt
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -87,18 +88,19 @@ def existing_prs(issue: int, cwd: Path) -> None:
                           "review it rather than creating duplicate work.")
 
 
-def validate_human_testing(body: str) -> None:
-    """Require actionable human acceptance steps in every runner-generated PR.
-
-    This validates presence and a minimal structure, not quality or truthfulness.
-    """
+def human_testing_section(body: str) -> str:
     match = re.search(
         r"(?ims)^#{1,4}\s+Human Testing(?: Instructions)?\s*$\n(.*?)(?=^#{1,4}\s|\Z)",
         body,
     )
-    if not match:
+    return match.group(1).strip() if match else ""
+
+
+def validate_human_testing(body: str) -> None:
+    """Require a minimal structure; the Reviewer checks quality and truthfulness."""
+    section = human_testing_section(body)
+    if not section:
         raise Blocked("PR body must contain a ## Human Testing section with reproducible steps.")
-    section = match.group(1).strip()
     if (len(section) < 45
             or not re.search(r"(?m)^\s*(?:[-*]|\d+[.)])\s+\S", section)
             or not re.search(r"(?i)\b(?:expected|should|verify|confirm)\b", section)
@@ -107,16 +109,17 @@ def validate_human_testing(body: str) -> None:
                       "and expected outcomes; include exact commands where applicable.")
 
 
-def pr_details(branch: str, issue: int, cwd: Path) -> dict:
+def pr_details(branch: str, issue: int, cwd: Path, *, require_evidence: bool = True) -> dict:
     matches = json_cmd(["gh", "pr", "list", "--repo", REPOSITORY, "--state", "open",
                         "--head", branch, "--json", "number"], cwd)
     if not isinstance(matches, list) or len(matches) != 1:
         raise Blocked("Expected exactly one open PR for the issue worktree branch.")
+    fields = "number,url,state,isDraft,baseRefName,headRefName,headRefOid,body,files,isCrossRepository"
     pr = json_cmd(["gh", "pr", "view", str(matches[0]["number"]), "--repo", REPOSITORY,
-                   "--json", "number,url,state,isDraft,baseRefName,headRefName,headRefOid,body,files"], cwd)
+                   "--json", fields], cwd)
     if not isinstance(pr, dict):
         raise Blocked("Invalid PR payload.")
-    if (pr.get("state") != "OPEN" or pr.get("isDraft") or
+    if (pr.get("state") != "OPEN" or pr.get("isDraft") is not False or
             pr.get("baseRefName") != BASE_BRANCH or pr.get("headRefName") != branch):
         raise Blocked("PR is draft, closed, targets another base, or has the wrong head branch.")
     if not re.fullmatch(r"[0-9a-f]{40}", pr.get("headRefOid") or ""):
@@ -125,9 +128,10 @@ def pr_details(branch: str, issue: int, cwd: Path) -> dict:
         raise Blocked(f"PR must explicitly include 'Closes #{issue}' in its body.")
     if not pr.get("files"):
         raise Blocked("PR has no changed files; no deliverable exists to review.")
-    if not re.search(r"(?im)^#{1,4}\s*(?:evidence|verification|test(?:s| results)?)\b", pr.get("body") or ""):
-        raise Blocked("PR description lacks an Evidence/Verification/Tests section.")
-    validate_human_testing(pr.get("body") or "")
+    if require_evidence:
+        if not re.search(r"(?im)^#{1,4}\s*(?:evidence|verification|test(?:s| results)?)\b", pr.get("body") or ""):
+            raise Blocked("PR description lacks an Evidence/Verification/Tests section.")
+        validate_human_testing(pr.get("body") or "")
     return pr
 
 
@@ -405,6 +409,45 @@ def registered_worktrees(repo: Path) -> list[dict]:
     return entries
 
 
+def primary_checkout(repo: Path) -> None:
+    trees = registered_worktrees(repo)
+    if not trees or trees[0]["path"] != repo:
+        raise Blocked("Run from the primary repository root, not a linked worktree or subdirectory.")
+
+
+@contextmanager
+def pilot_lock(run_home: Path):
+    run_home.mkdir(parents=True, exist_ok=True)
+    # Leave the inode in place so all local runner invocations contend on the same lock.
+    with (run_home / "ready-pilot.lock").open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Blocked("Another local runner holds the local lock.") from exc
+        yield
+
+
+def refuse_active_work(repo: Path, run_home: Path) -> None:
+    terminal = {"blocked", "changes_requested", "ready_for_human_acceptance"}
+    for entry in run_home.iterdir():
+        if not re.fullmatch(r"issue-\d+(?:-(?:review|correct)-pr-.+)?", entry.name):
+            continue
+        try:
+            state = json.loads((entry / "state.json").read_text())
+        except (OSError, ValueError) as exc:
+            raise Blocked(f"Cannot verify whether {entry} is active; inspect its local state.") from exc
+        if not isinstance(state, dict) or state.get("phase") not in terminal:
+            raise Blocked(f"Active or unfinished run at {entry}; inspect it before starting another run.")
+
+    for tree in registered_worktrees(repo):
+        path = tree["path"]
+        branch = tree.get("branch", "").removeprefix("refs/heads/")
+        named = path.parent == repo.parent and re.fullmatch(
+            rf"{re.escape(repo.name)}-(?:agent|review|issue)-\d+(?:-.+)?", path.name)
+        if (named or re.match(r"^agent/issue-\d+(?:[-/]|$)", branch)) and worktree_in_use(path):
+            raise Blocked(f"An active process is using {path}; do not start parallel work.")
+
+
 def worktree_in_use(path: Path) -> bool:
     """Linux check: refuse removal while any process has cwd in the checkout."""
     proc = Path("/proc")
@@ -619,6 +662,34 @@ def archive_blocked_run(repo: Path, issue: int, state_dir: Path) -> Path:
     return archive
 
 
+def fetch_pr_head(repo: Path, pr: dict) -> str:
+    run_cmd(["git", "fetch", "origin", pr["headRefName"]], repo, timeout=120)
+    sha = run_cmd(["git", "rev-parse", "FETCH_HEAD"], repo)
+    if sha != pr["headRefOid"]:
+        raise Blocked("PR head changed while fetching the authorized checkout.")
+    return sha
+
+
+def run_independent_review(repo: Path, review: Path, state_dir: Path, issue: int, pr: dict,
+                           model: str, timeout: int, *, human_findings: str = "") -> str:
+    sha = fetch_pr_head(repo, pr)
+    run_cmd(["git", "worktree", "add", "--detach", str(review), sha], repo, timeout=120)
+    write_state(state_dir / "state.json", phase="reviewing", review_worktree=str(review),
+                review_worktrees=[{"path": str(review), "sha": sha}], review_attempt=0)
+    verify_checkout(review, expected_sha=sha)
+    prompt = review_prompt(issue, pr, review)
+    if human_findings:
+        prompt += (
+            "\nIndependently reproduce or verify the Creative Director's acceptance findings "
+            "against this corrected head; check that the updated Human Testing steps "
+            f"actually exercise the reported failure.\n\nHuman findings:\n{human_findings}"
+        )
+    output = run_agent(
+        ["opencode", "run", "--standalone", "--agent", "producer-reviewer", "--model",
+         model, prompt], review, state_dir / "review-0.log", timeout)
+    return review_verdict(output)
+
+
 def review_existing_pr(args: argparse.Namespace) -> int:
     """Independent review of an existing PR, without restarting Build.
 
@@ -661,21 +732,9 @@ def review_existing_pr(args: argparse.Namespace) -> int:
     write_state(state_file, issue=issue, pr=pr["url"], head_sha=pr["headRefOid"],
                 model=model, phase="preparing_review", review_attempt=0)
     try:
-        run_cmd(["git", "fetch", "origin", branch], repo, timeout=120)
-        sha = run_cmd(["git", "rev-parse", "FETCH_HEAD"], repo)
-        if sha != pr["headRefOid"]:
-            raise Blocked("PR head changed while preparing independent review.")
-        run_cmd(["git", "worktree", "add", "--detach", str(review), sha],
-                repo, timeout=120)
-        write_state(state_file, phase="reviewing", review_worktree=str(review),
-                    review_worktrees=[{"path": str(review), "sha": sha}])
-        verify_checkout(review, expected_sha=sha)
-        print(f"Fresh review transcript: {state_dir / 'review-0.log'}", flush=True)
-        output = run_agent(
-            ["opencode", "run", "--standalone", "--agent",
-             "producer-reviewer", "--model", model, review_prompt(issue, pr, review)],
-            review, state_dir / "review-0.log", args.timeout_minutes * 60)
-        verdict = review_verdict(output)
+        sha = pr["headRefOid"]
+        verdict = run_independent_review(repo, review, state_dir, issue, pr,
+                                         model, args.timeout_minutes * 60)
         current = pr_details(branch, issue, repo)
         if current["headRefOid"] != sha:
             raise Blocked("PR head changed during independent review; verdict is stale.")
@@ -703,6 +762,146 @@ def review_existing_pr(args: argparse.Namespace) -> int:
         except (Blocked, OSError) as exc:
             print(f"CLEANUP WARNING: {exc}", file=sys.stderr)
             write_state(state_file, cleanup_pending=[str(exc)])
+
+
+def correctable_pr(repo: Path, issue: int, number: int, *, require_evidence: bool) -> dict:
+    overview = json_cmd(["gh", "pr", "view", str(number), "--repo", REPOSITORY,
+                         "--json", "number,headRefName"], repo)
+    if not isinstance(overview, dict) or overview.get("number") != number:
+        raise Blocked("Cannot verify the requested correction PR.")
+    branch = overview.get("headRefName")
+    if not isinstance(branch, str) or not re.fullmatch(
+            rf"agent/issue-{issue}(?:[-/][A-Za-z0-9._/-]+)?", branch):
+        raise Blocked("Correction requires an agent/issue branch for the exact assigned issue.")
+    run_cmd(["git", "check-ref-format", f"refs/heads/{branch}"], repo)
+    pr = pr_details(branch, issue, repo, require_evidence=require_evidence)
+    if pr["number"] != number or pr.get("isCrossRepository") is not False:
+        raise Blocked("Correction requires the exact open PR with a branch in this repository.")
+    return pr
+
+
+def verify_correction_policy(repo: Path, sha: str) -> None:
+    if run_cmd(["git", "diff", "--name-only", "--no-renames", "HEAD", sha, "--",
+                ".opencode", "opencode.json", "opencode.jsonc"], repo):
+        raise Blocked("PR OpenCode configuration differs from the trusted main checkout; "
+                      "verify permissions and use a separately supervised manual handoff.")
+
+
+def correct_existing_pr(args: argparse.Namespace, repo: Path, run_home: Path) -> int:
+    if not args.dry_run and not args.approve_correction:
+        raise Blocked("Correction requires explicit human authorization.")
+    issue, number = args.issue, args.correct_pr
+    model = require_model(args.model)
+    findings = args.findings.strip()
+    timeout = args.timeout_minutes * 60
+    verify_checkout(repo, expected_branch=BASE_BRANCH)
+    if run_cmd(["git", "status", "--porcelain", "--untracked-files=all"], repo):
+        raise Blocked("Correction requires a clean primary checkout on main.")
+    scope = preflight(repo, issue, model, allow_open_pr=True)
+    origin_url = rf"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:){re.escape(REPOSITORY)}(?:\.git)?"
+    for purpose, options in (("fetch", []), ("push", ["--push"])):
+        remote = run_cmd(["git", "remote", "get-url", *options, "--all", "origin"], repo)
+        if not re.fullmatch(origin_url, remote):
+            raise Blocked(f"Correction requires exactly one origin {purpose} URL for the intended repository.")
+    pr = correctable_pr(repo, issue, number, require_evidence=False)
+    branch, initial_sha = pr["headRefName"], pr["headRefOid"]
+    if initial_sha != args.expect_head:
+        raise Blocked(f"Authorized SHA is stale; PR #{number} now has head {initial_sha}.")
+    if any(tree.get("branch") == f"refs/heads/{branch}" for tree in registered_worktrees(repo)):
+        raise Blocked(f"{branch} is already checked out; inspect and reconcile that worktree first.")
+    local_sha = run_cmd(["git", "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}"], repo)
+    if local_sha and local_sha != initial_sha:
+        raise Blocked("Existing local branch differs from the authorized head; preserve and reconcile it manually.")
+    if args.dry_run:
+        print(f"DRY RUN: would correct {pr['url']} for Issue #{issue} at {initial_sha} "
+              "and independently review its new head. No fetch, writes, or AI sessions.")
+        return 0
+
+    refuse_active_work(repo, run_home)
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_id = f"{issue}-{stamp}-{secrets.token_hex(3)}"
+    state_dir = run_home / f"issue-{issue}-correct-pr-{number}-{run_id}"
+    dev = repo.parent / f"{repo.name}-agent-{run_id}-correct-pr{number}"
+    review = repo.parent / f"{repo.name}-review-{run_id}-correct-pr{number}"
+    state_dir.mkdir(exist_ok=False)
+    state_file = state_dir / "state.json"
+    print(f"Correction log/state: {state_dir}", flush=True)
+    try:
+        write_state(state_file, phase="preparing_correction", issue=issue, pr=pr["url"],
+                    branch=branch, model=model, authorized_head=initial_sha,
+                    head_sha=initial_sha, human_findings=findings, development_worktree=str(dev))
+        fetch_pr_head(repo, pr)
+        verify_correction_policy(repo, initial_sha)
+        if local_sha:
+            target = [str(dev), branch]
+        else:
+            target = ["-b", branch, str(dev), initial_sha]
+        run_cmd(["git", "worktree", "add", *target], repo, timeout=120)
+        verify_checkout(dev, expected_branch=branch)
+        if (run_cmd(["git", "rev-parse", "HEAD"], dev) != initial_sha
+                or run_cmd(["git", "status", "--porcelain", "--untracked-files=all"], dev)):
+            raise Blocked("Correction checkout must be clean at the authorized PR head.")
+        if issue_details(issue, repo) != scope:
+            raise Blocked("Issue scope changed while preparing the correction; reconfirm authorization.")
+        if correctable_pr(repo, issue, number, require_evidence=False) != pr:
+            raise Blocked("PR changed while preparing the correction; reconfirm before launching Build.")
+        write_state(state_file, phase="correcting")
+        prompt = (
+            f"Correct only the Creative Director's acceptance findings for Issue #{issue}, "
+            f"existing PR #{number} ({pr['url']}). Your isolated worktree is {dev} on branch "
+            f"{branch} at {initial_sha}. Before editing, confirm pwd, Git root, branch and "
+            "HEAD with separate commands. Stop if any differ. Read AGENTS.md, "
+            "docs/agent-workflow.md, the exact issue, parent fixtures and existing PR. "
+            "Stop if the findings are ambiguous or expand approved scope. Run bounded relevant "
+            "tests and GUI inspection when applicable; report only observed evidence. "
+            "Push ordinary new commits to the same branch and edit the same PR, retaining "
+            "its issue link and prior history. Update Evidence and the actual ## Human Testing "
+            "steps with exact commands and expected corrected outcomes. Do not create a new PR, "
+            "rewrite history, change permissions, post status commands, close the issue or merge.\n\n"
+            f"Human acceptance findings:\n{findings}"
+        )
+        run_agent(["opencode", "run", "--standalone", "--agent", "build", "--model",
+                   model, prompt], dev, state_dir / "developer-0.log", timeout)
+
+        verify_checkout(dev, expected_branch=branch)
+        corrected = correctable_pr(repo, issue, number, require_evidence=True)
+        sha = corrected["headRefOid"]
+        if (corrected["headRefName"] != branch or sha == initial_sha
+                or run_cmd(["git", "rev-parse", "HEAD"], dev) != sha):
+            raise Blocked("Correction must push a new commit from this checkout to the same PR.")
+        write_state(state_file, head_sha=sha)
+        run_cmd(["git", "merge-base", "--is-ancestor", initial_sha, sha], dev)
+        if run_cmd(["git", "status", "--porcelain", "--untracked-files=all"], dev):
+            raise Blocked("Correction left uncommitted or untracked work; inspect before review.")
+        if human_testing_section(corrected["body"]) == human_testing_section(pr["body"]):
+            raise Blocked("Correction must update the PR's Human Testing instructions.")
+        verify_correction_policy(repo, sha)
+        if issue_details(issue, repo) != scope:
+            raise Blocked("Issue scope changed during correction; reconfirm before review.")
+        write_state(state_file, phase="preparing_review")
+        verdict = run_independent_review(repo, review, state_dir, issue, corrected, model,
+                                         timeout, human_findings=findings)
+        write_state(state_file, last_verdict=verdict)
+        if correctable_pr(repo, issue, number, require_evidence=True) != corrected:
+            raise Blocked("PR changed during independent review; verdict is stale.")
+        if issue_details(issue, repo) != scope:
+            raise Blocked("Issue scope changed during review; verdict is stale.")
+        if verdict != "APPROVE":
+            raise Blocked(f"Independent review returned {verdict}; inspect {state_dir / 'review-0.log'}.")
+        write_state(state_file, phase="ready_for_human_acceptance")
+        print(f"READY FOR YOUR ACCEPTANCE: {corrected['url']} at {sha}; "
+              f"review verdict {verdict}; logs: {state_dir}. Human acceptance and merge remain required.")
+    except (Blocked, OSError, KeyboardInterrupt) as exc:
+        write_state(state_file, phase="blocked", reason=str(exc) or "Interrupted; inspect retained artifacts.")
+        raise
+
+    try:
+        _, retained = cleanup_worktrees(repo, issue=issue)
+        write_state(state_file, cleanup_pending=retained)
+    except (Blocked, OSError) as exc:
+        print(f"CLEANUP WARNING: {exc}", file=sys.stderr)
+        write_state(state_file, cleanup_pending=[str(exc)])
+    return 0
 
 
 def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> int:
@@ -859,25 +1058,49 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--approve-issue", action="store_true", help="authorize this issue's execution")
     parser.add_argument("--retry-blocked", action="store_true",
                         help="archive a previous blocked run with no PR after safe cleanup")
-    parser.add_argument("--review-pr", type=int, help="independently review an existing open PR without running Build")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--review-pr", type=int, help="independently review an existing open PR without running Build")
+    modes.add_argument("--correct-pr", type=int, help="correct an existing PR and independently review its new head")
+    parser.add_argument("--approve-correction", action="store_true",
+                        help="authorize one Build pass for the specified PR head and findings")
+    parser.add_argument("--expect-head", help="full PR SHA on which the human findings were observed")
+    parser.add_argument("--findings", help="human acceptance findings in 'Steps: ... Actual: ... Expected: ...' format")
     parser.add_argument("--timeout-minutes", type=int, default=60,
                         help="timeout per model session (default: 60)")
     args = parser.parse_args(argv)
+    correction_args = args.approve_correction or args.expect_head is not None or args.findings is not None
+    if args.correct_pr is None and correction_args:
+        parser.error("--approve-correction, --expect-head and --findings require --correct-pr")
+    if args.correct_pr is not None:
+        if args.correct_pr < 1 or args.approve_issue or args.retry_blocked:
+            parser.error("--correct-pr requires a positive PR number and cannot start/retry an assignment")
+        if not re.fullmatch(r"[0-9a-f]{40}", args.expect_head or ""):
+            parser.error("--correct-pr requires --expect-head with the full 40-character PR SHA")
+        findings = (args.findings or "").strip()
+        if (len(findings) > 12000 or "\x00" in findings or not re.fullmatch(
+                r"Steps:\s*\S.*?\s+Actual:\s*\S.*?\s+Expected:\s*\S.*", findings, re.IGNORECASE | re.DOTALL)):
+            parser.error("--correct-pr requires --findings with nonempty Steps, Actual and Expected "
+                         "(up to 12000 characters)")
+        if not args.dry_run and not args.approve_correction:
+            parser.error("--correct-pr requires --approve-correction to launch Build; preview with --dry-run")
+    repo = Path(args.repo).expanduser().resolve()
+    run_home = repo.parent / f".{repo.name}-agent-runs"
     if args.cleanup_worktrees:
         if (args.issue is not None or args.model or args.dry_run or
-                args.approve_issue or args.retry_blocked or args.review_pr is not None):
+                args.approve_issue or args.retry_blocked or args.review_pr is not None
+                or args.correct_pr is not None):
             parser.error("--cleanup-worktrees takes no issue/model/approval arguments")
         try:
-            repo = Path(args.repo).expanduser().resolve()
-            actual = Path(run_cmd(["git", "rev-parse", "--show-toplevel"], repo)).resolve()
-            if actual != repo or repo.name != "The-Producer":
+            primary_checkout(repo)
+            if repo.name != "The-Producer":
                 raise Blocked("Cleanup must run from the main The-Producer checkout.")
             remote = run_cmd(["git", "remote", "get-url", "origin"], repo)
             if not re.search(r"(?:github\.com[:/])williamwhorton/The-Producer(?:\.git)?$", remote):
                 raise Blocked("Origin is not the expected The-Producer repository.")
-            _, retained = cleanup_worktrees(repo)
+            with pilot_lock(run_home):
+                _, retained = cleanup_worktrees(repo)
             return 2 if retained else 0
-        except Blocked as exc:
+        except (Blocked, OSError) as exc:
             print(f"BLOCKED: {exc}", file=sys.stderr)
             return 2
     if args.retry_blocked and args.dry_run:
@@ -886,12 +1109,46 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("provide ISSUE and --model; timeout must be 1–180 minutes")
     if args.review_pr is not None and (args.review_pr < 1 or args.retry_blocked or args.approve_issue):
         parser.error("--review-pr requires an open PR number and cannot perform development/retry")
-    try:
+    if (args.correct_pr is None and args.review_pr is None
+            and not args.dry_run and not args.approve_issue):
+        parser.error("execution requires --approve-issue; preview with --dry-run")
+
+    def execute() -> int:
+        if args.correct_pr is not None:
+            return correct_existing_pr(args, repo, run_home)
         return review_existing_pr(args) if args.review_pr is not None else orchestrate(args)
-    except Blocked as exc:
+
+    try:
+        if not args.dry_run or args.correct_pr is not None:
+            primary_checkout(repo)
+        if args.dry_run:
+            return execute()
+        with pilot_lock(run_home):
+            return execute()
+    except (Blocked, OSError) as exc:
         print(f"BLOCKED: {exc}", file=sys.stderr)
         return 2
 
 
+def cli() -> int:
+    stopped = False
+
+    def stop(_signum, _frame):
+        nonlocal stopped
+        if not stopped:
+            stopped = True
+            raise KeyboardInterrupt
+
+    handlers = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        return main()
+    except KeyboardInterrupt:
+        print("Interrupted; inspect retained artifacts before proceeding.", file=sys.stderr)
+        return 130
+    finally:
+        for sig, previous in handlers.items():
+            signal.signal(sig, previous)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli())

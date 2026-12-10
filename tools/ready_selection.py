@@ -157,7 +157,7 @@ def local_work():
 
     found = {}
     for entry in sorted(entries):
-        match = re.fullmatch(r"issue-(\d+)(?:-review-pr-.+)?", entry.name)
+        match = re.fullmatch(r"issue-(\d+)(?:-(?:review|correct)-pr-.+)?", entry.name)
         if match:
             found[int(match[1])] = f"existing local run {entry.name}; Lead triage"
     for tree in trees:
