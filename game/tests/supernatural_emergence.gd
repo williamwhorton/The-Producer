@@ -58,7 +58,7 @@ func _test_no_emotional_input() -> void:
 	_check(sounds.size() == 1 and sounds[0].kind == &"telephone_ring"
 			and sounds[0].location.room_id == PARLOR, "an unwitnessed prepared ring is still house audio")
 	_check(runtime._actors[&"test_b"].supernatural_belief > 0
-			and runtime._emergence._room_energy == {PARLOR: 0, STUDY: 0}
+			and runtime._emergence._room_energy == {PARLOR: 0, STUDY: 0, &"bedroom": 0, &"bathroom": 0}
 			and runtime._emergence._entity.is_empty() and _events(fixture, &"emergence_check").is_empty(),
 			"belief alone, an empty hot room and an unwitnessed ring cannot supply energy or a roll")
 
@@ -70,7 +70,7 @@ func _test_house_and_local_input() -> void:
 	runtime.queue_temperature(STUDY, Runtime.Temperature.COLD)
 	fixture.clock.advance(2 * TICK_USEC)
 	var checks := _events(fixture, &"emergence_check")
-	_check(runtime._emergence._room_energy == {PARLOR: 2, STUDY: 2},
+	_check(runtime._emergence._room_energy == {PARLOR: 2, STUDY: 2, &"bedroom": 0, &"bathroom": 0},
 			"accumulated stress supplies energy in each occupied room without a scare")
 	_check(not checks.is_empty() and checks[0].details.house_energy == 2
 			and checks[0].details.chance == 3,
@@ -130,7 +130,7 @@ func _test_seeded_emergence() -> void:
 		return
 	var check: Dictionary = checks[3].details
 	var unassisted: Dictionary = unassisted_checks[3].details
-	_check(check.house_energy == 11 and check.room_energy == {PARLOR: 11, STUDY: 0}
+	_check(check.house_energy == 11 and check.room_energy == {PARLOR: 11, STUDY: 0, &"bedroom": 0, &"bathroom": 0}
 			and unassisted.room_energy == check.room_energy and hot.energy[3] == check.room_energy,
 			"chronic pressure builds up locally; the amplified ring adds to it and emergence spends none")
 	_check(check.roll == 25 and unassisted.roll == 25 and check.chance == 27
@@ -144,7 +144,7 @@ func _test_seeded_emergence() -> void:
 			and miss.energy[3] == hot.energy[3] and miss.entity.is_empty(),
 			"only the successful seeded check creates an entity; the same pressure can produce none")
 	_check(hot == _run(23, ANOMALOUS, true, true), "the same seed and orders replay at either speed")
-	_check(miss.energy.back() == {PARLOR: 0, STUDY: 0},
+	_check(miss.energy.back() == {PARLOR: 0, STUDY: 0, &"bedroom": 0, &"bathroom": 0},
 			"pressure dissipates under relief in the absence of new disturbances")
 	var audio_at_emergence: Array = hot.audio.filter(func(event: Dictionary) -> bool: return event.tick <= 4)
 	_check(audio_at_emergence == [{"kind": &"telephone_ring", "source": Projector.HOUSE_AUDIO, "tick": 4,

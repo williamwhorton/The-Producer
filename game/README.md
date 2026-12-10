@@ -5,7 +5,7 @@ production Godot project. [ADR-0002](../docs/decisions/ADR-0002-engine-and-prese
 provisionally selects Godot 4, GDScript and a fixed-angle 3D orthographic view.
 The [approved prototype-first roadmap](../docs/roadmap.md) defers MVP scope
 (#20). The projects under `spikes/` are experiments, not dependencies or
-production content. This two-room preview is not a canonical house layout.
+production content. This four-room preview is not a canonical house layout.
 
 ## Launch and inspect
 
@@ -17,10 +17,10 @@ godot --version
 godot --path game
 ```
 
-1. The window opens to **The Producer / HOUSE PREVIEW / LIVE CAMERAS**, with a furnished
-   parlor and study visible together from a fixed elevated angle. Look for
-   the gap in the dividing wall and the marked **EXIT** in the near study wall.
-   The footer reads **Mic off**.
+1. The window opens to **The Producer / HOUSE PREVIEW / LIVE CAMERAS**, with the
+   furnished Parlor and Study in front and a provisional Bedroom (purple) and
+   Bathroom (blue) behind them. Look for the doorway gaps and marked **EXIT**
+   in the near Study wall. The footer reads **Mic off**.
 2. Watch `test_a` and `test_b` move autonomously. Their markers show the latest
    camera-projected cells; a gold name shows movement on that tick. A contestant
    absent from the latest camera snapshot has no marker.
@@ -35,7 +35,13 @@ godot --path game
 5. Right-drag to pan and scroll to zoom. The mic remains in the selected room
    even offscreen or when a selected contestant walks away. Click the
    background or press **Esc** to dismiss the menu without changing focus.
-   Navigation and selection also work while paused.
+    Navigation and selection also work while paused.
+
+Leave the default seed (`21`) on **Normal** with no orders. At tick 33
+`test_a` picks up a book in the Study; at tick 39 it begins reading in the
+Bedroom. Focus the Bathroom beforehand to see that the camera shows this
+activity while the microphone stays where you put it. The Bathroom has no
+ordinary activity of its own in this prototype.
 
 `res://main.tscn` is the configured entry point. No prior editor import,
 asset downloads, plugins, or runtime services are needed.
@@ -45,7 +51,7 @@ asset downloads, plugins, or runtime services are needed.
 Select the exposed **Parlor** floor for all the installed equipment, or select
 the blue thermostat, red phone or pale raised bulb for just that fixture.
 Choose **Set hot**, **Set cold**, **Set comfortable**, or **Ring disconnected
-phone**, then confirm. The **Study** has no prepared devices.
+phone**, then confirm. The other three rooms have no prepared devices.
 Each confirmed order retains its target and reaches the scheduler on the next
 running tick. While paused you can confirm several orders, then open **Orders**
 to select and cancel one. Pending orders do not execute until the simulation
@@ -59,7 +65,8 @@ is empty. A nearby witness may turn toward the sound and change course.
 
 Choose **Pop prepared bulb** and confirm to see a brief flash and persistent
 Parlor dimming on the cameras. The Parlor mic can localize the pop; the Study
-mic captures a sharp pop without marking a source. The HUD shows **Bulb: spent**
+mic captures a sharp pop without marking a source. The Bedroom and Bathroom
+mics are not adjacent to the Parlor and miss the pop. The HUD shows **Bulb: spent**
 in the Parlor menu and stops offering the order.
 The repair transition is exercised by the tests; the preview has no repair control.
 
@@ -78,8 +85,16 @@ The fixture exits automatically and writes `game/.godot/issue-41-context.png`
 and `game/.godot/issue-41-history.png`. The first shows locally captured speech
 with known attribution; the second shows separate records at ticks 1, 4 and 6.
 Tick 4 is unattributed; whispers, missed speech and environmental sounds are
-absent. The current house has one floor and two adjacent rooms. The very-loud
-category and spoken words are exercised with QA inputs.
+absent. The spoken words and very-loud category are exercised with QA inputs.
+The scene smoke test also compares local, adjacent and house-wide reach from
+the Bedroom across actual doors:
+
+```sh
+godot --path game --script res://tests/smoke.gd -- --show-navigation --screenshots
+```
+
+This saves the overview, room selections and seed-21 reading frame to
+`game/.godot/issue-143-*.png`.
 
 ### Static navigation preview (#29)
 
@@ -90,7 +105,7 @@ godot --path game -- --show-navigation
 Follow the cyan line from near the front of the parlor. It turns through the
 only opening in the dividing wall, avoids the furnishings, and ends inside
 the marked study exit. Click the line just inside the study: the study floor
-and HUD selection work as usual. The ordinary launch shows both openings
+and HUD selection work as usual. The ordinary launch shows the same openings
 without the line. This is a fixed route example, not an actor's intent or a
 player movement control. See the [authored layout](simulation/README.md#house-layout-and-routing-29).
 
@@ -98,18 +113,23 @@ player movement control. See the [authored layout](simulation/README.md#house-la
 
 The preview loads [`scenarios/house_preview.json`](scenarios/house_preview.json)
 on startup. It references the existing `preview_house` topology by ID and
-defines placeholder cast IDs and starting cells, camera coverage for both rooms,
+defines placeholder cast IDs and starting cells, camera coverage for all rooms,
 and the exit and origin of the static route example. Cells are
 `[column, floor, row]`; only floor `0` exists. A start must be inside the named
 room, clear of furniture, and able to reach the named exit's interior threshold.
 Every room must appear once in `surveillance.camera_rooms`. A failed load
 reports the file and the offending field (or JSON line) and exits nonzero.
+Optional `parameters.additional_reading_spots` lists walkable, exit-connected
+cells eligible for the existing read-after-pickup activity.
 
 These are authored scenario inputs, not a save format. The preview starts the
 existing deterministic runtime with this cast and camera coverage. The
 [modified test fixture](tests/fixtures/modified_scenario.json) uses the same
 house with a different cast and a route example that starts in the study; it
 is not used at startup or offered as another playable property.
+The [original activities fixture](tests/fixtures/original_activities.json) keeps
+the Parlor/Study activities and timing for the prepared-effects and dialogue
+regressions.
 
 ## Boundaries
 
@@ -157,8 +177,9 @@ godot --headless --path game --script res://tests/room_surveillance.gd
 
 The first two commands should exit successfully without script/scene errors.
 The smoke test loads the configured main scene and checks the active orthographic
-camera, pan/zoom, room picking, desk occlusion, background clearing, both openings and their
-adjacent wall segments, and the opt-in route. Expect exit 0 and
+camera, pan/zoom, four-room picking, desk occlusion, background dismissal,
+original openings and nearby walls, the opt-in route, Bedroom reading,
+microphone reach and the Parlor effects from the Bathroom. Expect exit 0 and
 `PASS: configured main scene, room picking, pan/zoom, doorway, exit, and route overlay`.
 The scheduler test runs separately from the scene; expect exit 0 and
 `PASS: seeded scheduler ordering, tactical pause, live triggers, and speed invariance`.

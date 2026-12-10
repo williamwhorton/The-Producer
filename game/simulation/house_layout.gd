@@ -6,9 +6,13 @@ const GROUND := 0
 const ROOMS := {
 	&"parlor": Rect2i(-4, -2, 4, 5),
 	&"study": Rect2i(0, -2, 4, 5),
+	&"bedroom": Rect2i(0, -5, 4, 3),
+	&"bathroom": Rect2i(-3, -5, 3, 3),
 }
 const DOORS := [
 	[Vector3i(-1, GROUND, 0), Vector3i(0, GROUND, 0)],
+	[Vector3i(0, GROUND, -2), Vector3i(0, GROUND, -3)],
+	[Vector3i(0, GROUND, -4), Vector3i(-1, GROUND, -4)],
 ]
 # An exit runs from an interior threshold to the adjacent exterior. Routing stops inside.
 const EXITS := {

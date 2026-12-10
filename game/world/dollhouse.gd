@@ -43,12 +43,16 @@ func _ready() -> void:
 
 func show_plan(plan: Dictionary) -> void:
 	var rim := Color("#252c3a")
-	_box(Vector3(0, -0.31, 0), Vector3(8.35, 0.42, 5.35), rim)
-	var room_colors := {&"parlor": Color("#697d77"), &"study": Color("#867268")}
+	var room_colors := {
+		&"parlor": Color("#697d77"), &"study": Color("#867268"),
+		&"bedroom": Color("#77728a"), &"bathroom": Color("#567987"),
+	}
 	for room_id: StringName in plan.rooms:
 		var bounds: Rect2i = plan.rooms[room_id]
+		_box(_rect_center(bounds) + Vector3.DOWN * 0.31,
+				Vector3(bounds.size.x + 0.35, 0.42, bounds.size.y + 0.35), rim)
 		_box(_rect_center(bounds) + Vector3.DOWN * 0.1,
-				Vector3(bounds.size.x, 0.20, bounds.size.y), room_colors[room_id], room_id, true)
+				Vector3(bounds.size.x, 0.20, bounds.size.y), room_colors.get(room_id, rim), room_id, true)
 	for edge: Array in plan.walls:
 		var outward: Vector3i = edge[1] - edge[0]
 		# The near walls and interior partition are cut down for floor visibility.

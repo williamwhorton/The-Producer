@@ -4,7 +4,7 @@
   "cast": [
     {"id": "test_c", "room_id": "study", "start_cell": [2, 0, 1]}
   ],
-  "surveillance": {"camera_rooms": ["study", "parlor"]},
+  "surveillance": {"camera_rooms": ["study", "parlor", "bedroom", "bathroom"]},
   "parameters": {
     "required_exit_id": "front",
     "navigation_example_start": [2, 0, 1]

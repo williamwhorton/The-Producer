@@ -22,11 +22,14 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	if scene == null:
 		quit(1)
 		return
-	await scene_changed
-	_main = current_scene
+	# The scheduled conversation uses the original two-room activity sequence.
+	_main = scene.instantiate()
+	_main.scenario_path = "res://tests/fixtures/original_activities.json"
+	root.add_child(_main)
 	_main.set_process(false)
 	_world = _main.get_node("Dollhouse")
 	_hud = _main.get_node("HouseHUD")
@@ -41,7 +44,7 @@ func _run() -> void:
 	_check(mic.text == "Mic off" and _world._contestant_markers.size() == 2
 			and _caption.text.is_empty() and not context.visible,
 			"both cameras start live with no microphone, caption or context open")
-	var fixture: MeshInstance3D = _world._interactive[2]
+	var fixture: MeshInstance3D = _world._interactive[_world._floors.size()]
 	_alt(true)
 	await physics_frame
 	await physics_frame
