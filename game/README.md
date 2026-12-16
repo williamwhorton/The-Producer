@@ -34,8 +34,12 @@ godot --path game
    provisional 0.5-second normal tick and 2×/4× faster rates.
 4. Left-click an exposed floor, contestant or prepared fixture. A compact
    contextual menu opens and the footer names that target's room as the
-   microphone focus. Hover highlights a target; hold **Alt** to highlight
-   interactive targets together and release to restore the ordinary view.
+   microphone focus. In preparation or live play, hover to highlight one target,
+   hold **Alt** for all visible interactive targets, or press **H** to toggle the
+   same highlight without holding a key. Press **H** again to return to ordinary
+   hover highlighting (or release **Alt** if using hold alone). The toggle stays
+   on through navigation, menu dismissal and the switch to live play for this
+   run. Live fixtures highlight only while their prepared action is available.
 5. Right-drag to pan and scroll to zoom. The mic remains in the selected room
    even offscreen or when a selected contestant walks away. Click the
    background or press **Esc** to dismiss the menu without changing focus.

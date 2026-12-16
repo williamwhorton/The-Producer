@@ -136,6 +136,14 @@ func _show_camera_snapshot() -> void:
 	$HouseHUD.show_tick(_clock.current_tick())
 	$Dollhouse.show_contestants(_runtime.camera_snapshot().contestants)
 	$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
+	# Use the same known equipment availability as the contextual controls.
+	$Dollhouse.show_available_fixtures({
+		&"phone": [_runtime.telephone_room()],
+		&"thermostat": SkirmishPreparations.SITES.thermostat.keys().filter(
+				func(room: StringName) -> bool: return _runtime.thermostat_setting(room) != -1),
+		&"bulb": SkirmishPreparations.SITES.bulb.keys().filter(
+				func(room: StringName) -> bool: return _runtime.bulb_status(room) == ContestantRuntime.Bulb.READY),
+	})
 
 
 func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
