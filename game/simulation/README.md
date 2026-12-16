@@ -10,7 +10,7 @@ the known floor plan and authorized live camera observations.
 `house_layout.gd` models the existing [#27 preview](../README.md) as an
 authored house. Coordinates are `(column, floor, row)`. On floor `0`, the
 parlor occupies columns `-4..-1` and the study `0..3`, both in rows `-2..2`.
-The four furniture footprints exclude cells conservatively; the remaining
+Furniture footprints exclude cells conservatively; the remaining
 cells are traversable. Walls span the partition except for a bidirectional
 door between `(-1, 0, 0)` and `(0, 0, 0)`.
 
@@ -38,6 +38,9 @@ other as a legal route step; the dollhouse animates the traverse between
 consecutive camera observations and allows picking again after arrival.
 Room bounds and furniture occupancy are floor-specific. The route model does
 not implement door locks or actor collision avoidance.
+The #145 placeholder furniture uses the same room-relative floor selection and
+authored blocked footprints. Door mouths, stair approaches and reading
+destinations stay walkable; decorative furniture adds no activity destination.
 
 For this prototype an open stair flight is one acoustic adjacency, with the
 same thresholds as a door. Ordinary cues stay local; loud cues cross one

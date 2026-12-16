@@ -81,7 +81,7 @@ func _test_rejections() -> void:
 	_expect_error(Loader.parse(text.replace('"navigation_example_start": [-3, 0, 2]',
 			'"navigation_example_start": [2, 0, 3]')), "expected a walkable cell with a route")
 	for invalid in ["{}", "[[2, 1, -4]]", "[[2, 0, -1]]", "[[2, 0, -4], [2, 0, -4]]",
-			"[[0, 1, -2]]", "[[0, 2, -1]]"]:
+			"[[0, 1, -2]]", "[[0, 2, -1]]", "[[1, 0, -4]]", "[[-1, 1, -3]]"]:
 		_expect_error(Loader.parse(text.replace("[[2, 0, -4], [0, 1, -1]]", invalid)),
 				"parameters.additional_reading_spots")
 

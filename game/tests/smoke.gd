@@ -83,6 +83,7 @@ func _run() -> void:
 	_check(room.text == "Mic · Study", "floor selection still works after moving the camera")
 	camera.position = original_position
 	await _check_expanded_preview(camera, room)
+	await _check_furniture(camera, room)
 
 	if _failures == 0:
 		print("PASS: configured main scene, room picking, pan/zoom, doorway, exit, and route overlay")
@@ -186,11 +187,63 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 			"Parlor effects execute and are visible without leaking sound to the nonadjacent Bathroom")
 
 
-func _screenshot(label: String) -> void:
+func _check_furniture(camera: Camera3D, mic: Label) -> void:
+	var world := current_scene.get_node("Dollhouse")
+	var floor_menu: OptionButton = current_scene.get_node("HouseHUD/Floor")
+	var context: Control = current_scene.get_node("HouseHUD/Interventions")
+	var alt := InputEventKey.new()
+	alt.physical_keycode = KEY_ALT
+	alt.pressed = true
+	root.push_input(alt)
+	await physics_frame
+	await physics_frame
+	for fixture: Array in [
+		["bed", Vector3(1.5, 0.50, -4.1)],
+		["wardrobe", Vector3(0.5, 1.12, -5.12)],
+		["bathtub", Vector3(-2.5, 0.29, -4.5)],
+		["toilet", Vector3(-0.5, 0.45, -4.87)],
+		["sink", Vector3(-1.5, 0.64, -4.97)],
+	]:
+		await _check_decorative_pick(camera, fixture[0], fixture[1], mic)
+	_check(mic.text == "Mic · Bathroom" and not context.visible,
+			"decorative clicks neither select a target nor retune the mic")
+	await _screenshot("ground-alt", 145)
+	floor_menu.select(House.UPPER)
+	floor_menu.item_selected.emit(House.UPPER)
+	await _check_decorative_pick(camera, "reading_bookcase", Vector3(-0.61, 2.93, -3), mic)
+	_check(mic.text == "Mic · Bathroom" and not context.visible
+			and world._floors[&"reading_room"].material_overlay != null
+			and world._floors[BATHROOM].material_overlay == null,
+			"upstairs Alt excludes ground targets and does not retune the mic")
+	await _screenshot("upper-alt", 145)
+	alt.pressed = false
+	root.push_input(alt)
+
+
+func _check_decorative_pick(camera: Camera3D, label: String, center: Vector3, mic: Label) -> void:
+	var world := current_scene.get_node("Dollhouse")
+	var point := camera.unproject_position(center)
+	var hit: Dictionary = world._pick(point)
+	if hit.is_empty():
+		_check(false, "no pick surface for " + label)
+		return
+	var obstacle: Dictionary = House.OBSTACLES[StringName(label)]
+	var position: Vector3 = hit.collider.position
+	_check(obstacle.bounds.has_point(Vector2i(floori(position.x), roundi(position.z)))
+			and not hit.collider.has_meta(&"room_id")
+			and not hit.collider.has_meta(&"target") and hit.collider.get_child(1).material_overlay == null,
+			"%s has a solid pick surface and no target or Alt overlay" % label)
+	var focus := mic.text
+	await _click(point)
+	_check(mic.text == focus and not current_scene.get_node("HouseHUD/Interventions").visible,
+			"%s click leaves room focus unchanged and shows no context" % label)
+
+
+func _screenshot(label: String, issue := 143) -> void:
 	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
 		return
 	await RenderingServer.frame_post_draw
-	var path := "res://.godot/issue-143-%s.png" % label
+	var path := "res://.godot/issue-%d-%s.png" % [issue, label]
 	_check(DirAccess.make_dir_recursive_absolute("res://.godot") == OK
 			and root.get_texture().get_image().save_png(path) == OK, "saved screenshot " + path)
 
