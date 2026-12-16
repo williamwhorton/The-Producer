@@ -62,7 +62,7 @@ func show_preparation(dossiers: Dictionary[StringName, Dictionary]) -> void:
 	$TimeControls.hide()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
 	_room.text = "Before contestants arrive"
-	$Footer/Hint.text = "Select a floor or fixture to prepare it  ·  Right-drag / scroll to navigate"
+	$Footer/Hint.text = "Select to prepare  ·  Highlight: hold Alt / toggle H  ·  Right-drag / scroll to navigate"
 	_confirm.text = "Apply change"
 
 
@@ -71,7 +71,7 @@ func show_live_controls() -> void:
 	$TimeControls.show()
 	$Heading/Subtitle.text = "HOUSE PREVIEW  /  LIVE CAMERAS"
 	show_focus("")
-	$Footer/Hint.text = "Click to focus  ·  Hold Alt to highlight  ·  Right-drag / scroll to navigate"
+	$Footer/Hint.text = "Click to focus  ·  Highlight: hold Alt / toggle H  ·  Right-drag / scroll to navigate"
 	_confirm.text = "Confirm order"
 
 

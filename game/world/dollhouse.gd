@@ -30,7 +30,9 @@ var _sound_floors: Dictionary[StringName, int] = {}
 var _flash_time_left := 0.0
 var _flash_floor := 0
 var _interactive: Array[MeshInstance3D] = []
-var _highlight_all := false
+var _available_fixtures: Dictionary = {}
+var _highlight_held := false
+var _highlight_toggled := false
 var _highlight_material := StandardMaterial3D.new()
 
 @onready var _camera: Camera3D = $Camera3D
@@ -117,6 +119,11 @@ func show_preparation_site(target: StringName, room: StringName, cell: Vector3i)
 	var body := _box(_cell_center(cell) + Vector3.UP * fixture[2], fixture[0], fixture[1],
 			room, false, cell.y)
 	_tag_target(body, room, target)
+	_available_fixtures.get_or_add(target, []).append(room)
+
+
+func show_available_fixtures(available: Dictionary) -> void:
+	_available_fixtures = available
 
 
 func clear_room_selection() -> void:
@@ -287,9 +294,7 @@ func _add_contestant_marker(id: StringName) -> Node3D:
 	var body := _box(Vector3(0, 0.25, 0), Vector3(0.26, 0.5, 0.26),
 			STATIONARY_COLOR, NO_ROOM, false, 0, marker)
 	body.name = "PickBody"
-	body.set_meta(&"target", &"contestant")
 	body.set_meta(&"contestant_id", id)
-	_interactive.append(body.get_child(1))
 	_tag_target(body, NO_ROOM, &"contestant")
 	var label := Label3D.new()
 	label.name = "Identity"
@@ -310,13 +315,20 @@ func _add_contestant_marker(id: StringName) -> Node3D:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.physical_keycode == KEY_ALT:
-		_highlight_all = event.pressed
+	if not event is InputEventKey:
+		return
+	if event.physical_keycode == KEY_ALT:
+		_highlight_held = event.pressed
+	elif event.keycode == KEY_H and event.pressed and not (
+			event.alt_pressed or event.ctrl_pressed or event.meta_pressed or event.shift_pressed):
+		if not event.echo:
+			_highlight_toggled = not _highlight_toggled
+		get_viewport().set_input_as_handled()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_highlight_all = false
+		_highlight_held = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -347,8 +359,10 @@ func _physics_process(_delta: float) -> void:
 			if get_viewport().gui_get_hovered_control() == null else {}
 	for mesh: MeshInstance3D in _interactive:
 		var body := mesh.get_parent() as StaticBody3D
-		var highlighted: bool = hovered.get("collider") == body or (
-				_highlight_all and mesh.is_visible_in_tree() and body.collision_layer != 0)
+		var fixture_rooms: Variant = _available_fixtures.get(body.get_meta(&"target", &"room"))
+		var available: bool = fixture_rooms == null or body.get_meta(&"room_id") in fixture_rooms
+		var highlighted: bool = available and mesh.is_visible_in_tree() and body.collision_layer != 0 \
+				and (_highlight_held or _highlight_toggled or hovered.get("collider") == body)
 		mesh.material_overlay = _highlight_material if highlighted else null
 	if not _pending_click:
 		return
