@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_test_routes()
 	_test_expansion()
 	_test_stairs()
+	_test_furniture()
 	if _failures == 0:
 		print("PASS: house cells, doorway constraints, shortest routes, and exit threshold")
 	quit(0 if _failures == 0 else 1)
@@ -139,6 +140,29 @@ func _test_stairs() -> void:
 			and Layout.rooms_are_adjacent(&"bedroom", &"reading_room")
 			and not Layout.rooms_are_adjacent(&"study", &"reading_room"),
 			"vertical adjacency and movement require an authored stair")
+
+
+func _test_furniture() -> void:
+	var occupied := {}
+	for id: StringName in Layout.OBSTACLES:
+		var furniture: Dictionary = Layout.OBSTACLES[id]
+		var floor: int = Layout.ROOMS[furniture.room].floor
+		var bounds: Rect2i = furniture.bounds
+		_check(bounds.has_area() and Layout.ROOMS[furniture.room].bounds.encloses(bounds),
+				"furniture footprint lies inside its room: %s" % id)
+		for row in range(bounds.position.y, bounds.end.y):
+			for column in range(bounds.position.x, bounds.end.x):
+				var cell := Vector3i(column, floor, row)
+				_check(not occupied.has(cell) and not Layout.is_walkable(cell)
+						and Layout.find_route(START, cell).is_empty(),
+						"furniture footprint is blocked without overlap: %s at %s" % [id, cell])
+				occupied[cell] = id
+	for door: Array in Layout.DOORS:
+		_check(Layout.can_step(door[0], door[1]) and Layout.can_step(door[1], door[0]),
+				"furniture leaves the doorway clear: %s" % [door])
+	for spot: Vector3i in [Vector3i(2, 0, -4), Vector3i(0, 1, -1)]:
+		_check(not Layout.find_route(Vector3i(0, 0, -2), spot).is_empty(),
+				"the Study book pickup still reaches the reading spot: %s" % spot)
 
 
 func _check(passed: bool, description: String) -> void:

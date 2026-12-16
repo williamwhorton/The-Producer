@@ -19,8 +19,8 @@ godot --path game
 ```
 
 1. The window opens to **The Producer / PREPARATION / SIMULATION STOPPED**, with the
-   furnished Parlor and Study in front and a provisional Bedroom (purple) and
-   Bathroom (blue) behind them. Look for the doorway gaps and marked **EXIT**
+   Parlor and Study in front and a provisional Bedroom (bed and wardrobe) and
+   Bathroom (tub, sink, and toilet) behind them. Look for the doorway gaps and marked **EXIT**
    in the near Study wall, and **STAIRS UP** at the back of the Bedroom.
    Inspect the house and **Cast dossiers** before anyone arrives. The clock and
    live camera markers appear only after **Start skirmish**.
@@ -79,7 +79,8 @@ Preparations cannot be added or removed during play; relaunch for a fresh setup.
 1. Start the skirmish, pause, select the **Study** floor, and use the lower-right floor selector
    to choose **Upper floor**. Only the Reading Room and its stair flight
    are displayed. **Mic · Study** stays in the footer, and the Study
-   contextual menu closes. Click the reading chair for its contextual label
+   contextual menu closes. The Reading Room has a chair and bookcase.
+   Click the reading chair for its contextual label
    and to retune the mic to **Reading Room**. Switch back to **Ground floor**:
    the mic remains upstairs until you click a ground-floor target.
 2. With the default seed and no orders, `test_b` takes a book at tick 125,
@@ -98,6 +99,10 @@ Preparations cannot be added or removed during play; relaunch for a fresh setup.
    acoustic and intervention inputs as well as the actual unmodified seed-21
    preview. Stair adjacency uses the same qualitative audio rules as doors
    ([details](simulation/README.md#house-layout-and-routing-29)).
+
+The Bedroom and Bathroom furniture and upstairs bookcase are scenery (#145).
+Click exposed floor to focus those rooms; the scenery itself has no contextual
+actions or Alt highlight. Contestants still get their books from the Study.
 
 ### Live prepared effects (#42, #122)
 

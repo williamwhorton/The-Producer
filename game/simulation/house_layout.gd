@@ -30,7 +30,14 @@ const OBSTACLES := {
 	&"table": {"room": &"parlor", "bounds": Rect2i(-4, -1, 3, 1)},
 	&"bookshelf": {"room": &"study", "bounds": Rect2i(1, -2, 3, 1)},
 	&"desk": {"room": &"study", "bounds": Rect2i(1, -1, 3, 1)},
+	# Keep the Bedroom's doorway aisle and the two stair-run cells open.
+	&"bed": {"room": &"bedroom", "bounds": Rect2i(1, -5, 1, 2)},
+	&"wardrobe": {"room": &"bedroom", "bounds": Rect2i(0, -5, 1, 1)},
+	&"bathtub": {"room": &"bathroom", "bounds": Rect2i(-3, -5, 1, 2)},
+	&"toilet": {"room": &"bathroom", "bounds": Rect2i(-1, -5, 1, 1)},
+	&"sink": {"room": &"bathroom", "bounds": Rect2i(-2, -5, 1, 1)},
 	&"reading_chair": {"room": &"reading_room", "bounds": Rect2i(0, -2, 1, 1)},
+	&"reading_bookcase": {"room": &"reading_room", "bounds": Rect2i(-1, -3, 1, 1)},
 }
 const _DIRECTIONS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 

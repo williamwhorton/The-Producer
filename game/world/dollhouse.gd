@@ -421,6 +421,57 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	var desk := _rect_center(obstacles.desk.bounds)
 	_box(desk + Vector3(0, 0.31, 0), Vector3(1.31, 0.62, 0.61), oak, &"study")
 	_box(desk + Vector3(0, 0.66, 0), Vector3(1.55, 0.12, 0.83), pine, &"study")
+
+	var linen := Color("#d6ccc0")
+	_place_furniture(obstacles.bed, rooms, [
+		[Vector3(0, 0.14, 0), Vector3(0.84, 0.28, 1.84), oak], # frame
+		[Vector3(0, 0.35, 0), Vector3(0.80, 0.22, 1.76), linen], # mattress
+		[Vector3(0, 0.47, 0.24), Vector3(0.82, 0.06, 1.20), velvet], # quilt
+		[Vector3(0, 0.50, -0.62), Vector3(0.61, 0.09, 0.39), Color("#e9dfd0")],
+		[Vector3(0, 0.35, -0.88), Vector3(0.88, 0.70, 0.13), pine], # headboard
+	])
+	_place_furniture(obstacles.wardrobe, rooms, [
+		[Vector3(0, 0.56, -0.12), Vector3(0.72, 1.12, 0.62), oak],
+		[Vector3(-0.17, 0.58, 0.21), Vector3(0.31, 0.93, 0.06), pine],
+		[Vector3(0.17, 0.58, 0.21), Vector3(0.31, 0.93, 0.06), pine],
+		[Vector3(-0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
+		[Vector3(0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
+	])
+
+	var porcelain := Color("#c5d0ca")
+	var basin := Color("#78968f")
+	_place_furniture(obstacles.bathtub, rooms, [
+		[Vector3(0, 0.13, 0), Vector3(0.83, 0.26, 1.82), porcelain],
+		[Vector3(0, 0.27, 0), Vector3(0.60, 0.04, 1.58), basin],
+		[Vector3(-0.36, 0.35, 0), Vector3(0.12, 0.19, 1.82), porcelain],
+		[Vector3(0.36, 0.35, 0), Vector3(0.12, 0.19, 1.82), porcelain],
+		[Vector3(0, 0.35, -0.85), Vector3(0.62, 0.19, 0.12), porcelain],
+		[Vector3(0, 0.35, 0.85), Vector3(0.62, 0.19, 0.12), porcelain],
+		[Vector3(0, 0.49, -0.85), Vector3(0.12, 0.10, 0.13), Color("#677782")],
+	])
+	_place_furniture(obstacles.toilet, rooms, [
+		[Vector3(0, 0.32, -0.25), Vector3(0.57, 0.64, 0.28), porcelain], # cistern
+		[Vector3(0, 0.17, 0.10), Vector3(0.32, 0.34, 0.39), porcelain], # pedestal
+		[Vector3(0, 0.36, 0.11), Vector3(0.47, 0.17, 0.52), porcelain], # seat and bowl
+		[Vector3(0, 0.448, 0.13), Vector3(0.29, 0.008, 0.30), basin],
+	])
+	_place_furniture(obstacles.sink, rooms, [
+		[Vector3(0, 0.26, 0), Vector3(0.25, 0.52, 0.27), porcelain],
+		[Vector3(0, 0.54, 0), Vector3(0.66, 0.18, 0.54), porcelain],
+		[Vector3(0, 0.634, 0.03), Vector3(0.43, 0.008, 0.28), basin],
+		[Vector3(0, 0.69, -0.20), Vector3(0.10, 0.12, 0.11), Color("#677782")],
+	])
+
+	# This case dresses the room; the existing Study shelf is still the book source.
+	_place_furniture(obstacles.reading_bookcase, rooms, [
+		[Vector3(-0.28, 0.45, 0), Vector3(0.18, 0.90, 0.82), oak],
+		[Vector3(-0.11, 0.14, 0), Vector3(0.51, 0.11, 0.82), pine],
+		[Vector3(-0.11, 0.50, 0), Vector3(0.51, 0.09, 0.82), pine],
+		[Vector3(-0.11, 0.88, 0), Vector3(0.51, 0.10, 0.82), pine],
+		[Vector3(-0.15, 0.32, -0.18), Vector3(0.30, 0.25, 0.27), velvet],
+		[Vector3(-0.12, 0.31, 0.11), Vector3(0.31, 0.23, 0.25), Color("#b58952")],
+		[Vector3(-0.14, 0.69, 0.08), Vector3(0.33, 0.29, 0.39), Color("#657773")],
+	])
 	var chair: Dictionary = obstacles.reading_chair
 	var floor: int = rooms[chair.room].floor
 	var center := _rect_center(chair.bounds, floor)
@@ -430,6 +481,15 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	var back := _box(center + Vector3(0, 0.49, -0.29), Vector3(0.74, 0.54, 0.15),
 			velvet, chair.room, false, floor)
 	_tag_target(back, chair.room, &"reading_chair")
+
+
+func _place_furniture(obstacle: Dictionary, rooms: Dictionary, parts: Array) -> void:
+	var floor: int = rooms[obstacle.room].floor
+	var center := _rect_center(obstacle.bounds, floor)
+	# Match the existing desk: solid for picking, without a selectable target.
+	for part: Array in parts:
+		var offset: Vector3 = part[0]
+		_box(center + offset, part[1], part[2], obstacle.room, false, floor)
 
 
 func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
