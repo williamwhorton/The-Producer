@@ -84,7 +84,7 @@ A vignette might show one illustrative image, a brief account of a situation, an
 - The engine/rendering direction is **provisionally approved** in ADR-0002; no final title, detailed art pipeline, monetization or target platforms have been selected [OPEN].
 
 ## Season outcomes and stakes
-- **Persistent haunting [CONFIRMED objective]:** mere energy accumulation is not sufficient; the location must remain haunted independently of the production's ongoing intervention. The precise test for persistence is OPEN.
+- **Persistent haunting [CONFIRMED #45]:** at least one permanently resident ghost sustains itself and generates energy after the player and participants leave. Energy or autonomous activity alone does not establish a haunting.
 - **Operational continuity [CONFIRMED #7]:** the villainous producer evades detection afterward and repeats the scheme elsewhere; no separate viability gate.
 - **Survivor and death requirements [CONFIRMED #7]:** no mandatory survivor, winner or death quota; persistent haunting alone determines success.
 - **Credible contestant accounting [CONFIRMED narrative constraint]:** voluntary exits, enforced removals, deaths and unexplained absences must have meaningful consequences for witnesses, families, townspeople and/or investigators. Who knows what, and how it affects future operations, is OPEN.

@@ -1,6 +1,6 @@
 # Issue #23 — Supernatural emergence
 
-Creative Director approved the qualitative direction in discussion. Numerical rules and implementation remain open. #6 supplies the remaining entity behavior/counterplay details; #7 supplies outcome evaluation.
+Creative Director approved the qualitative direction in discussion. #36 and #37 implement prototype emergence and autonomous behavior. [#45 records the approved prototype anchoring and outcome rules](systems/season-outcomes-and-continuity.md); tuning remains provisional.
 
 ## Alternatives
 - Energy-only deterministic threshold: sustained fear crosses a threshold and spawns an entity. Simple but predictable and insensitive to beliefs and history.
@@ -11,7 +11,7 @@ Creative Director approved the qualitative direction in discussion. Numerical ru
 - Sustained emotional states and acute significant experiences contribute psychic energy. Fear is not the only contributor. Belief facilitates emergence; skeptical frightened contestants can still contribute.
 - Energy is a catalyst, not a consumable resource. It can dissipate as conditions change, but manifestations never spend it or weaken an entity merely through repetition.
 - Imprints preserve the qualitative influence of experiences, including locations, objects, people and relationships, beyond immediate emotional states.
-- Anchoring supports persistence independently of original causes. Repetition, significant events and attachments are possible routes. Dormant and continuously active persistent hauntings both qualify; distinguishing/scoring them is deferred.
+- Anchoring supports persistence independently of original causes. Sustained energy and significant events can strengthen it. A permanently resident ghost qualifies even while inactive (#45).
 - Every genuine supernatural event is caused by an entity already present. No independent residual phenomenon or pre-entity supernatural event system. Repetitive phenomena can be represented by limited-awareness entities.
 - Entities are autonomous participants analogous to contestants, with different capabilities and constraints, not random scare generators. Their actions use the same world-event/perception/appraisal pipeline as practical effects; cause remains private unless observable.
 - A deceased contestant may become a ghost retaining aspects of identity, memories, relationships and motivations. Death is neither necessary nor sufficient. No mandatory death quota.
@@ -26,6 +26,6 @@ Creative Director approved the qualitative direction in discussion. Numerical ru
 5. Production stops: a weakly anchored presence may fail to persist despite high prior activity; a sufficiently anchored presence may endure even as emotional input disappears.
 
 ## Minimal implementation candidate
-One house, one possible autonomous entity, a small set of existing world-event actions, simple seeded emergence probability informed by emotional conditions and belief, minimal contextual imprint and persistence representation. Demonstrate both emergence and non-emergence, independent action, non-consumption, and persistence distinct from activity. Exact entity behavior and countermeasure await #6; season outcome criteria await #7. No production implementation in this PR.
+The original proposal used one house, one possible autonomous entity, existing world-event actions, seeded emergence informed by emotional conditions and belief, a minimal contextual imprint and persistence distinct from activity. The later prototype slices use that scope; counterplay and permanent residency are distinct from the emergence roll.
 
 Defer multiple concurrent entities, elaborate ghost inheritance, rich imprint graphs, artifact systems, detailed spatial energy propagation, entity taxonomies, occult research, dormancy distinctions and scoring refinements until a playable core exists. Preserve the design direction without building speculative abstractions. Tune rates, thresholds and probabilities through playtesting.

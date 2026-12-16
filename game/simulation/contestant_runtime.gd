@@ -64,14 +64,15 @@ var _speech_actions: Dictionary[StringName, Dictionary] = {}
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
 		trusted_contacts: Dictionary = {}, stay_motivations: Dictionary = {},
 		exit_id: StringName = &"front", preparations: Dictionary = {},
-		observations: ObservationProjector = null, additional_reading_spots: Array[Vector3i] = []) -> void:
+		observations: ObservationProjector = null, additional_reading_spots: Array[Vector3i] = [],
+		anchor_threshold: int = SupernaturalEmergence.DEFAULT_ANCHOR_THRESHOLD) -> void:
 	_clock = clock
 	_exit_id = exit_id
 	_observations = observations if observations != null else ObservationProjector.new([], [])
 	for spot: Vector3i in additional_reading_spots:
 		if spot != _BOOKSHELF_ACCESS and spot not in _reading_spots:
 			_reading_spots.append(spot)
-	_emergence = SupernaturalEmergence.new(clock)
+	_emergence = SupernaturalEmergence.new(clock, anchor_threshold)
 	# Installed capabilities are supplied at setup; live commands cannot add them.
 	for room: StringName in preparations.get("thermostat_rooms", []):
 		if House.ROOMS.has(room):
@@ -116,6 +117,11 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 
 func _trace_state() -> void:
 	_clock._trace(&"contestant_state", {"active": _actors, "departed": _departed})
+
+
+## Simulation outcome for the scenario caller; not part of producer observations.
+func has_established_haunting() -> bool:
+	return _emergence._has_resident()
 
 
 func camera_snapshot() -> Dictionary:
@@ -255,6 +261,8 @@ func _step_entity() -> void:
 		reason = &"avoid_group"
 	elif tick < _next_knock_tick:
 		reason = &"quiet_interval"
+	elif not _emergence._can_manifest():
+		reason = &"energy_depleted"
 	else:
 		var cell: Vector3i = entity.get("imprint_cell", _actors[witnesses[0]].cell)
 		var event := {"kind": &"knock", "room": room, "cell": cell, "tick": tick}

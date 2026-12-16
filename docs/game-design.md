@@ -83,9 +83,9 @@ Architectural intent: game systems produce the event and determine consequences;
 No automated player-facing estimates of stress/fear/suspicion in the initial design; the player interprets source-authorized evidence. The player should infer conspiracy from actions and evidence. Private conversations outside surveillance should not magically appear in production reports.
 
 ## Outcomes and season resolution [MIXED]
-**Sole win objective [CONFIRMED #7]:** establish a persistent anchored entity after production ends. Otherwise fail. Fixed competition duration or no living contestants remaining ends the season; exact duration and persistence test open.
+**Sole win objective [CONFIRMED #7, #45]:** establish at least one permanently resident ghost that sustains itself and generates energy after the player and participants leave. A temporary ghost can act autonomously without establishing a haunting. See the [single-scenario outcome and evaluation rules](systems/season-outcomes-and-continuity.md). The prototype does not implement a scenario-ending clock or results screen.
 
-**Continuity/exposure direction [CONFIRMED]:** attempts to run future deceptive contests cannot ignore contestant fates, local rumor, witnesses, family concerns or external investigation. How the organization endures, conceals or fails after an operation remains OPEN; **no credible broadcast TV franchise is required**.
+**Continuity/exposure direction [CONFIRMED #20]:** participant fates and exposure may affect the current scenario. There is no broadcast, franchise, audience or reputation metric. Future locations and campaign progression are deferred.
 
 **Survivors and deaths [CONFIRMED #7]:** no mandatory survivor, winner or death quota.
 

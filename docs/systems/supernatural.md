@@ -25,7 +25,7 @@ Producer may need to preserve an entity from contestant banishment or prevent au
 - Entities are not required to behave strategically on behalf of the producer.
 
 ## Open decisions
-Specific drives, capabilities, countermeasures and extinction conditions (#6); numerical emergence and anchoring rules; persistence evaluation (#7). Keep the first playable implementation small.
+Final drives, capabilities, countermeasures, extinction conditions and balance remain open. See [#45's prototype anchoring and persistence evaluation](season-outcomes-and-continuity.md).
 ## Minimal autonomous behavior [CONFIRMED direction #6]
 Entities pursue their own simple motivations; fear is a possible consequence, not a universal goal. Individual capabilities and circumstances constrain choices. Reuse world events and contestant appraisal rather than arbitrary scares. Contestants independently investigate, avoid and attempt banishment; success depends on circumstances, not a scripted outcome. One entity and one countermeasure suffice for the first playable prototype. Specific drives, abilities, rituals and balancing are deferred to implementation/playtesting.
 
