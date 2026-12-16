@@ -138,8 +138,9 @@ func _test_seeded_emergence() -> void:
 			and unassisted.local_believers == 0,
 			"belief changes the chance, without changing the emotional contribution or seeded roll")
 	var creations := _events(hot, &"entity_emerged")
-	_check(hot.entity == {"emerged_tick": 4, "origin_room": PARLOR, "imprint_cell": PHONE}
-			and creations.size() == 1 and creations[0].tick == 4 and creations[0].details == hot.entity
+	_check(hot.entity.get("emerged_tick") == 4
+			and creations.size() == 1 and creations[0].tick == 4
+			and creations[0].details == {"emerged_tick": 4, "origin_room": PARLOR, "imprint_cell": PHONE}
 			and unexplained.entity.get("emerged_tick", 0) != 4
 			and miss.energy[3] == hot.energy[3] and miss.entity.is_empty(),
 			"only the successful seeded check creates an entity; the same pressure can produce none")

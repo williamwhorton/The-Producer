@@ -351,7 +351,8 @@ for same-seed replay at 2×, localized contribution and no observation leaks.
 ## Autonomous manifestation (#37)
 
 The first entity tries to repel a lone occupant in its origin room, but
-keeps quiet around groups or in an empty room. Its only action is a knock at
+keeps quiet around groups or in an empty room. Before permanence, it also
+needs positive energy in that room from the previous tick. Its only action is a knock at
 the imprinted cell, or at the lone occupant's cell when no startle left an
 imprint. The four-tick minimum between knocks is provisional. The entity never
 moves through the house or responds to producer commands.
@@ -379,6 +380,24 @@ checks the group and empty-room constraints,
 same-seed replay at 2×, and sound coverage. The scene fixture exercises the
 live cue through the configured preview. These tests cover G-05, G-06 and
 the approved S-03 direction.
+
+## Permanent residency (#45)
+
+`ContestantRuntime.has_established_haunting()` returns the binary simulation
+outcome. The existing headless trace can inspect changes to anchoring; camera,
+audio and History still receive only authorized evidence. See the [design rules
+and provisional tuning](../../docs/systems/season-outcomes-and-continuity.md).
+
+```sh
+godot --headless --path game --script res://tests/haunting_outcome.gd
+```
+
+Seed 1 produces a temporary ghost at tick 4 and an autonomous knock at tick 7.
+The fixture with threshold 4 becomes permanent at tick 8; the fixture with default
+threshold 24 stays temporary and regresses after comfort is restored. After two
+voluntary exits and 64 vacant ticks, the temporary ghost has zero energy and
+fails the outcome check; the quiet resident stays capable and gains 64 net
+energy with no orders or participant input.
 
 ## Contestant counterplay (#38)
 

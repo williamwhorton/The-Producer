@@ -1,21 +1,61 @@
 # Operation outcomes and continuity
 
-## Approved direction (#7)
-The sole victory condition is a genuine persistent haunting: at least one entity remains sufficiently anchored after production ends. Otherwise the season fails. Activity or energy alone is insufficient. Death is neither required nor sufficient; no survivor or body-count gate.
+## Approved single-scenario outcome (#45, building on #7)
 
-The competition is a lure for a villainous conspiracy. The producer is assumed to evade detection afterward and can repeat the scheme at another property regardless of outcome. Exposure, suspicion, departures and deaths may affect contestants and the current operation, but are not separate victory conditions or campaign-ending failures. No reputation, law-enforcement, cover-up or operational-viability subsystem.
+The sole victory condition is a genuine persistent haunting: at least one
+permanently resident ghost sustains itself and generates energy after the player
+and participants leave. Autonomous knocks and high energy can occur with a
+temporary ghost and do not establish a haunting. A quiet resident still
+qualifies. No death, survivor or body-count requirement applies.
 
-A fixed competition duration ends the season, or it ends early when no living contestants remain in the house. Exact duration, anchoring test and voluntary early termination remain open. Dormant and active persistent entities both qualify.
+### Prototype rules and tuning
 
-## Contestant fates
-Distinguish voluntary departure, attempted escape, rule-related removal, death, disappearance and survival as applicable. Exact removal mechanics and narrative details remain open. Actual fate and observed knowledge are distinct. The original story's specific prize, duration and witness outcomes remain illustrative, not mandates.
+- Seeded emergence is unchanged. A newly emerged ghost starts at zero anchoring.
+  It can manifest on a later tick using positive energy already accounted for
+  in its origin room. Knocks spend no energy and still follow the territorial
+  rules for witnesses, cooldown and ward suppression. At zero energy a temporary
+  ghost is inactive until energy returns; this prototype does not model extinction.
+- At the end of each subsequent tick, use the origin room's energy after decay
+  and input. With positive energy, an acute input of at least **4** in that room
+  gives **+3** anchoring. This input is the existing sum of witnessed startle
+  intensities for that tick. Otherwise, positive energy and any current local
+  participant stress give **+1**. Without either qualifying condition, anchoring
+  loses **2**, floored at zero: leaving or recovering to zero stress can weaken
+  an anchor even if stored energy remains. No new participant response is needed.
+- The score is bounded at the configurable scenario-runtime threshold
+  (provisional default **24**). Reaching it latches permanence in memory for
+  the current scenario. Ordinary recovery, departure and temporary suppression
+  cannot undo it.
+- Starting on the next tick, a permanent ghost adds **2** to its origin room
+  each tick regardless of occupancy, ward or visible activity. It is no longer
+  dependent on available energy to act. The existing decay of one per nonempty
+  room still applies, so a vacant resident's room starting above zero gains
+  **1 net per tick**. Energy has no gameplay cap; addition saturates only at the
+  signed integer representation limit.
 
-## Verification
-- Persistent anchored entity after interventions cease: success, including a dormant entity.
-- Intense temporary activity without persistence: failure.
-- No deaths or all contestants dead: neither determines success independently.
-- Discovery of deception can disrupt the current attempt but does not block a subsequent operation.
-- Fixed duration or absence of living occupants terminates the season.
-- Subsequent operation can begin without inherited artifacts.
+### Evaluation and limits
 
-Detailed scoring and narrative consequences are deferred until a playable game exists.
+The simulation-only `has_established_haunting()` result is true once the ghost
+becomes permanent. It does not advance time, drive scenario termination or feed
+the live observation UI. The seeded headless test uses real voluntary departures
+triggered by fixture-supplied staging evidence, then advances the same runtime
+**64 ticks** after the last departure with no orders or participant input. It
+compares a temporary ghost against a resident, checking the outcome, ability
+to manifest given an eligible witness, and energy accounting. The house remains
+quiet during the empty interval because there is no eligible witness.
+
+Duration, voluntary scenario termination, results presentation, save/load and
+campaign transitions are outside this slice. Ghost origins, permanent removal,
+multiple ghosts, propagation and final balance are deferred.
+
+## Participant fates and continuity
+
+Distinguish voluntary departure, attempted escape, rule-related removal, death,
+disappearance and survival where the scenario supports them. Actual fate and
+observed knowledge are distinct. The original story's prize, duration and
+witness outcomes remain illustrative.
+
+Under #20, each location has a separate scenario and cover story; a televised
+show, franchise and reputation metric are outside that premise. Local fates and
+exposure are not independent victory conditions. Future locations do not require
+inherited artifacts.
