@@ -71,7 +71,7 @@ pilot_lock = runner.pilot_lock
 refuse_active_work = runner.refuse_active_work
 
 
-def run_one(args, project, recheck, execute, *, claim_from="Ready"):
+def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_before_block=None):
     issue = args.issue
     claimed = False
 
@@ -103,6 +103,9 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready"):
         print(f"Runner failed for #{issue}: {error}. Inspect retained state/logs, PR and worktrees; do not retry automatically.",
               file=sys.stderr)
         current = project.status(issue)
+        if current == "In Progress" and verify_before_block is not None:
+            verify_before_block(issue)
+            current = project.status(issue)
         if current == "In Progress":
             project.post(issue, "Blocked")
             require_status(project, issue, "Blocked", pending="In Progress")

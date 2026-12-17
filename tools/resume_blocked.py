@@ -133,6 +133,16 @@ def refuse_prs(repo, issue, branch):
         raise runner.Blocked(reason)
 
 
+def refuse_hidden_index_entries(dev):
+    entries = runner.run_cmd(["git", "--no-optional-locks", "ls-files", "-v", "-z"],
+                             dev, strip_output=False)
+    # ls-files -v uses S for skip-worktree and lowercase tags for assume-unchanged.
+    for entry in entries.split("\0"):
+        if entry and (entry[0] == "S" or entry[0].islower()):
+            raise runner.Blocked(f"Retained index flags can hide changes to {entry[2:]!r}; "
+                                 "inspect and reconcile the checkout before continuing.")
+
+
 def checkout_snapshot(repo, issue, branch, dev):
     if dev.parent != repo.parent or not re.fullmatch(
             rf"{re.escape(repo.name)}-agent-{issue}-.+", dev.name):
@@ -194,12 +204,11 @@ def checkout_snapshot(repo, issue, branch, dev):
         raise runner.Blocked("Current main or the published issue branch is not a verified ancestor "
                              "of retained HEAD. Reconcile separately without discarding edits.") from error
 
+    refuse_hidden_index_entries(dev)
     diff = ("diff", "--no-ext-diff", "--no-textconv")
     if (git(dev, *diff, "--name-only", main, "--", *POLICY_PATHS)
             or git(dev, *diff, "--cached", "--name-only", main, "--", *POLICY_PATHS)
             or git(dev, *diff, "--name-only", main, head, "--", *POLICY_PATHS)
-            or any(not item.startswith("H ") for item in git(
-                dev, "ls-files", "-v", "--", *POLICY_PATHS).splitlines())
             or git(dev, "ls-files", "--others", "--", *POLICY_PATHS)):
         raise runner.Blocked("Retained OpenCode policy or agent instructions differ from trusted main.")
     if git(dev, "ls-files", "--unmerged"):
@@ -288,6 +297,7 @@ def resume(args, repo, run_home, project):
         pr = runner.pr_details(branch, issue, repo)
         sha = pr["headRefOid"]
         runner.write_state(state_file, pr=pr["url"], head_sha=sha)
+        refuse_hidden_index_entries(dev)
         if (pr.get("isCrossRepository") is not False or git(dev, "rev-parse", "HEAD") != sha
                 or git(dev, "status", "--porcelain", "--untracked-files=all")):
             raise runner.Blocked("Review requires the same-repository PR at retained HEAD with no pending edits.")
@@ -317,7 +327,18 @@ def resume(args, repo, run_home, project):
                                reason=str(exc) or "Interrupted; inspect retained artifacts.")
             raise
 
-    return run_ready.run_one(args, project, recheck, recorded_execute, claim_from="Blocked")
+    def verify_before_block(number):
+        try:
+            refuse_prs(repo, number, branch)
+        except (runner.Blocked, board.ReadError, selector.SelectionError, OSError, ValueError,
+                AttributeError, KeyError, TypeError) as error:
+            raise run_ready.BoardError(
+                f"#{number}: cannot confirm there is no PR ({error}). Preserving Project status; "
+                "verify the PR and use existing PR recovery if one exists."
+            ) from error
+
+    return run_ready.run_one(args, project, recheck, recorded_execute, claim_from="Blocked",
+                             verify_before_block=verify_before_block)
 
 
 def main(argv=None):

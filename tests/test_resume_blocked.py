@@ -76,6 +76,10 @@ class RecoveryTests(unittest.TestCase):
         self.verdict = "APPROVE"
         self.interrupt_build = False
         self.usage_failure = False
+        self.fail_after_opening_pr = False
+        self.pr_lookup_failure = False
+        self.build_started = False
+        self.hide_edit_after_build = False
         self.withdraw_on_claim = False
         self.change_pr_after_review = False
         self.original_command = recovery.runner.run_cmd
@@ -115,11 +119,17 @@ class RecoveryTests(unittest.TestCase):
         return {"number": 100, "url": self.repo_url + "/pull/100", "headRefName": self.branch,
                 "headRefOid": self.pr_sha, "isCrossRepository": False}
 
+    def list_branch_prs(self, command, repo):
+        if self.pr_lookup_failure and self.build_started:
+            raise recovery.runner.Blocked("PR lookup failed")
+        return self.pr_history
+
     def agent(self, command, cwd, log, timeout):
         role = command[command.index("--agent") + 1]
         self.calls.append((command, cwd))
         self.assertIn(self.model, command)
         if role == "build":
+            self.build_started = True
             self.assertEqual(cwd, self.dev)
             self.assertEqual(self.card, "In Progress")
             self.assertEqual(self.git(cwd, "rev-parse", "HEAD"), self.head)
@@ -134,6 +144,13 @@ class RecoveryTests(unittest.TestCase):
             self.git(cwd, "add", "tracked", "untracked")
             self.git(cwd, "commit", "-m", "resume fixture")
             self.pr_sha = self.git(cwd, "rev-parse", "HEAD")
+            self.pr_history = [{"number": 100}]
+            if self.fail_after_opening_pr:
+                raise recovery.runner.Blocked("OpenCode exited 1 after opening the PR")
+            if self.hide_edit_after_build:
+                self.git(cwd, "update-index", "--assume-unchanged", "tracked")
+                (cwd / "tracked").write_text("outside the PR\n")
+                self.assertEqual(self.git(cwd, "status", "--porcelain"), "")
             self.card = "In Review"
         else:
             self.assertEqual(role, "producer-reviewer")
@@ -155,7 +172,7 @@ class RecoveryTests(unittest.TestCase):
             patch.object(recovery.runner, "preflight", return_value=self.details),
             patch.object(recovery.runner, "issue_details", return_value=self.details),
             patch.object(recovery.runner, "existing_prs"),
-            patch.object(recovery.runner, "json_cmd", return_value=self.pr_history),
+            patch.object(recovery.runner, "json_cmd", side_effect=self.list_branch_prs),
             patch.object(recovery.runner, "pr_details", side_effect=self.get_pr),
             patch.object(recovery.runner, "fetch_pr_head", side_effect=lambda repo, pr: pr["headRefOid"]),
             patch.object(recovery.runner, "run_agent", side_effect=self.agent),
@@ -219,6 +236,63 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(first["phase"], second["phase"], "blocked")
         self.assertEqual(self.git(self.dev, "rev-parse", "HEAD"), self.head)
         self.assertEqual((self.dev / "untracked").read_text(), "keep the new file\n")
+        self.assert_artifacts_retained()
+
+    def test_build_failure_after_opening_pr_preserves_card_for_pr_workflow(self):
+        self.fail_after_opening_pr = True
+        code, out = self.cli("--approve-resume", self.preview())
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(self.pr_history, [{"number": 100}])
+        self.assertEqual(self.card, "In Progress", out)
+        self.assertIn("PR recovery", out)
+        self.assertEqual(self.status_writes, ["In Progress"])
+        self.assertEqual(self.attempt_states()[0]["phase"], "blocked")
+        self.assert_artifacts_retained()
+
+    def test_failed_pr_lookup_preserves_card_after_build_failure(self):
+        self.pr_lookup_failure = True
+        self.usage_failure = True
+        code, out = self.cli("--approve-resume", self.preview())
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(self.card, "In Progress", out)
+        self.assertIn("PR lookup failed", out)
+        self.assertIn("PR recovery", out)
+        self.assertEqual(self.status_writes, ["In Progress"])
+        self.assert_artifacts_retained()
+
+    def test_index_flags_refuse_preview_and_existing_authorization(self):
+        path = self.dev / "committed"
+        original = path.read_text()
+        token = self.preview()
+        for flag in ("assume-unchanged", "skip-worktree"):
+            with self.subTest(flag=flag):
+                self.git(self.dev, "update-index", f"--{flag}", path.name)
+                path.write_text("hidden retained edit\n")
+                self.assertNotIn(path.name, self.git(self.dev, "status", "--porcelain"))
+                self.assertNotIn(path.name, self.git(self.dev, "diff", "--name-only"))
+                for mode in (("--dry-run",), ("--approve-resume", token)):
+                    code, out = self.cli(*mode)
+                    self.assertEqual(code, 2, out)
+                    self.assertIn("index flags", out)
+                    self.assertIn(path.name, out)
+                self.assertEqual(path.read_text(), "hidden retained edit\n")
+                path.write_text(original)
+                self.git(self.dev, "update-index", f"--no-{flag}", path.name)
+        self.assertEqual(self.status_writes, [])
+        self.assertEqual(self.attempt_states(), [])
+
+    def test_index_flags_after_build_prevent_review_and_preserve_edit(self):
+        self.hide_edit_after_build = True
+        code, out = self.cli("--approve-resume", self.preview())
+        self.assertEqual(code, 1, out)
+        self.assertIn("index flags", out)
+        self.assertEqual(self.card, "In Review")
+        self.assertEqual(self.status_writes, ["In Progress"])
+        state, = self.attempt_states()
+        self.assertEqual(state["phase"], "blocked")
+        self.assertEqual(state["head_sha"], self.pr_sha)
+        self.assertFalse(any("--agent" in argv and "producer-reviewer" in argv for argv, _ in self.calls))
+        self.assertEqual((self.dev / "tracked").read_text(), "outside the PR\n")
         self.assert_artifacts_retained()
 
     def test_stale_or_conflicting_state_and_remote_refuse(self):
