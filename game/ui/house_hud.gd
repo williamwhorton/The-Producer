@@ -271,6 +271,7 @@ func show_pending(orders: Dictionary[int, String]) -> void:
 	_pending.disabled = orders.is_empty()
 	if orders.is_empty():
 		$TimeControls/Orders.button_pressed = false
+	$TimeControls/Orders.text = "Orders (%d)" % orders.size()
 	$TimeControls/Orders.visible = not orders.is_empty()
 	_update_cancel()
 

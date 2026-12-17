@@ -22,6 +22,9 @@ func _run() -> void:
 	await scene_changed
 	_bind_scene()
 	await _prepare_and_start()
+	if _failures != 0:
+		quit(1)
+		return
 	await _check_aftermath()
 	await _new_skirmish()
 	await _check_abandonment()
@@ -30,7 +33,7 @@ func _run() -> void:
 	await _advance_to_victory()
 	await _check_victory_results()
 	if _failures == 0:
-		print("PASS: default skirmish wins at tick 37; pending and new orders rejected; aftermath, pause, results, abandonment and reset")
+		print("PASS: paused dropdown orders queue and execute; victory at tick 37; aftermath, results, abandonment and reset")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -53,16 +56,34 @@ func _prepare_and_start() -> void:
 		quit(1)
 		return
 	await _click_control("TimeControls/Pause")
-	for room: StringName in FLOOR_POINTS:
-		await _pick_room(room)
-		await _choose_action(&"hot")
+	await _pick_room(&"parlor")
+	await _choose_action(&"hot")
+	var orders: Button = _hud.get_node("TimeControls/Orders")
+	var pending: OptionButton = _hud.get_node("OrdersPanel/List/Pending")
+	_check(orders.text == "Orders (1)" and pending.item_count == 1
+			and pending.get_item_text(0) == "Parlor: Set hot",
+			"the first confirmation queues the thermostat order")
+	await _pick_room(&"study")
+	await _choose_action(&"hot")
+	_check(orders.text == "Orders (2)" and pending.item_count == 2
+			and pending.get_item_text(0) == "Parlor: Set hot"
+			and pending.get_item_text(1) == "Study: Set hot"
+			and pending.get_item_id(0) != pending.get_item_id(1),
+			"the second confirmation visibly adds a separate order")
+	await _screenshot("two-orders")
 	await _pick_room(&"parlor")
 	await _choose_action(&"ring")
 	await _choose_action(&"pop_bulb")
+	_check(orders.text == "Orders (4)" and pending.get_item_text(2) == "Parlor: Ring phone"
+			and pending.get_item_text(3) == "Parlor: Pop bulb",
+			"changing the dropdown selection also adds orders without reselecting the room")
 	await _pick_room(&"study")
 	await _choose_action(&"pop_bulb")
 	_main._process(STEP * 50)
-	_check(_main._clock.current_tick() == 0 and _main._pending_orders.size() == 5,
+	_check(_main._clock.current_tick() == 0 and orders.text == "Orders (5)"
+			and pending.item_count == 5
+			and _main._runtime.thermostat_setting(&"parlor") == Runtime.Temperature.COMFORTABLE
+			and _main._runtime.bulb_status(&"parlor") == Runtime.Bulb.READY,
 			"manual pause keeps all five initial orders pending")
 	await _click_control("TimeControls/Pause")
 
@@ -77,6 +98,13 @@ func _advance_to_victory() -> void:
 		_late_ticket = _main._runtime.queue_temperature(&"study", Runtime.Temperature.COLD))
 	for tick in range(1, 37):
 		_main._process(STEP)
+		if tick == 1:
+			_check(_main._runtime.thermostat_setting(&"parlor") == Runtime.Temperature.HOT
+					and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT
+					and _main._runtime.bulb_status(&"parlor") == Runtime.Bulb.SPENT
+					and _main._runtime.bulb_status(&"study") == Runtime.Bulb.SPENT
+					and not _hud.get_node("TimeControls/Orders").visible,
+					"the queued thermostat and bulb effects execute on the first resumed tick")
 		if tick == 10:
 			_check(_main._runtime._emergence._can_manifest()
 					and _main._runtime.outcome() == Runtime.Outcome.ACTIVE,
@@ -203,8 +231,17 @@ func _choose_action(action: StringName) -> void:
 	var choices: OptionButton = _hud.get_node("Interventions/Action")
 	for index in choices.item_count:
 		if choices.get_item_metadata(index) == action:
-			choices.get_popup().index_pressed.emit(index)
-			await _click_control("Interventions/Confirm")
+			await _click_control("Interventions/Action")
+			var popup := choices.get_popup()
+			if not _check(popup.visible, "dropdown opens for " + action):
+				return
+			# The default popup has equally sized text rows and no separators.
+			var offset := Vector2(popup.size.x / 2.0,
+					popup.size.y * (index + 0.5) / choices.item_count)
+			await _click(Vector2(popup.position) + offset)
+			if _check(not popup.visible and choices.get_selected_metadata() == action,
+					"dropdown selects " + action):
+				await _click_control("Interventions/Confirm")
 			return
 	_check(false, "missing action: " + action)
 
@@ -218,19 +255,34 @@ func _click_control(path: NodePath) -> void:
 
 
 func _click(position: Vector2) -> void:
-	_click_at(position)
+	var motion := InputEventMouseMotion.new()
+	motion.position = position
+	motion.global_position = position
+	root.push_input(motion, true)
+	_mouse_button(position, true)
+	await process_frame
+	_main._process(0.0)
+	_mouse_button(position, false)
 	await physics_frame
 	await physics_frame
+	await process_frame
+	_main._process(0.0)
 	await process_frame
 
 
 func _click_at(position: Vector2) -> void:
 	for pressed: bool in [true, false]:
-		var event := InputEventMouseButton.new()
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.position = position
-		event.pressed = pressed
-		root.push_input(event, true)
+		_mouse_button(position, pressed)
+
+
+func _mouse_button(position: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	event.position = position
+	event.global_position = position
+	event.pressed = pressed
+	root.push_input(event, true)
 
 
 func _screenshot(label: String) -> void:
@@ -241,7 +293,8 @@ func _screenshot(label: String) -> void:
 	_check(root.get_texture().get_image().save_png(path) == OK, "saved " + path)
 
 
-func _check(passed: bool, description: String) -> void:
+func _check(passed: bool, description: String) -> bool:
 	if not passed:
 		_failures += 1
 		push_error("FAIL: " + description)
+	return passed
