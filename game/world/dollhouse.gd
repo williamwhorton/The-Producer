@@ -12,6 +12,7 @@ const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
 const FLOOR_HEIGHT := 2.0
 const STAIR_RISE_FRACTION := 0.75 # The final half-cell is the flat upper landing.
+const EffectSounds = preload("res://world/effect_sounds.gd")
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
@@ -26,9 +27,10 @@ var _selected := NO_ROOM
 var _pending_click := false
 var _click_position := Vector2.ZERO
 var _sound_time_left: Dictionary[StringName, float] = {}
-var _sound_floors: Dictionary[StringName, int] = {}
 var _flash_time_left := 0.0
-var _flash_floor := 0
+var _effect_audio_muted := false
+var _flashes_reduced := false
+var _apparitions: Array[MeshInstance3D] = []
 var _interactive: Array[MeshInstance3D] = []
 var _available_fixtures: Dictionary = {}
 var _highlight_held := false
@@ -40,6 +42,10 @@ var _highlight_material := StandardMaterial3D.new()
 @onready var _sound_labels := {
 	&"telephone_ring": $RingCue, &"bulb_pop": $PopCue,
 }
+@onready var _effect_players := {
+	&"telephone_ring": $RingAudio, &"bulb_pop": $PopAudio,
+	&"knock": $KnockAudio, &"floorboard_creak": $CreakAudio,
+}
 
 
 func _ready() -> void:
@@ -48,7 +54,8 @@ func _ready() -> void:
 	_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_highlight_material.albedo_color = Color(1.0, 0.83, 0.50, 0.32)
-	$PopAudio.stream = _preview_pop_sound()
+	for kind: StringName in _effect_players:
+		_effect_players[kind].stream = EffectSounds.create(kind)
 
 
 func show_plan(plan: Dictionary) -> void:
@@ -94,6 +101,10 @@ func show_plan(plan: Dictionary) -> void:
 
 
 func show_floor(floor: int) -> void:
+	if floor != _displayed_floor:
+		# Transient visual cues are not banked for a later camera visit.
+		_sound_time_left.clear()
+		_flash_time_left = 0.0
 	_camera.position.y += (floor - _displayed_floor) * FLOOR_HEIGHT
 	_displayed_floor = floor
 	for level: int in _floor_views:
@@ -116,6 +127,7 @@ func show_preparation_site(target: StringName, room: StringName, cell: Vector3i)
 		_mesh_box(_floor_views[cell.y], _cell_center(cell) + Vector3.UP * fixture[2],
 				fixture[0], fixture[1])
 		return
+	# The fixture shares the observed room's lighting state.
 	var body := _box(_cell_center(cell) + Vector3.UP * fixture[2], fixture[0], fixture[1],
 			room, false, cell.y)
 	_tag_target(body, room, target)
@@ -217,22 +229,47 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 	# cell, even if several ticks elapsed before this rendered frame.
 	for event: Dictionary in events:
 		var label: Label3D = _sound_labels.get(event.kind)
-		if label != null and event.get("location", {}).has("cell"):
-			var source := _cell_center(event.location.cell) + Vector3.UP * 1.55
+		if label != null:
+			_sound_time_left.erase(event.kind)
+		var cell: Variant = event.get("location", {}).get("cell")
+		if label != null and cell is Vector3i and cell.y == _displayed_floor:
+			var source := _cell_center(cell) + Vector3.UP * 1.55
 			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
-			_sound_floors[event.kind] = event.location.cell.y
 			if event.kind == &"bulb_pop":
 				label.position.y += 0.35
-		if event.kind in [&"bulb_pop", &"sharp_pop"]:
-			$PopAudio.play()
+		elif event.kind == &"sharp_pop":
+			_sound_time_left.erase(&"bulb_pop")
+		# The selected microphone plays a mono feed. No camera-relative
+		# panning, including for an unattributed adjacent or house-wide sound.
+		var kind: StringName = &"bulb_pop" if event.kind == &"sharp_pop" else event.kind
+		var player: AudioStreamPlayer = _effect_players.get(kind)
+		if player != null and not _effect_audio_muted:
+			player.play()
 	_show_effects_on_floor()
 
 
 func clear_sound_cues() -> void:
 	_sound_time_left.clear()
-	update_sound_cues(0.0, [])
-	$PopAudio.stop()
+	_show_effects_on_floor()
+	stop_effect_audio()
+
+
+func stop_effect_audio() -> void:
+	for player: AudioStreamPlayer in _effect_players.values():
+		player.stop()
+
+
+func set_effect_audio_muted(muted: bool) -> void:
+	_effect_audio_muted = muted
+	if muted:
+		stop_effect_audio()
+
+
+func set_flashes_reduced(reduced: bool) -> void:
+	_flashes_reduced = reduced
+	_flash_time_left = 0.0
+	_show_effects_on_floor()
 
 
 func show_room_lighting(observed: Array[Dictionary]) -> void:
@@ -250,42 +287,46 @@ func show_room_lighting(observed: Array[Dictionary]) -> void:
 
 func update_bulb_flash(delta: float, events: Array[Dictionary]) -> void:
 	_flash_time_left = maxf(0.0, _flash_time_left - delta)
-	# Use captured events rather than only the latest tick; fast-forwarding
-	# several ticks in one frame must not swallow a flash.
-	if not events.is_empty():
-		$BulbFlash.position = _cell_center(events.back().location.cell) + Vector3.UP * 1.35
-		_flash_floor = events.back().location.cell.y
-		_flash_time_left = FLASH_SECONDS
+	if not _flashes_reduced:
+		for event: Dictionary in events:
+			var cell: Vector3i = event.location.cell
+			if cell.y == _displayed_floor:
+				$BulbFlash.position = _cell_center(cell) + Vector3.UP * 1.35
+				_flash_time_left = FLASH_SECONDS
 	_show_effects_on_floor()
 
 
 func _show_effects_on_floor() -> void:
 	for kind: StringName in _sound_labels:
-		_sound_labels[kind].visible = _sound_time_left.get(kind, 0.0) > 0.0 \
-				and _sound_floors[kind] == _displayed_floor
-	$BulbFlash.visible = _flash_time_left > 0.0 and _flash_floor == _displayed_floor
+		_sound_labels[kind].visible = _sound_time_left.get(kind, 0.0) > 0.0
+	$BulbFlash.visible = _flash_time_left > 0.0
+
+
+func show_apparitions(observed: Array[Dictionary]) -> void:
+	for shape: MeshInstance3D in _apparitions:
+		shape.hide()
+		shape.queue_free()
+	_apparitions.clear()
+	for entry: Dictionary in observed:
+		var cell: Vector3i = entry.location.cell
+		# An observed figure in the scene, with ordinary depth testing and no
+		# label, pick target, overlay, light emission or location marker.
+		var shape := MeshInstance3D.new()
+		var silhouette := CapsuleMesh.new()
+		silhouette.radius = 0.19
+		silhouette.height = 1.24
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color("#4d555e")
+		silhouette.material = material
+		shape.mesh = silhouette
+		shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shape.position = _cell_center(cell) + Vector3.UP * 0.62
+		_floor_views[cell.y].add_child(shape)
+		_apparitions.append(shape)
 
 
 func _room_lit_color(room: StringName, color: Color) -> Color:
 	return color.darkened(1.0 - DIMMED_FLOOR_FACTOR) if room in _dimmed_rooms else color
-
-
-func _preview_pop_sound() -> AudioStreamWAV:
-	# Short placeholder transient, generated without touching simulation RNG.
-	const SAMPLE_RATE := 22050
-	const SAMPLE_COUNT := 1764
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 122
-	var pcm := PackedByteArray()
-	pcm.resize(SAMPLE_COUNT * 2)
-	for index in SAMPLE_COUNT:
-		var decay := exp(-9.0 * index / SAMPLE_COUNT)
-		pcm.encode_s16(index * 2, roundi(rng.randf_range(-1.0, 1.0) * decay * 19000))
-	var sound := AudioStreamWAV.new()
-	sound.format = AudioStreamWAV.FORMAT_16_BITS
-	sound.mix_rate = SAMPLE_RATE
-	sound.data = pcm
-	return sound
 
 
 func _add_contestant_marker(id: StringName) -> Node3D:

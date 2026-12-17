@@ -10,6 +10,8 @@ signal drawer_opened
 signal dossier_requested
 signal setup_dossier_requested(id: StringName)
 signal skirmish_started
+signal effect_audio_muted(muted: bool)
+signal flashes_reduced(reduced: bool)
 
 const HousePreview = preload("res://observation/house_preview.gd")
 const CAPTION_SECONDS := 1.5
@@ -44,6 +46,9 @@ func _ready() -> void:
 	$Interventions/Dossier.pressed.connect(dossier_requested.emit)
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
 	$PreparationControls/Start.pressed.connect(skirmish_started.emit)
+	$EffectOptions.add_check_item("Mute effect audio")
+	$EffectOptions.add_check_item("Reduce flashes")
+	$EffectOptions.index_pressed.connect(_toggle_effect_option)
 	var cast_menu: PopupMenu = $PreparationControls/Cast.get_popup()
 	cast_menu.index_pressed.connect(func(index: int) -> void:
 		setup_dossier_requested.emit(cast_menu.get_item_metadata(index)))
@@ -62,7 +67,7 @@ func show_preparation(dossiers: Dictionary[StringName, Dictionary]) -> void:
 	$TimeControls.hide()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
 	_room.text = "Before contestants arrive"
-	$Footer/Hint.text = "Select to prepare  ·  Highlight: hold Alt / toggle H  ·  Right-drag / scroll to navigate"
+	$Footer/Hint.text = "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_confirm.text = "Apply change"
 
 
@@ -71,8 +76,25 @@ func show_live_controls() -> void:
 	$TimeControls.show()
 	$Heading/Subtitle.text = "HOUSE PREVIEW  /  LIVE CAMERAS"
 	show_focus("")
-	$Footer/Hint.text = "Click to focus  ·  Highlight: hold Alt / toggle H  ·  Right-drag / scroll to navigate"
+	$Footer/Hint.text = "Click to focus  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_confirm.text = "Confirm order"
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
+		var options: PopupMenu = $EffectOptions
+		options.position = get_window().position + Vector2i(28, 80)
+		options.popup()
+		get_viewport().set_input_as_handled()
+
+
+func _toggle_effect_option(index: int) -> void:
+	var options: PopupMenu = $EffectOptions
+	var checked := not options.is_item_checked(index)
+	options.set_item_checked(index, checked)
+	match index:
+		0: effect_audio_muted.emit(checked)
+		1: flashes_reduced.emit(checked)
 
 
 func show_tick(tick: int) -> void:

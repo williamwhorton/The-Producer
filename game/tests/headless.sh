@@ -54,6 +54,7 @@ check --script res://tests/interactive_highlight.gd
 check --script res://tests/live_speech.gd
 check --script res://tests/season_persistence.gd
 check --script res://tests/live_interventions.gd
+check --script res://tests/effect_feedback.gd
 check --script res://tests/causal_trace.gd
 check --export-pack 'Linux privacy check' "$player_pack"
 check --script res://tests/causal_trace.gd -- --verify-pack "$player_pack"

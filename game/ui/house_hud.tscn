@@ -21,6 +21,8 @@ corner_radius_bottom_right = 4
 [node name="HouseHUD" type="CanvasLayer"]
 script = ExtResource("1_hud")
 
+[node name="EffectOptions" type="PopupMenu" parent="."]
+
 [node name="Heading" type="VBoxContainer" parent="."]
 offset_left = 28.0
 offset_top = 20.0

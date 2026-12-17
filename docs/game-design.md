@@ -71,6 +71,22 @@ All-room visual surveillance; one deliberate room-anchored microphone focus. Qui
 
 The house is its own UI: minimal stylistic world-first selection, on-demand highlighting, anchored contextual lists and compact time/history/menu controls. Character expressions and movement convey observable behavior; floating behavioral labels are prototype placeholders, private thoughts are never ordinary player evidence. Preparation may add compact budget/equipment controls. Player-authored notes deferred.
 
+### Disturbance and manifestation feedback [CONFIRMED — #44]
+
+The producer is human. Participant perception and player observation are independent. The same captured physical phenomenon uses the same presentation whether staged or supernatural. The producer can infer causes from circumstances; cues carry no cause, hidden source location, ghost identity, or event category beyond the observed phenomenon. Ghosts are invisible by default. Only positive evidence from an authorized observation source can show an apparition; camera coverage or another person's reaction alone does not grant sight. Which ghosts may manifest, who can perceive them and under what circumstances remain deferred.
+
+| Implemented prototype capability | Available player evidence |
+| --- | --- |
+| Disconnected telephone ring | Room-local ring and caption through the focused microphone. A fixture-anchored cue requires attributed audio and the displayed floor. Ringing is sound-only; it doesn't open a call. |
+| Prepared bulb pop | Brief local flash where visible and a persistent change in room/fixture lighting until replacement. The microphone can capture the pop locally or from an adjacent room; adjacent audio has no fixture attribution. |
+| Prepared creaky floorboards | Passive, movement-triggered, room-local creak and caption when captured. The sound does not disclose a particular board; there is no visual event effect. |
+| Thermostat | The producer knows the setpoint of prepared equipment. Changes have no dedicated sensory effect or temperature meter; the camera can show existing reactions such as fanning or rubbing arms when they occur. |
+| Autonomous entity knock | Room-local knock and caption when captured. There is no ghost marker, special occult treatment or exact origin. |
+| Entity emergence, energy/imprints and quiet decisions | No direct sensory cue. Existing visible contestant activity and gestures (including turning toward sound or raising hands) remain available as behavior, not proof of a hidden event or private reaction. |
+| Apparition fixture | An unlabelled, depth-tested placeholder figure on the observed floor, exercisable only by the test fixture. The live prototype supplies no positive apparition captures. |
+
+Personalized overnight object placement is an approved design item outside the implemented playable-house effects. The preview sounds are original procedural mono waveforms (`game/world/effect_sounds.gd`); the flash and test silhouette use Godot primitives and the existing fixture/caption presentation. There are no third-party effect assets. The microphone is represented as a mono feed without camera-relative panning. F6 opens session-local effect options: audio mute keeps captured captions; reduced flashes keep ordinary fixture/room state. Changing focus or returning to a floor does not recover missed transients, and pausing stops effect playback without advancing the simulation.
+
 ## Off-site events as narrative vignettes [PROPOSED]
 
 Instead of building a navigable 3D town, consider **self-contained still-image-and-text event dialogs** for town visits and other off-site developments, modeled on Paradox event pop-ups and *Rogue Trader*-style choice interludes. A short description and static illustration communicate context; the event may provide **a meaningful player choice or simply convey information**. Exact presentation and choice handling remain open under #26; respect #17's player-driven awareness and no automatic event-based pausing.

@@ -67,6 +67,8 @@ func _ready() -> void:
 	$HouseHUD.drawer_opened.connect(_dismiss_context)
 	$HouseHUD.setup_dossier_requested.connect(_show_setup_dossier)
 	$HouseHUD.skirmish_started.connect(_start_skirmish)
+	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
+	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
 	$HouseHUD.show_preparation(_dossiers)
 
 
@@ -108,12 +110,16 @@ func _process(delta: float) -> void:
 	var live_delta := 0.0 if _paused else delta
 	$Dollhouse.update_stair_motion(_clock.tick_progress())
 	var sounds := _runtime.take_audible_events()
+	var flashes := _runtime.take_bulb_flashes()
+	if _paused:
+		sounds.clear()
+		flashes.clear()
 	$Dollhouse.update_sound_cues(live_delta, sounds)
 	$HouseHUD.update_captions(live_delta, sounds)
 	if $HouseHUD.history_visible() and sounds.any(func(event: Dictionary) -> bool:
 		return event.kind == &"speech"):
 		_show_history()
-	$Dollhouse.update_bulb_flash(live_delta, _runtime.take_bulb_flashes())
+	$Dollhouse.update_bulb_flash(live_delta, flashes)
 	if _context_open:
 		$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
 
@@ -121,6 +127,8 @@ func _process(delta: float) -> void:
 func _set_paused(paused: bool) -> void:
 	_paused = paused
 	_clock.set_paused(paused)
+	if paused:
+		$Dollhouse.stop_effect_audio()
 
 
 func _set_speed(index: int) -> void:
@@ -134,7 +142,9 @@ func _show_floor(floor: int) -> void:
 
 func _show_camera_snapshot() -> void:
 	$HouseHUD.show_tick(_clock.current_tick())
-	$Dollhouse.show_contestants(_runtime.camera_snapshot().contestants)
+	var snapshot := _runtime.camera_snapshot()
+	$Dollhouse.show_contestants(snapshot.contestants)
+	$Dollhouse.show_apparitions(snapshot.get("apparitions", [] as Array[Dictionary]))
 	$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
 	# Use the same known equipment availability as the contextual controls.
 	$Dollhouse.show_available_fixtures({

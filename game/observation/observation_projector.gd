@@ -21,7 +21,8 @@ func _init(camera_rooms: Array, audio_rooms: Array) -> void:
 	_audio_rooms = audio_rooms.duplicate()
 
 
-func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]) -> Dictionary:
+func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary],
+		apparition_captures: Array[Dictionary] = []) -> Dictionary:
 	var contestants: Array[Dictionary] = []
 	for id: StringName in active_cast:
 		var actor: Dictionary = active_cast[id]
@@ -59,7 +60,19 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 				&"picks_up_book":
 					observation["gesture"] = &"picks_up_book"
 		contestants.append(observation)
-	return {"tick": tick, "contestants": contestants}
+	var apparitions: Array[Dictionary] = []
+	# Coverage alone cannot grant sight of an apparition. Only a positive
+	# capture from a player-authorized camera belongs in this snapshot.
+	for capture: Dictionary in apparition_captures:
+		var room := _covered_room(capture, tick, _camera_rooms)
+		if room != &"" and capture.get("source") == HOUSE_CAMERAS \
+				and capture.get("kind") == &"apparition":
+			apparitions.append({"source": HOUSE_CAMERAS, "tick": tick,
+				"location": {"room_id": room, "cell": capture.cell}})
+	var snapshot := {"tick": tick, "contestants": contestants}
+	if not apparitions.is_empty():
+		snapshot["apparitions"] = apparitions
+	return snapshot
 
 
 func _project_room_lighting(tick: int, dimmed_cells: Array[Vector3i]) -> Array[Dictionary]:
@@ -81,7 +94,7 @@ func _capture_sound(event: Dictionary, tick: int, loudness := Loudness.ORDINARY)
 	var evidence := {"kind": kind, "source": HOUSE_AUDIO, "tick": tick}
 	if room == _listening_focus and loudness != Loudness.VERY_LOUD:
 		evidence["location"] = {"room_id": room}
-		# Recognizable prepared devices are the only sounds pinned to a fixture.
+		# Only recognizable fixture sounds are pinned; cause is immaterial.
 		if kind in [&"telephone_ring", &"bulb_pop"]:
 			evidence.location["cell"] = event.cell
 	elif kind == &"bulb_pop":
