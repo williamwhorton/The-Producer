@@ -100,7 +100,7 @@ Prefer small, seeded and explainable simulations. Game logic must not depend on 
 | [#48](https://github.com/williamwhorton/The-Producer/issues/48) | **Conditional** optional carryover artifact/knowledge implementation if approved by #20/#25 |
 | [#49](https://github.com/williamwhorton/The-Producer/issues/49) | Coherent first playable season with ordinary downtime and horror development |
 | [#50](https://github.com/williamwhorton/The-Producer/issues/50) | Distinct second location/cast and repeatability, or approved smaller variation if #20 narrows scope |
-| [#51](https://github.com/williamwhorton/The-Producer/issues/51) | Player-facing separate haunting and operation-continuity outcome reports |
+| [#51](https://github.com/williamwhorton/The-Producer/issues/51) | Single-skirmish victory on residency, observer-only aftermath, confirmed abandonment and results |
 | [#52](https://github.com/williamwhorton/The-Producer/issues/52) | Onboarding, discoverability and first-session guidance |
 | [#53](https://github.com/williamwhorton/The-Producer/issues/53) | Save/reload season and campaign with failure recovery |
 

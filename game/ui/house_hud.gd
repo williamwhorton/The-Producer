@@ -10,8 +10,12 @@ signal drawer_opened
 signal dossier_requested
 signal setup_dossier_requested(id: StringName)
 signal skirmish_started
+signal abandon_confirmed
+signal results_requested
+signal new_skirmish_requested
 
 const HousePreview = preload("res://observation/house_preview.gd")
+const AFTERMATH_COLOR := Color(0.64, 0.88, 0.82)
 const CAPTION_SECONDS := 1.5
 const SOUND_TEXT := {
 	&"telephone_ring": "Ring",
@@ -44,6 +48,10 @@ func _ready() -> void:
 	$Interventions/Dossier.pressed.connect(dossier_requested.emit)
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
 	$PreparationControls/Start.pressed.connect(skirmish_started.emit)
+	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
+	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
+	$TimeControls/Results.pressed.connect(results_requested.emit)
+	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
 	var cast_menu: PopupMenu = $PreparationControls/Cast.get_popup()
 	cast_menu.index_pressed.connect(func(index: int) -> void:
 		setup_dossier_requested.emit(cast_menu.get_item_metadata(index)))
@@ -73,6 +81,39 @@ func show_live_controls() -> void:
 	show_focus("")
 	$Footer/Hint.text = "Click to focus  ·  Highlight: hold Alt / toggle H  ·  Right-drag / scroll to navigate"
 	_confirm.text = "Confirm order"
+
+
+func _ask_to_abandon() -> void:
+	$AbandonConfirmation.popup_centered()
+	$AbandonConfirmation.get_cancel_button().grab_focus()
+
+
+func show_aftermath() -> void:
+	$AbandonConfirmation.hide()
+	$TimeControls/Abandon.hide()
+	$TimeControls/Results.show()
+	$Heading/Subtitle.text = "VICTORY  /  HAUNTING ESTABLISHED"
+	$Heading/Subtitle.add_theme_color_override("font_color", AFTERMATH_COLOR)
+	$Footer/Hint.text = "Observation only  ·  Click to focus  ·  Right-drag / scroll to navigate"
+
+
+func show_results(victory: bool) -> void:
+	close_drawers()
+	$AbandonConfirmation.hide()
+	$TimeControls.hide()
+	$Floor.hide()
+	$Footer.hide()
+	$Caption.hide()
+	$Heading/Subtitle.text = "SKIRMISH RESULTS"
+	if victory:
+		$Results/Card/Content/Outcome.text = "Victory"
+		$Results/Card/Content/Outcome.add_theme_color_override("font_color", AFTERMATH_COLOR)
+		$Results/Card/Content/Detail.text = "A permanent haunting was established."
+	else:
+		$Results/Card/Content/Outcome.text = "Skirmish abandoned"
+		$Results/Card/Content/Detail.text = "No permanent haunting was established."
+	$Results.show()
+	$Results/Card/Content/NewSkirmish.grab_focus()
 
 
 func show_tick(tick: int) -> void:
@@ -230,6 +271,7 @@ func show_pending(orders: Dictionary[int, String]) -> void:
 	_pending.disabled = orders.is_empty()
 	if orders.is_empty():
 		$TimeControls/Orders.button_pressed = false
+	$TimeControls/Orders.text = "Orders (%d)" % orders.size()
 	$TimeControls/Orders.visible = not orders.is_empty()
 	_update_cancel()
 

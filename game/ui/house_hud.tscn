@@ -88,6 +88,13 @@ visible = false
 toggle_mode = true
 text = "Orders"
 
+[node name="Abandon" type="Button" parent="TimeControls"]
+text = "Abandon…"
+
+[node name="Results" type="Button" parent="TimeControls"]
+visible = false
+text = "View results"
+
 [node name="ContextBackground" type="Panel" parent="."]
 visible = false
 mouse_filter = 0
@@ -228,3 +235,32 @@ theme_override_constants/outline_size = 7
 horizontal_alignment = 1
 vertical_alignment = 2
 autowrap_mode = 2
+
+[node name="AbandonConfirmation" type="ConfirmationDialog" parent="."]
+title = "Abandon this skirmish?"
+size = Vector2i(370, 120)
+ok_button_text = "Abandon skirmish"
+dialog_text = "End this skirmish without a successful outcome?"
+
+[node name="Results" type="CenterContainer" parent="."]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Card" type="PanelContainer" parent="Results"]
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="Content" type="VBoxContainer" parent="Results/Card"]
+custom_minimum_size = Vector2(340, 0)
+theme_override_constants/separation = 12
+
+[node name="Outcome" type="Label" parent="Results/Card/Content"]
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+
+[node name="Detail" type="Label" parent="Results/Card/Content"]
+horizontal_alignment = 1
+
+[node name="NewSkirmish" type="Button" parent="Results/Card/Content"]
+size_flags_horizontal = 4
+text = "New skirmish"

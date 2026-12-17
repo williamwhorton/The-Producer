@@ -14,10 +14,10 @@
 | G-08 | CONFIRMED | Distinct operations/chapters may take place at different locations with varying casts and constraints; no real TV seasons are required. | Data-driven scenario tests |
 | G-09 | CONFIRMED | Cross-season artifacts are optional, not required for successful play. | Artifact-free season feasibility tests |
 | G-10 | CONFIRMED | New seasons may inherit selected capabilities, knowledge or artifacts. | Persistence/season-transition tests |
-| G-11 | CONFIRMED (#7, #45) | Sole scenario victory condition: at least one permanently resident, self-sustaining ghost after the player and participants depart. | Seeded post-departure outcome test |
-| G-12 | CONFIRMED — REVISED (#7) | Producer evades detection after each operation and can repeat the scheme elsewhere; no separate viability or exposure gate. | Subsequent operation can begin regardless of prior outcome |
+| G-11 | CONFIRMED (#7, #45, #51) | Victory occurs when a self-sustaining ghost first becomes permanently resident. Intervention ends immediately; continued observation is optional. Actual departure is not required. | Seeded residency, post-departure persistence and skirmish lifecycle tests |
+| G-12 | CONFIRMED — REVISED (#7, #20) | No separate viability or exposure gate. Continuity across locations is deferred for the single-skirmish prototype. | Fresh local skirmish after either outcome; multi-location continuity deferred |
 | G-13 | CONFIRMED (#7) | No mandatory survivor, winner or death quota for haunting success. | Outcome independent of body count |
-| G-14 | CONFIRMED — REVISED (#7) | Contestant fates and exposure can affect the current operation; no post-season accountability simulation required. | Current-operation behavioral scenarios |
+| G-14 | CONFIRMED — REVISED (#7, #51) | Participant fates can affect the local simulation. They do not gate victory or results, and unobserved fates are not disclosed there. | Local behavioral scenarios and results privacy checks |
 | O-01 | CONFIRMED (#16, ADR-0005) | Hidden cameras give the producer full observational visibility into all rooms of the house, supplying the diegetic basis for the dollhouse view; this does not reveal private thoughts or unobserved off-site activity. | Authorized house view covers all test rooms, never private-state fields |
 | O-02 | CONFIRMED (#16, ADR-0005) | The producer can hear relevant house sounds, including door opening and closing. | House auditory events, no unauthorized off-site sound |
 | O-03 | CONFIRMED (#16, ADR-0005) | In-house conversations display bubbles that the player clicks to read speech details; dialogue text is not shown automatically, and speech is not the same as private beliefs. | Visible indicator, on-click observed text, no hidden-belief leak |
@@ -52,7 +52,7 @@
 | T-03 | APPROVED (BOUNDARY PRINCIPLE) | Keep simulation/game rules, authorized observation/application data, replaceable world rendering, player UI/HUD, and campaign persistence distinct. Detailed interfaces and save formats remain open. | ADR-0002; architecture review and integration tests |
 | T-04 | PROPOSED | Core gameplay does not require paid cloud model APIs. | Offline smoke test |
 | P-01 | APPROVED — PROVISIONAL | Godot 4 + GDScript, initially fixed-angle 3D orthographic, with 2D isometric retained as a pre-art-investment fallback; stylized/comic-like appearance and lighting to validate. | ADR-0002; native GUI and renderer-independence acceptance |
-| P-02 | PARTLY RESOLVED (#7) | Binary haunting success/failure; exact persistence threshold and duration open; detailed scoring deferred. | Prototype/playtest |
+| P-02 | CONFIRMED FOR SKIRMISH (#45, #51) | Show victory on permanent residency and distinct non-success on confirmed abandonment. No progress or score display; final tuning and scenario-specific endpoints deferred. | Seeded UI checks and playtest |
 | P-04 | OPEN — narrowed (#7) | Meaning of removal, quit/escape and fate accounting; no reputation or concealment subsystem required. | Prototype/playtest |
 | P-03 | OPEN | Initial platform(s), accessibility targets and performance budgets. | Creative director decision |
 
