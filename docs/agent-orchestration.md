@@ -17,7 +17,7 @@ After pulling the config, inspect the **effective** permissions locally using `o
 
 ## Automatic worktree cleanup and local Godot testing
 
-**Default behavior:** Standard manual assignments and review-only runs automatically check **all** known agent worktrees and safely remove eligible finished ones. The Ready pilot and human-authorized PR correction retain worktrees on failure and perform issue-scoped safe cleanup after verified handoff. The runner reports how many were removed and why any were retained. The primary checkout, PRs, local review logs/state and repository history are never deleted. A failed cleanup is reported, not ignored.
+**Default behavior:** Standard manual assignments automatically check **all** known agent worktrees and safely remove eligible finished ones. Review-only runs check worktrees recorded for the reviewed issue, including the detached review checkout. The Ready pilot and human-authorized PR correction retain worktrees on failure and perform issue-scoped safe cleanup after verified handoff. The runner reports how many were removed and why any were retained. The primary checkout, PRs, local review logs/state and repository history are never deleted. A failed cleanup is reported, not ignored.
 
 **One-time cleanup of existing worktrees** from previous runs (including the previously merged #13 and #14 prototype worktrees) needs only one command **after this PR is merged**:
 
@@ -61,7 +61,15 @@ python3 tools/orchestrate.py 15 --review-pr 79 \
   --model 'openai/YOUR-VERIFIED-MODEL#high'
 ```
 
-Replace the model placeholder with the verified ChatGPT-connected model ID. For a no-write preflight, add `--dry-run`. The command validates the exact Issue #15/PR #79 relationship, expected branch, unchanged PR head, and real detached review SHA. It creates one new Reviewer session in a temporary worktree and records its transcript under a new issue-scoped review-only directory in `../.The-Producer-agent-runs/`. **It does not create another development branch, amend the PR, merge anything, or erase previous blocked-run transcripts.** At exit it performs the same safe worktree cleanup as the main runner. A Reviewer's `APPROVE` verdict is independent technical evidence, not Creative Director acceptance.
+Replace the model placeholder with the verified ChatGPT-connected model ID. For a no-write preflight, add `--dry-run`. The command validates the exact Issue #15/PR #79 relationship, expected branch, unchanged PR head, and real detached review SHA. It creates one new Reviewer session in a temporary worktree and records its transcript under a new issue-scoped review-only directory in `../.The-Producer-agent-runs/`. **It does not create another development branch, amend the PR, merge anything, or erase previous blocked-run transcripts.** On approval, requested changes, error, or handled interruption, automatic cleanup applies the usual safety checks only to worktrees recorded for that issue. Other issues' worktrees are not checked for removal. A Reviewer's `APPROVE` verdict is independent technical evidence, not Creative Director acceptance.
+
+To verify cleanup scope from the repository root, run the network-free fixture:
+
+```sh
+python3 -m unittest discover -s tests -p 'test_orchestrate.py' -k test_cleanup_is_issue_scoped_on_every_review_exit -v
+```
+
+For each of the four outcomes, expect `2 removed, 3 retained`: the eligible target worktree and detached review checkout are removed; the dirty, in-use, and unpreserved target worktrees are reported as retained. The fixture asserts that unrelated clean and dirty worktrees are left unprobed and intact, and that the transcript and state survive cleanup. It creates disposable Git worktrees in a temporary directory and does not run the global cleanup command against your checkout.
 
 If an individually allowlisted command is still rejected, preserve the new transcript and report the exact command/denial; no repeated developer run is needed. Any substantive `REQUEST_CHANGES` finding should be addressed against the existing PR, not by creating a duplicate.
 

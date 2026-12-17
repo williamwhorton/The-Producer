@@ -757,7 +757,7 @@ def review_existing_pr(args: argparse.Namespace) -> int:
         raise
     finally:
         try:
-            _, retained = cleanup_worktrees(repo)
+            _, retained = cleanup_worktrees(repo, issue=issue)
             write_state(state_file, cleanup_pending=retained)
         except (Blocked, OSError) as exc:
             print(f"CLEANUP WARNING: {exc}", file=sys.stderr)

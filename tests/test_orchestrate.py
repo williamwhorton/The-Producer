@@ -370,7 +370,7 @@ class ReviewOnlyTests(unittest.TestCase):
         self.assertEqual(verify.call_args.kwargs["expected_sha"], self.sha)
         self.assertIn(["git", "worktree", "add", "--detach", str(checkout), self.sha], git_calls)
         self.assertNotIn("git worktree add -b", " ".join(" ".join(a) for a in git_calls))
-        self.assertTrue(cleanup.called)
+        cleanup.assert_called_once_with(self.repo, issue=15)
         self.assertIn("issue-15-review-pr-79-", str(transcript.parent))
         state = json.loads((transcript.parent / "state.json").read_text())
         self.assertEqual(state["phase"], "ready_for_human_acceptance")
@@ -403,6 +403,95 @@ class ReviewOnlyTests(unittest.TestCase):
             "issue-15-review-pr-79-*/state.json"))
         self.assertEqual(len(folders), 1)
         self.assertEqual(json.loads(folders[0].read_text())["phase"], "blocked")
+
+    def test_cleanup_is_issue_scoped_on_every_review_exit(self):
+        outcomes = (
+            ("approval", "REVIEW_VERDICT: APPROVE", None),
+            ("requested changes", "REVIEW_VERDICT: REQUEST_CHANGES", mod.Blocked),
+            ("error", mod.Blocked("Reviewer failed"), mod.Blocked),
+            ("interruption", KeyboardInterrupt(), KeyboardInterrupt),
+        )
+        for label, result, raises in outcomes:
+            with self.subTest(outcome=label), tempfile.TemporaryDirectory() as temp:
+                self.check_review_cleanup(Path(temp), result, raises)
+
+    def check_review_cleanup(self, root, result, raises):
+        repo = root / self.repo.name
+        repo.mkdir()
+
+        def git(*args):
+            return mod.run_cmd(["git", *args], repo)
+
+        git("init", "--initial-branch=main")
+        (repo / "tracked.txt").write_text("baseline\n")
+        git("add", "tracked.txt")
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-m", "Baseline")
+        sha = git("rev-parse", "HEAD")
+        git("update-ref", "refs/remotes/origin/main", sha)
+        pr = {**self.pr, "headRefOid": sha}
+        run_home = root / f".{repo.name}-agent-runs"
+
+        def checkout(issue, name):
+            path = root / f"{repo.name}-agent-{issue}-{name}"
+            git("worktree", "add", "-b", f"agent/issue-{issue}-{name}", str(path))
+            state_dir = run_home / f"issue-{issue}-{name}"
+            state_dir.mkdir(parents=True)
+            mod.write_state(state_dir / "state.json",
+                            issue=issue, development_worktree=str(path))
+            return path
+
+        clean = checkout(15, "clean")
+        dirty = checkout(15, "dirty")
+        (dirty / "tracked.txt").write_text("local edits\n")
+        busy = checkout(15, "busy")
+        unpreserved = checkout(15, "unpreserved")
+        git("-C", str(unpreserved), "-c", "user.name=Fixture",
+            "-c", "user.email=fixture@example.invalid",
+            "commit", "--allow-empty", "-m", "Local-only commit")
+        other_clean = checkout(150, "clean")
+        other_dirty = checkout(16, "dirty")
+        (other_dirty / "notes.txt").write_text("untracked\n")
+
+        def agent(argv, cwd, logfile, timeout):
+            logfile.write_text("Fixture review transcript\n")
+            if isinstance(result, BaseException):
+                raise result
+            return result
+
+        args = argparse.Namespace(**{**vars(self.args), "repo": str(repo)})
+        with patch.object(mod, "preflight"), \
+             patch.object(mod, "json_cmd", return_value=self.overview), \
+             patch.object(mod, "pr_details", return_value=pr), \
+             patch.object(mod, "fetch_pr_head", return_value=sha), \
+             patch.object(mod, "run_agent", side_effect=agent), \
+             patch.object(mod, "pr_preserves_head", return_value=False), \
+             patch.object(mod, "worktree_in_use", side_effect=lambda path: path == busy) as probe:
+            if raises:
+                with self.assertRaises(raises):
+                    mod.review_existing_pr(args)
+            else:
+                self.assertEqual(mod.review_existing_pr(args), 0)
+
+        state_file, = run_home.glob("issue-15-review-pr-79-*/state.json")
+        state = json.loads(state_file.read_text())
+        review = Path(state["review_worktree"])
+        self.assertCountEqual([call.args[0] for call in probe.call_args_list],
+                              [clean, dirty, busy, unpreserved, review])
+        retained = {dirty, busy, unpreserved, other_clean, other_dirty}
+        self.assertEqual({tree["path"] for tree in mod.registered_worktrees(repo)},
+                         retained | {repo})
+        self.assertTrue(all(path.is_dir() for path in retained))
+        self.assertFalse(clean.exists())
+        self.assertFalse(review.exists())
+        reasons = dict(entry.split(": ", 1) for entry in state["cleanup_pending"])
+        self.assertEqual(set(reasons), {str(dirty), str(busy), str(unpreserved)})
+        self.assertIn("uncommitted", reasons[str(dirty)])
+        self.assertIn("running process", reasons[str(busy)])
+        self.assertIn("local commit is not verified", reasons[str(unpreserved)])
+        self.assertEqual((other_dirty / "notes.txt").read_text(), "untracked\n")
+        self.assertEqual((state_file.parent / "review-0.log").read_text(),
+                         "Fixture review transcript\n")
 
     def test_mismatched_pr_number_is_not_reviewed(self):
         with patch.object(mod, "preflight"), \
