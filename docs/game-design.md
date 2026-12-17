@@ -99,7 +99,7 @@ Architectural intent: game systems produce the event and determine consequences;
 No automated player-facing estimates of stress/fear/suspicion in the initial design; the player interprets source-authorized evidence. The player should infer conspiracy from actions and evidence. Private conversations outside surveillance should not magically appear in production reports.
 
 ## Outcomes and season resolution [MIXED]
-**Sole win objective [CONFIRMED #7, #45]:** establish at least one permanently resident ghost that sustains itself and generates energy after the player and participants leave. A temporary ghost can act autonomously without establishing a haunting. See the [single-scenario outcome and evaluation rules](systems/season-outcomes-and-continuity.md). The prototype does not implement a scenario-ending clock or results screen.
+**Sole win objective [CONFIRMED #7, #45, #51]:** establish a permanently resident, self-sustaining ghost. Victory is immediate on residency, without waiting for departures. A temporary ghost can act autonomously without establishing a haunting. The skirmish ends intervention at victory and offers optional observer-only aftermath or immediate results. Confirmed abandonment is a distinct non-success. There is no prototype time limit; future scenario-specific endpoints remain deferred. See the [single-scenario outcome and evaluation rules](systems/season-outcomes-and-continuity.md).
 
 **Continuity/exposure direction [CONFIRMED #20]:** participant fates and exposure may affect the current scenario. There is no broadcast, franchise, audience or reputation metric. Future locations and campaign progression are deferred.
 

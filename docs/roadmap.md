@@ -13,7 +13,7 @@ Complete and play one competition before deciding MVP scope (#20). Expand in sma
 2. Living house: #31–34.
 3. Producer gameplay: #35, #39–42, #44 (basic feedback).
 4. Supernatural gameplay: #36–38.
-5. Complete prototype: #45, #47 (single season), #49, #51 (binary outcome only).
+5. Complete prototype: #45, #49, #51 (single-skirmish outcome and optional aftermath). Multi-location lifecycle (#47) is deferred.
 
 Integrate #19 tests and #43 causal debugging as development proceeds. Use coherent readable placeholder visuals early: furnished rooms, distinguishable contestants, recognizable objects and simple movement and sound cues. No final art requirement. Keep presentation replaceable.
 

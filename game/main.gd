@@ -36,6 +36,7 @@ var _offered_actions: Dictionary[StringName, String] = {}
 var _shown_bulb_status := ContestantRuntime.Bulb.UNPREPARED
 var _pending_orders: Dictionary[int, String] = {}
 var _paused := false
+var _showing_results := false
 
 
 func _ready() -> void:
@@ -84,6 +85,7 @@ func _start_skirmish() -> void:
 	_runtime = ContestantRuntime.new(_scenario.cast, _clock, motives, trusted_contacts, {},
 			parameters.required_exit_id, _preparations.runtime_setup(), projector,
 			parameters.additional_reading_spots)
+	_runtime.haunting_established.connect(_enter_aftermath)
 	_dismiss_context()
 	_selected_room = &""
 	$Dollhouse.clear_room_selection()
@@ -92,6 +94,8 @@ func _start_skirmish() -> void:
 
 
 func _process(delta: float) -> void:
+	if _showing_results:
+		return
 	if _runtime == null:
 		if _context_open:
 			$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
@@ -135,6 +139,40 @@ func _set_speed(index: int) -> void:
 	_clock.set_speed(Scheduler.Speed.values()[index])
 
 
+func _enter_aftermath() -> void:
+	_pending_orders.clear()
+	$HouseHUD.show_pending(_pending_orders)
+	$HouseHUD.show_aftermath()
+	if _context_open:
+		_show_target()
+
+
+func _abandon_skirmish() -> void:
+	if _runtime != null and _runtime.abandon():
+		_show_results()
+
+
+func _show_results() -> void:
+	if _runtime == null or _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE or _showing_results:
+		return
+	_showing_results = true
+	_set_paused(true)
+	_pending_orders.clear()
+	$HouseHUD.show_pending(_pending_orders)
+	_dismiss_context()
+	$Dollhouse.clear_sound_cues()
+	$Dollhouse.hide()
+	$Dollhouse.process_mode = Node.PROCESS_MODE_DISABLED
+	$HouseHUD.show_results(_runtime.outcome() == ContestantRuntime.Outcome.VICTORY)
+
+
+func _new_skirmish() -> void:
+	if _showing_results:
+		var error := get_tree().reload_current_scene()
+		if error != OK:
+			push_error("Cannot restart skirmish: " + error_string(error))
+
+
 func _show_floor(floor: int) -> void:
 	_dismiss_context()
 	$Dollhouse.show_floor(floor)
@@ -147,6 +185,9 @@ func _show_camera_snapshot() -> void:
 	$Dollhouse.show_apparitions(snapshot.get("apparitions", [] as Array[Dictionary]))
 	$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
 	# Use the same known equipment availability as the contextual controls.
+	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
+		$Dollhouse.show_available_fixtures({&"phone": [], &"thermostat": [], &"bulb": []})
+		return
 	$Dollhouse.show_available_fixtures({
 		&"phone": [_runtime.telephone_room()],
 		&"thermostat": SkirmishPreparations.SITES.thermostat.keys().filter(
@@ -158,6 +199,8 @@ func _show_camera_snapshot() -> void:
 
 func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
 		contestant_id: StringName = &"") -> void:
+	if _showing_results:
+		return
 	if _runtime != null and room_id != _selected_room:
 		_runtime.focus_room(room_id)
 		$Dollhouse.clear_sound_cues()
@@ -236,6 +279,8 @@ func _show_target() -> void:
 		details.append("Contestant camera")
 	elif HOUSE_TARGET_NAMES.has(_selected_target):
 		details.append(HOUSE_TARGET_NAMES[_selected_target])
+	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
+		actions.clear()
 	$HouseHUD.show_target(room_name, "\n".join(details), actions,
 			_selected_target == &"contestant" and _dossiers.has(_selected_contestant))
 	_offered_actions = actions
@@ -269,6 +314,8 @@ func _confirm_action(action: StringName) -> void:
 				not _preparations.is_prepared(action, _selected_room))
 		_show_target()
 		return
+	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
+		return
 	var room_name := HousePreview.room_name(_selected_room)
 	var ticket: int
 	var description: String
@@ -283,8 +330,9 @@ func _confirm_action(action: StringName) -> void:
 		description = "Set " + String(action)
 	else:
 		return
-	_pending_orders[ticket] = room_name + ": " + description
-	$HouseHUD.show_pending(_pending_orders)
+	if ticket != 0:
+		_pending_orders[ticket] = room_name + ": " + description
+		$HouseHUD.show_pending(_pending_orders)
 
 
 func _cancel_order(ticket: int) -> void:

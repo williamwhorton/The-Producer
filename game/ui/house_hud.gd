@@ -14,6 +14,7 @@ signal effect_audio_muted(muted: bool)
 signal flashes_reduced(reduced: bool)
 
 const HousePreview = preload("res://observation/house_preview.gd")
+const AFTERMATH_COLOR := Color(0.64, 0.88, 0.82)
 const CAPTION_SECONDS := 1.5
 const SOUND_TEXT := {
 	&"telephone_ring": "Ring",
@@ -250,6 +251,7 @@ func show_pending(orders: Dictionary[int, String]) -> void:
 	_pending.disabled = orders.is_empty()
 	if orders.is_empty():
 		$TimeControls/Orders.button_pressed = false
+	$TimeControls/Orders.text = "Orders (%d)" % orders.size()
 	$TimeControls/Orders.visible = not orders.is_empty()
 	_update_cancel()
 
