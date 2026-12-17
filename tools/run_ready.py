@@ -71,7 +71,7 @@ pilot_lock = runner.pilot_lock
 refuse_active_work = runner.refuse_active_work
 
 
-def run_one(args, project, recheck, execute):
+def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_before_block=None):
     issue = args.issue
     claimed = False
 
@@ -81,9 +81,9 @@ def run_one(args, project, recheck, execute):
         if result.eligible != [number]:
             print("\n".join(result.lines), file=sys.stderr)
             raise BoardError(f"#{number} is no longer eligible; no replacement assignment will be started.")
-        require_status(project, number, "Ready")
+        require_status(project, number, claim_from)
         project.post(number, "In Progress")
-        require_status(project, number, "In Progress", pending="Ready")
+        require_status(project, number, "In Progress", pending=claim_from)
         claimed = True
 
     def verify_status(number, expected, *, pending=None):
@@ -103,6 +103,9 @@ def run_one(args, project, recheck, execute):
         print(f"Runner failed for #{issue}: {error}. Inspect retained state/logs, PR and worktrees; do not retry automatically.",
               file=sys.stderr)
         current = project.status(issue)
+        if current == "In Progress" and verify_before_block is not None:
+            verify_before_block(issue)
+            current = project.status(issue)
         if current == "In Progress":
             project.post(issue, "Blocked")
             require_status(project, issue, "Blocked", pending="In Progress")
@@ -206,7 +209,7 @@ def main(argv=None):
         return 130
 
 
-def cli():
+def cli(entrypoint=None):
     # One interrupt unwinds the session. Repeated signals must not interrupt
     # the child-group shutdown, artifact recording, or lock release.
     stopped = False
@@ -219,7 +222,7 @@ def cli():
 
     handlers = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        return main()
+        return (entrypoint or main)()
     except KeyboardInterrupt:
         return 130
     finally:

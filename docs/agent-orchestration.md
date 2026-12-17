@@ -117,6 +117,60 @@ Replace the model placeholder with the **exact** working ChatGPT-connected model
 
 The fix has **automated regression tests** for a stale parent `PWD`, wrong worktree/branch, exact detached reviewer SHA and conservative blocked-run recovery. A real OpenCode 2.4.1 execution on the Creative Director's computer is still necessary to validate the provider/session behavior; the Python test cannot prove OpenCode itself has no other worktree bugs.
 
+## Resume interrupted development in its retained worktree
+
+Use this only for an **open, approved issue with a native Project Status of Blocked**, a recorded blocked Build, an intact registered development worktree and no PR. This is the continuation path for dirty or unpushed work. `--retry-blocked` still starts a fresh assignment after its separate safe-cleanup checks. If there is already a PR, use the [existing PR review](#re-review-an-existing-pr-without-re-running-development) or [correction](#correct-an-existing-pr-after-human-acceptance-testing) path.
+
+1. Stop any directly started or shared OpenCode sessions and other writers attached to the retained worktree. Use the current, clean primary checkout on `main`, with `PROJECT_NUMBER` set to the existing Project and `gh` authenticated as the repository owner. Verify `opencode run --help`, `opencode models`, `opencode debug agent build` and `opencode debug agent producer-reviewer`. Confirm the original model **and variant** are available through the existing ChatGPT sign-in and the Reviewer has effective read-only permissions. The local lock and Linux process check cannot detect a writer on another host or a shared server whose working directory is elsewhere.
+2. Set the exact issue number and original model ID, then preview:
+
+   ```sh
+   read -r -p 'Blocked issue number: ' ISSUE
+   read -r -p 'Original ChatGPT-connected model ID and variant: ' MODEL
+   python3 tools/resume_blocked.py "$ISSUE" --model "$MODEL" --dry-run
+   ```
+
+    Expect the retained branch, worktree, HEAD, remote relationship, prior failure and transcript path, a committed diff summary, pending paths and a preview token. Preview uses read-only Git/GitHub checks; it starts no agent, does not fetch and does not write runner state, branch, index or Project status. If a tracked path has an `assume-unchanged` or `skip-worktree` flag, recovery refuses preview, execution, or PR handoff and reports the path. Inspect flagged paths with `git -C "$DEV" ls-files -v` (`S` means skip-worktree; lowercase means assume-unchanged), then reconcile them in the retained checkout before continuing.
+3. Read the stated transcript and inspect the work before authorizing recovery. Set `DEV` and `MAIN_SHA` to the worktree path and remote `main` SHA printed by the preview:
+
+   ```sh
+   read -r -p 'Verified retained worktree: ' DEV
+   read -r -p 'Remote main SHA from preview: ' MAIN_SHA
+   git -C "$DEV" log --oneline "$MAIN_SHA"..HEAD
+   git -C "$DEV" diff "$MAIN_SHA" HEAD
+   git -C "$DEV" diff --cached
+   git -C "$DEV" diff
+   git -C "$DEV" status --short --untracked-files=all
+   ```
+
+   Inspect the untracked files and confirm the current issue and parent fixtures still authorize that work. If remote `main` moved past the retained branch or the published issue branch has commits missing locally, stop and reconcile separately under owner supervision. The runner will not update, stash, reset, rebase or delete the retained checkout. Do not edit state or republish the issue as Ready as a workaround.
+4. Authorize **one** attempt with the token from that preview:
+
+   ```sh
+   read -r -p 'Preview token: ' TOKEN
+   python3 tools/resume_blocked.py "$ISSUE" --model "$MODEL" --approve-resume "$TOKEN"
+   ```
+
+   Execution takes the same lock as Ready polling and rechecks scope, prerequisite acceptance, PRs, refs, and retained changes. A changed preview requires fresh inspection and approval. The runner verifies `Blocked → In Progress` before one fresh Build in the existing worktree. Build opens one non-draft PR on that branch with Evidence and actionable Human Testing. The runner verifies `In Review`, runs a fresh Reviewer in a separate detached checkout of the exact PR head, and rechecks the head and card before handing an approved PR back for human acceptance. A review blocker goes through the existing PR path; recovery does not start a second Build to correct it.
+5. Each attempt writes separate state and transcripts under `../.The-Producer-agent-runs/issue-N-resume-.../`, with pointers to the previous attempt and failure transcript. The original state, logs and retained checkout remain in place, even on success. After a Build failure, the runner posts and verifies `Blocked` only if it confirms there is no PR and the card is still `In Progress`. If there is a PR or GitHub cannot confirm its absence, the runner leaves the card alone; verify the PR and use existing PR recovery if one exists. A signal interruption records local `blocked` state; check the live card and reconcile it if necessary before authorizing again. A card verification failure stops without another status write. Never reuse the previous token, change the model or payment route, or let Ready polling pick up the retained issue. Human acceptance and merge remain separate.
+
+### Verify on owner-designated test work
+
+First run `python3 -m unittest discover -s tests -p 'test_resume_blocked.py' -v` from the PR checkout. The fixture creates disposable Git worktrees with a retained commit, staged and unstaged edits, and an untracked file. It uses real Git checkout and commit operations and replaces OpenCode, remote reads and GitHub Project calls with controlled responses.
+
+After merge, use a separately authorized, low-impact **test issue** with a bounded infrastructure deliverable and accepted prerequisites. Never use #44 or another real retained assignment as an experiment.
+
+1. From the primary checkout, run `python3 tools/run_ready.py --model "$MODEL" --expect-issue "$ISSUE" --dry-run` with `ISSUE` set to the designated test issue. Verify it is the recommendation and then, when separately authorized, repeat without `--dry-run`. Interrupt Build once it has made part of the approved change and before it pushes a PR. Inspect local state and verify the native card is Blocked, using the owner `/status Blocked` command if the interrupt left it In Progress. Confirm there is one retained worktree, an existing branch and a failure transcript. If needed, the owner can add a harmless commit and staged, unstaged and untracked test artifacts within the test issue's authorized scope; do not manufacture runner state or intentionally exhaust model allowance.
+2. Run the recovery preview above and compare worktree status and commit history before and after. Expect identical artifacts and no board mutation. Change one authorized untracked test file after preview and pass the old token to `--approve-resume`; expect refusal before status or Build. Review the new diff and take a fresh preview.
+3. Run the approved recovery command above. Verify it uses the original branch and incorporates the retained work. Inspect the new attempt's state and logs, observe the native card reach In Review, and compare the SHA in the independent transcript with the PR head:
+
+   ```sh
+   read -r -p 'Recovery PR number: ' PR
+   gh pr view "$PR" --repo williamwhorton/The-Producer --json headRefOid,headRefName,baseRefName,isDraft,body,url
+   ```
+
+   Expect the original branch, `main` base, a non-draft PR, the exact reviewed SHA, `Closes #N`, Evidence, and actionable Human Testing. The PR should still be open for human acceptance.
+
 ## Supervised runner: commands and guardrails
 
 ### Read-only Ready selection
@@ -173,7 +227,7 @@ The session holds the same local lock across assignments and idle waits. A defau
 Ctrl+C or SIGTERM stops the session; an active OpenCode process group is stopped and its artifacts retained. This includes interruption while draining the transcript after the process leader exits. If the bounded drain expires, the group is stopped and the assignment fails rather than handing off incomplete output. If an assignment with local state is interrupted before verified handoff, its local phase becomes `blocked` with a reason. An interruption does not post another status command, and interruption during cleanup does not undo a verified handoff. A failed assignment (including usage limits or failed review), uncertain claim/handoff, observed withdrawal, API/authentication error or invalid local state stops the session. A GitHub API error during post-handoff cleanup also stops the session before the next selection; ordinary worktree retention (such as for untracked files) is not an API failure. No automatic retry, model/payment fallback or resumption. Inspect the actual card, Actions logs, `state.json`, transcripts, worktrees and any PR before deciding what to do:
 
 - If there is a PR, preserve it. Resolve findings on that PR or use [review-only recovery](#re-review-an-existing-pr-without-re-running-development) if the owner reauthorizes review. Do not restart Build on a new assignment for the issue.
-- If the run is explicitly `blocked` with no PR, the owner must reauthorize that issue before manually using `--approve-issue --retry-blocked` with the [existing archive checks](#correct-worktree-startup-and-safe-retry-after-a-blocked-run). If local state is unfinished or unverifiable, a worktree is unsafe, or the card and artifacts disagree, stop for owner triage; do not delete or edit state to force a restart. Reconcile any stale card with the [status workflow procedure](project-status-automation.md) before returning to the pilot.
+- If the run is explicitly `blocked` with no PR, the owner must reauthorize that issue before using [retained-worktree recovery](#resume-interrupted-development-in-its-retained-worktree) or the [clean restart with archive checks](#correct-worktree-startup-and-safe-retry-after-a-blocked-run). If local state is unfinished or unverifiable, a worktree is unsafe, or the card and artifacts disagree, stop for owner triage; do not delete or edit state to force a restart. Reconcile any stale card with the [status workflow procedure](project-status-automation.md) before returning to the pilot.
 
 Offline tests do not establish Actions delivery, permissions, or multiple real assignments. If only one approved real issue is available, record the live handoff and idle behavior separately from the offline multiple-assignment evidence.
 
