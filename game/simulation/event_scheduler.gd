@@ -13,6 +13,7 @@ var _elapsed_sim_usec := 0
 var _tick := 0
 var _events: Dictionary[int, Array] = {}
 var _live_triggers: Dictionary[int, Callable] = {}
+var _accepts_live_triggers := true
 var _next_trigger_id := 1
 var _trace_sink: Callable
 
@@ -76,6 +77,8 @@ func schedule_autonomous(due_tick: int, resolve: Callable) -> bool:
 
 
 func queue_live_trigger(can_execute: Callable, execute: Callable) -> int:
+	if not _accepts_live_triggers:
+		return 0
 	var trigger_id := _next_trigger_id
 	_next_trigger_id += 1
 	_live_triggers[trigger_id] = func() -> void:
@@ -84,6 +87,11 @@ func queue_live_trigger(can_execute: Callable, execute: Callable) -> int:
 		if accepted:
 			execute.call()
 	return trigger_id
+
+
+func close_live_triggers() -> void:
+	_accepts_live_triggers = false
+	_live_triggers.clear()
 
 
 func cancel_live_trigger(trigger_id: int) -> bool:

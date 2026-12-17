@@ -1,12 +1,13 @@
 # Operation outcomes and continuity
 
-## Approved single-scenario outcome (#45, building on #7)
+## Approved single-scenario outcome (#45, #51)
 
 The sole victory condition is a genuine persistent haunting: at least one
-permanently resident ghost sustains itself and generates energy after the player
-and participants leave. Autonomous knocks and high energy can occur with a
-temporary ghost and do not establish a haunting. A quiet resident still
-qualifies. No death, survivor or body-count requirement applies.
+permanently resident ghost that can sustain itself and generate energy without
+the player or participants. Victory occurs on the tick residency is established;
+neither departure nor evacuation is required. Autonomous knocks and high energy
+can occur with a temporary ghost and do not establish a haunting. A quiet
+resident still qualifies. No death, survivor or body-count requirement applies.
 
 ### Prototype rules and tuning
 
@@ -36,17 +37,40 @@ qualifies. No death, survivor or body-count requirement applies.
 ### Evaluation and limits
 
 The simulation-only `has_established_haunting()` result is true once the ghost
-becomes permanent. It does not advance time, drive scenario termination or feed
-the live observation UI. The seeded headless test uses real voluntary departures
-triggered by fixture-supplied staging evidence, then advances the same runtime
+becomes permanent. It is read on the authoritative tick transition, and only
+the latched victory is presented to the player. The #45 seeded headless test
+uses real voluntary departures triggered by fixture-supplied staging evidence,
+then advances the same runtime
 **64 ticks** after the last departure with no orders or participant input. It
 compares a temporary ghost against a resident, checking the outcome, ability
 to manifest given an eligible witness, and energy accounting. The house remains
 quiet during the empty interval because there is no eligible witness.
 
-Duration, voluntary scenario termination, results presentation, save/load and
-campaign transitions are outside this slice. Ghost origins, permanent removal,
-multiple ghosts, propagation and final balance are deferred.
+Ghost origins, permanent removal, multiple ghosts, propagation and final
+balance are deferred.
+
+## Single-skirmish lifecycle (#51)
+
+- A scenario combines a location, participants, cover story and initial
+  conditions. A cover story can suggest an endpoint; actual termination policy
+  is scenario-specific. The skirmish has no pre-existing automatic non-victory
+  endpoint. Deferred: future scenario-specific endpoints, duration rules,
+  campaign transitions and save/load.
+- On the first permanence transition the operation ends automatically. Orders
+  already resolved that tick are part of the world; orders still waiting are
+  discarded and further orders are rejected. Existing world conditions,
+  autonomous behavior and observation continue in optional aftermath.
+- A stable text confirmation and observation-only controls mark the transition.
+  Room microphone focus, floor and camera navigation, attended speech history,
+  speed and manual pause remain available under [#26](../issue-26-observation-workflow.md).
+  The terminal confirmation is the only added player-visible knowledge about
+  residency. Exact thresholds, progress, private thoughts, unobserved fates and
+  causal history remain private.
+- **View results** ends observation immediately. Before victory, confirmed
+  abandonment stops the skirmish and reports a distinct non-success. An open
+  confirmation is superseded by victory; it cannot reverse the result.
+  **New skirmish** returns to fresh preparation, without keeping orders,
+  installed equipment or terminal state.
 
 ## Participant fates and continuity
 

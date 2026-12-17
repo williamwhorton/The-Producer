@@ -1,6 +1,8 @@
 extends RefCounted
 ## Private, scene-free contestant behavior for the authored prototype house.
 
+signal haunting_established
+
 const Scheduler = preload("res://simulation/event_scheduler.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
@@ -13,6 +15,7 @@ enum Temperature { COMFORTABLE, HOT, COLD }
 enum RingAppraisal { UNEXPLAINED, ANOMALOUS, STAGED }
 enum Bulb { UNPREPARED, READY, SPENT, REPLACED }
 enum OrdinaryPhase { RETRIEVE, BOOK_IN_HAND, SUSTAIN }
+enum Outcome { ACTIVE, VICTORY, ABANDONED }
 
 # The shelf has one open end; the desk blocks its front. Interact from the
 # adjacent walkable cell, then read somewhere distinct from the shelf.
@@ -59,6 +62,7 @@ var _emergence: SupernaturalEmergence
 var _next_knock_tick := 0
 var _ward_until_tick := 0
 var _speech_actions: Dictionary[StringName, Dictionary] = {}
+var _outcome := Outcome.ACTIVE
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -124,6 +128,18 @@ func has_established_haunting() -> bool:
 	return _emergence._has_resident()
 
 
+func outcome() -> Outcome:
+	return _outcome
+
+
+func abandon() -> bool:
+	if _outcome != Outcome.ACTIVE:
+		return false
+	_outcome = Outcome.ABANDONED
+	_clock.close_live_triggers()
+	return true
+
+
 func camera_snapshot() -> Dictionary:
 	return _observations._project_cameras(_clock.current_tick(), _actors)
 
@@ -169,13 +185,15 @@ func queue_temperature(room: StringName, setting: Temperature) -> int:
 	var ticket := _clock.queue_live_trigger(
 		func() -> bool: return _temperatures.has(room) and setting in Temperature.values(),
 		func() -> void: _temperatures[room] = setting)
-	_clock._trace(&"queued_temperature", {"id": ticket, "room": room, "setting": setting})
+	if ticket != 0:
+		_clock._trace(&"queued_temperature", {"id": ticket, "room": room, "setting": setting})
 	return ticket
 
 
 func queue_telephone_ring() -> int:
 	var ticket := _clock.queue_live_trigger(_can_ring, _ring)
-	_clock._trace(&"queued_ring", {"id": ticket})
+	if ticket != 0:
+		_clock._trace(&"queued_ring", {"id": ticket})
 	return ticket
 
 
@@ -183,7 +201,8 @@ func queue_bulb_pop(room: StringName) -> int:
 	var ticket := _clock.queue_live_trigger(
 		func() -> bool: return bulb_status(room) == Bulb.READY,
 		_pop_bulb.bind(room))
-	_clock._trace(&"queued_bulb_pop", {"id": ticket, "room": room})
+	if ticket != 0:
+		_clock._trace(&"queued_bulb_pop", {"id": ticket, "room": room})
 	return ticket
 
 
@@ -451,6 +470,8 @@ func _update_condition(actor: Dictionary) -> void:
 
 
 func _step() -> void:
+	if _outcome == Outcome.ABANDONED:
+		return
 	# Manual triggers have resolved. Act on current occupancy before movement
 	# and before the emergence check, so creation itself is always silent.
 	_step_entity()
@@ -509,6 +530,12 @@ func _step() -> void:
 	_perform_speech()
 	_trace_state()
 	_emergence._step(stress_by_room, believers_by_room)
+	if _outcome == Outcome.ACTIVE and has_established_haunting():
+		_outcome = Outcome.VICTORY
+		# Work queued during this tick belongs to the next tick, which is
+		# already aftermath even when the clock advances several ticks at once.
+		_clock.close_live_triggers()
+		haunting_established.emit()
 	_clock.schedule_autonomous(_clock.current_tick() + 1, _step)
 
 

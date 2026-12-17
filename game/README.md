@@ -72,7 +72,29 @@ it; choose **Remove: …** and **Apply change** to undo it.
 You can install any combination, including none. This slice has no setup
 timer or financial budget. **Start skirmish** commits the choices and starts
 normal play at tick zero. Tune the room mic intentionally after starting.
-Preparations cannot be added or removed during play; relaunch for a fresh setup.
+Preparations cannot be added or removed during play. After results, **New
+skirmish** starts a fresh setup.
+
+### Skirmish outcome (#51)
+
+Victory is confirmed when the haunting becomes permanent. The cameras continue
+in observation-only mode, with the same focus, history and playback controls.
+**View results** is available immediately. Before victory, **Abandon…** asks for
+confirmation and shows a distinct abandoned result if confirmed. **New skirmish**
+returns to preparation with no devices installed.
+
+For a repeatable check of both outcomes in the configured main scene:
+
+```sh
+godot --headless --path game --script res://tests/skirmish_outcome.gd
+godot --path game --script res://tests/skirmish_outcome.gd -- --screenshots
+```
+
+The test uses the default seed and residency tuning. It queues hot setpoints
+in both rooms, rings the Parlor phone and pops the Parlor and Study bulbs at
+tick 1, with both rooms' floorboards prepared. Expect victory at tick 37 and
+`PASS: default skirmish wins at tick 37; pending and new orders rejected; aftermath, pause, results, abandonment and reset`.
+The graphical run writes `game/.godot/issue-51-{aftermath,confirmation,victory,abandoned}.png`.
 
 ### Two floors and stairs (#144)
 
