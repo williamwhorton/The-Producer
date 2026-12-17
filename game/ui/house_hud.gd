@@ -82,9 +82,7 @@ func show_live_controls() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
-		var options: PopupMenu = $EffectOptions
-		options.position = get_window().position + Vector2i(28, 80)
-		options.popup()
+		$EffectOptions.popup_on_parent(Rect2i(28, 80, 0, 0))
 		get_viewport().set_input_as_handled()
 
 
