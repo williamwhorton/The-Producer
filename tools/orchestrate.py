@@ -32,7 +32,7 @@ class Blocked(RuntimeError):
     """A fail-closed, human-actionable workflow blocker."""
 
 
-def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40) -> str:
+def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40, strip_output: bool = True) -> str:
     try:
         result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
                                 timeout=timeout, check=False)
@@ -41,7 +41,7 @@ def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40) -> str:
     if result.returncode:
         excerpt = (result.stderr or result.stdout).strip()[-900:]
         raise Blocked(f"{argv[0]} failed (exit {result.returncode}): {excerpt}")
-    return result.stdout.strip()
+    return result.stdout.strip() if strip_output else result.stdout
 
 
 def json_cmd(argv: list[str], cwd: Path) -> object:
@@ -402,7 +402,7 @@ def registered_worktrees(repo: Path) -> list[dict]:
             key, _, value = line.partition(" ")
             if key == "worktree":
                 item["path"] = Path(value).resolve()
-            elif key in ("branch", "HEAD", "detached"):
+            elif key in ("branch", "HEAD", "detached", "locked", "prunable"):
                 item[key] = value
         if "path" in item:
             entries.append(item)
@@ -416,10 +416,18 @@ def primary_checkout(repo: Path) -> None:
 
 
 @contextmanager
-def pilot_lock(run_home: Path):
-    run_home.mkdir(parents=True, exist_ok=True)
+def pilot_lock(run_home: Path, *, read_only=False):
+    if not read_only:
+        run_home.mkdir(parents=True, exist_ok=True)
     # Leave the inode in place so all local runner invocations contend on the same lock.
-    with (run_home / "ready-pilot.lock").open("a") as handle:
+    try:
+        handle = (run_home / "ready-pilot.lock").open("r" if read_only else "a")
+    except FileNotFoundError:
+        if not read_only:
+            raise
+        yield
+        return
+    with handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
@@ -430,7 +438,7 @@ def pilot_lock(run_home: Path):
 def refuse_active_work(repo: Path, run_home: Path) -> None:
     terminal = {"blocked", "changes_requested", "ready_for_human_acceptance"}
     for entry in run_home.iterdir():
-        if not re.fullmatch(r"issue-\d+(?:-(?:review|correct)-pr-.+)?", entry.name):
+        if not re.fullmatch(r"issue-\d+(?:-(?:(?:review|correct)-pr|resume)-.+)?", entry.name):
             continue
         try:
             state = json.loads((entry / "state.json").read_text())

@@ -4,19 +4,27 @@ on:
   pull_request:
     paths:
       - 'tools/orchestrate.py'
+      - 'tools/resume_blocked.py'
+      - 'tools/run_ready.py'
+      - 'tools/ready_selection.py'
       - 'tools/board_snapshot.py'
       - 'tests/test_board_snapshot.py'
       - '.github/workflows/read-project-board.yml'
       - 'tests/test_orchestrate.py'
+      - 'tests/test_resume_blocked.py'
       - '.github/workflows/orchestration-tests.yml'
   push:
     branches: [main]
     paths:
       - 'tools/orchestrate.py'
+      - 'tools/resume_blocked.py'
+      - 'tools/run_ready.py'
+      - 'tools/ready_selection.py'
       - 'tools/board_snapshot.py'
       - 'tests/test_board_snapshot.py'
       - '.github/workflows/read-project-board.yml'
       - 'tests/test_orchestrate.py'
+      - 'tests/test_resume_blocked.py'
       - '.github/workflows/orchestration-tests.yml'
 
 permissions:
@@ -34,6 +42,9 @@ jobs:
         run: python -m py_compile tools/orchestrate.py tests/test_orchestrate.py
       - name: Test supervised runner and safe cleanup
         run: python -m unittest discover -s tests -p 'test_orchestrate.py' -v
+
+      - name: Test supervised retained-worktree recovery
+        run: python -m unittest discover -s tests -p 'test_resume_blocked.py' -v
 
       - name: Test board snapshot
         run: python -m unittest discover -s tests -p 'test_board_snapshot.py' -v

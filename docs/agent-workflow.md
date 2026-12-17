@@ -46,6 +46,8 @@ The Lead is a technical producer rather than a second Developer: it maintains a 
 
 Use the [human-authorized correction command](agent-orchestration.md#correct-an-existing-pr-after-human-acceptance-testing) when a failed acceptance test requires changes to an existing PR. It requires the tested SHA and concrete findings before launching Build and sends the corrected head to a fresh Reviewer. See [Lead orchestration options and pilot contract](agent-orchestration.md) for permissions, failure handling and cost boundaries.
 
+If Build was interrupted before opening a PR, use [supervised retained-worktree recovery](agent-orchestration.md#resume-interrupted-development-in-its-retained-worktree) to continue approved work on the same branch. The owner inspects a read-only preview and explicitly authorizes one attempt with its token and the original model. The attempt preserves prior state and transcripts, verifies the native Project transitions, and requires a fresh exact-head review for handoff.
+
 ## Issue intake and triage
 Follow [GitHub issue types, fields and priority conventions](project-board-setup.md).
 

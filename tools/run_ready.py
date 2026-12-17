@@ -71,7 +71,7 @@ pilot_lock = runner.pilot_lock
 refuse_active_work = runner.refuse_active_work
 
 
-def run_one(args, project, recheck, execute):
+def run_one(args, project, recheck, execute, *, claim_from="Ready"):
     issue = args.issue
     claimed = False
 
@@ -81,9 +81,9 @@ def run_one(args, project, recheck, execute):
         if result.eligible != [number]:
             print("\n".join(result.lines), file=sys.stderr)
             raise BoardError(f"#{number} is no longer eligible; no replacement assignment will be started.")
-        require_status(project, number, "Ready")
+        require_status(project, number, claim_from)
         project.post(number, "In Progress")
-        require_status(project, number, "In Progress", pending="Ready")
+        require_status(project, number, "In Progress", pending=claim_from)
         claimed = True
 
     def verify_status(number, expected, *, pending=None):
@@ -206,7 +206,7 @@ def main(argv=None):
         return 130
 
 
-def cli():
+def cli(entrypoint=None):
     # One interrupt unwinds the session. Repeated signals must not interrupt
     # the child-group shutdown, artifact recording, or lock release.
     stopped = False
@@ -219,7 +219,7 @@ def cli():
 
     handlers = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        return main()
+        return (entrypoint or main)()
     except KeyboardInterrupt:
         return 130
     finally:
