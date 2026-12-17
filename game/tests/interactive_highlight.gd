@@ -29,6 +29,8 @@ func _run() -> void:
 	var phone := _fixture(world, &"phone", &"parlor")
 	var confirm: Button = hud.get_node("Interventions/Confirm")
 	main.set_process(false)
+	main._scenario_seed = 21
+	await _click_button(hud.get_node("Briefing/Center/Card/Content/Continue"))
 	await _key(KEY_H)
 	await _key(KEY_H, false)
 	await _key(KEY_H, true, true)

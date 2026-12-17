@@ -1,15 +1,18 @@
 extends SceneTree
-## Exercise the actual skirmish and lifecycle with default seed, cast and tuning.
+## Exercise the authored skirmish through its ordinary controls and authoritative outcome.
 
 const Main = preload("res://main.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
+const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
+const BRIEFING := "Briefing/Center/Card/Content/"
 const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.5, 0, 0)}
 
 var _main: Main
 var _hud: CanvasLayer
 var _victory_ticks: Array[int] = []
 var _late_ticket := 0
+var _launch_seed: int
 var _failures := 0
 
 
@@ -21,6 +24,8 @@ func _run() -> void:
 	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await scene_changed
 	_bind_scene()
+	_check_seed_arguments()
+	await _check_briefing()
 	await _prepare_and_start()
 	if _failures != 0:
 		quit(1)
@@ -30,10 +35,11 @@ func _run() -> void:
 	await _check_abandonment()
 	await _new_skirmish()
 	await _prepare_and_start()
-	await _advance_to_victory()
+	await _advance_to_victory(false)
 	await _check_victory_results()
+	await _new_skirmish()
 	if _failures == 0:
-		print("PASS: paused dropdown orders queue and execute; victory at tick 37; aftermath, results, abandonment and reset")
+		print("PASS: authored briefing and dossiers; seed 21 wins at tick 37 with five orders, remains active at tick 80 without equipment; aftermath, abandonment and clean restart")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -41,9 +47,56 @@ func _bind_scene() -> void:
 	_main = current_scene
 	_main.set_process(false)
 	_hud = _main.get_node("HouseHUD")
+	_launch_seed = _main._scenario_seed
+	# Keep the exact route available when this fixture is invoked without an override.
+	if "--scenario-seed=21" not in OS.get_cmdline_user_args():
+		_main._scenario_seed = PreviewFixture.SEED
+
+
+func _check_seed_arguments() -> void:
+	_check(Main._read_launch_seed(["--scenario-seed=9007199254740993"]) == 9007199254740993
+			and Main._read_launch_seed(["--scenario-seed=-42"]) == -42,
+			"explicit decimal seeds reach the scheduler without floating-point conversion")
+	for args: PackedStringArray in [
+		["--scenario-seed"], ["--scenario-seed=bad"], ["--scenario-seed=9223372036854775808"],
+		["--scenario-seed=21", "--scenario-seed=22"],
+	]:
+		_check(Main._read_launch_seed(args) == null, "invalid or duplicate overrides fail explicitly")
+
+
+func _check_briefing() -> void:
+	_check(_hud.get_node("Briefing").visible and not _hud.get_node("PreparationControls/Start").visible
+			and _hud.get_node(BRIEFING + "Title").text == "The Rowan House Study"
+			and "paid residential study" in _hud.get_node(BRIEFING + "Premise").text
+			and "consented to room cameras and microphones" in _hud.get_node(BRIEFING + "Premise").text
+			and "permanent haunting" in _hud.get_node(BRIEFING + "Objective").text
+			and _hud.get_node(BRIEFING + "Seed").text == "Scenario seed: %d" % _launch_seed,
+			"the first screen gives the study cover, objective and exact run seed")
+	await _screenshot("briefing", 49)
+	var dossiers: MenuButton = _hud.get_node("PreparationControls/Cast")
+	var popup := dossiers.get_popup()
+	_check(popup.item_count == 2, "two participants are available before preparation")
+	for index in 2:
+		await _click_control("PreparationControls/Cast")
+		_check(popup.visible, "participant dossier menu opens")
+		await _click(Vector2(popup.position) + Vector2(popup.size.x * 0.5, popup.size.y * (index + 0.5) / 2))
+		_check(_hud.get_node("DossierPanel").visible
+				and _hud.get_node("DossierPanel/Card/Name").text == ["Mara Ellis", "Daniel Shaw"][index]
+				and "Joined" in _hud.get_node("DossierPanel/Card/Biography").text,
+				"study participants have authored names and reasons for joining")
+		await _screenshot("dossier-%d" % index, 49)
+		await _click_control("DossierPanel/Card/Close")
+	_check(_main._runtime == null and _main._clock == null, "briefing and dossier inspection never start time")
+
+
+func _enter_preparation() -> void:
+	await _click_control(BRIEFING + "Continue")
+	_check(not _hud.get_node("Briefing").visible and _hud.get_node("PreparationControls/Start").visible
+			and _main._clock == null, "continue exposes untimed preparation")
 
 
 func _prepare_and_start() -> void:
+	await _enter_preparation()
 	for room: StringName in FLOOR_POINTS:
 		await _pick_room(room)
 		for action: StringName in [&"thermostat", &"floorboards", &"bulb"]:
@@ -56,6 +109,11 @@ func _prepare_and_start() -> void:
 		quit(1)
 		return
 	await _click_control("TimeControls/Pause")
+	_check(_main._clock._initial_seed() == PreviewFixture.SEED, "the runtime uses the requested seed")
+	var markers: Dictionary = _main.get_node("Dollhouse")._contestant_markers
+	_check(markers[&"test_a"].get_node("Identity").text == "Mara Ellis"
+			and markers[&"test_b"].get_node("Identity").text == "Daniel Shaw",
+			"camera markers use authored names")
 	await _pick_room(&"parlor")
 	await _choose_action(&"hot")
 	var orders: Button = _hud.get_node("TimeControls/Orders")
@@ -88,16 +146,19 @@ func _prepare_and_start() -> void:
 	await _click_control("TimeControls/Pause")
 
 
-func _advance_to_victory() -> void:
+func _advance_to_victory(check_pending_on_crossing: bool) -> void:
 	_victory_ticks.clear()
 	_main._runtime.haunting_established.connect(func() -> void:
 		_victory_ticks.append(_main._clock.current_tick()))
 	# Queue a new order from an earlier event on the crossing tick. It belongs
 	# to tick 38, even if both ticks are resolved in a single advance call.
-	_main._clock.schedule_autonomous(37, func() -> void:
-		_late_ticket = _main._runtime.queue_temperature(&"study", Runtime.Temperature.COLD))
+	if check_pending_on_crossing:
+		_main._clock.schedule_autonomous(37, func() -> void:
+			_late_ticket = _main._runtime.queue_temperature(&"study", Runtime.Temperature.COLD))
+	var heard_unstaged_knock := false
 	for tick in range(1, 37):
 		_main._process(STEP)
+		heard_unstaged_knock = heard_unstaged_knock or "Knock" in _hud.get_node("Caption").text
 		if tick == 1:
 			_check(_main._runtime.thermostat_setting(&"parlor") == Runtime.Temperature.HOT
 					and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT
@@ -112,9 +173,12 @@ func _advance_to_victory() -> void:
 	_check(_victory_ticks.is_empty() and not _main._runtime.has_established_haunting()
 			and _hud.get_node("TimeControls/Abandon").visible,
 			"no success or advance notification before threshold crossing")
+	_check(heard_unstaged_knock and _main._runtime.camera_snapshot().get("apparitions", []).is_empty(),
+			"the room mic can capture autonomous knocking without identifying or rendering a ghost")
 	_main._process(STEP * 4)
-	_check(_late_ticket > 0 and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT,
-			"an order queued during the crossing tick does not execute on tick 38")
+	if check_pending_on_crossing:
+		_check(_late_ticket > 0 and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT,
+				"an order queued during the crossing tick does not execute on tick 38")
 	_check(_victory_ticks == [37] and _main._clock.current_tick() == 40
 			and _main._runtime.outcome() == Runtime.Outcome.VICTORY,
 			"victory latches on the exact residency tick inside a multi-tick frame")
@@ -124,7 +188,7 @@ func _check_aftermath() -> void:
 	await _click_control("TimeControls/Abandon")
 	var dialog: ConfirmationDialog = _hud.get_node("AbandonConfirmation")
 	_check(dialog.visible, "abandonment asks for confirmation")
-	await _advance_to_victory()
+	await _advance_to_victory(true)
 	_check(not dialog.visible and not _main._runtime.abandon()
 			and not _hud.get_node("TimeControls/Abandon").visible
 			and _hud.get_node("TimeControls/Results").visible
@@ -196,6 +260,7 @@ func _check_victory_results() -> void:
 
 
 func _check_abandonment() -> void:
+	await _enter_preparation()
 	await _click_control("PreparationControls/Start")
 	await _click_control("TimeControls/Pause")
 	await _click_control("TimeControls/Abandon")
@@ -203,28 +268,45 @@ func _check_abandonment() -> void:
 	await _screenshot("confirmation")
 	dialog.get_cancel_button().pressed.emit()
 	await process_frame
-	_check(not dialog.visible and _main._runtime.outcome() == Runtime.Outcome.ACTIVE,
+	_check(not dialog.visible and _main._runtime.outcome() == Runtime.Outcome.ACTIVE
+			and _main._clock.current_tick() == 0,
 			"cancel leaves paused skirmish active")
+	await _click_control("TimeControls/Pause")
+	var read_in_bedroom := false
+	for tick in range(1, 81):
+		_main._process(STEP)
+		for actor: Dictionary in _main._runtime.camera_snapshot().contestants:
+			read_in_bedroom = read_in_bedroom or (actor.activity == &"reading"
+					and actor.location.room_id == &"bedroom")
+	_check(read_in_bedroom and not _main._runtime._emergence._can_manifest()
+			and _main._runtime.outcome() == Runtime.Outcome.ACTIVE,
+			"seed 21 without devices reaches ordinary reading and remains active without a ghost at tick 80")
+	await _click_control("TimeControls/Pause")
 	await _click_control("TimeControls/Abandon")
 	dialog.get_ok_button().pressed.emit()
 	await process_frame
 	_main._process(STEP * 50)
 	_check(_main._runtime.outcome() == Runtime.Outcome.ABANDONED
 			and _hud.get_node("Results/Card/Content/Outcome").text == "Skirmish abandoned"
-			and _main._clock.current_tick() == 0,
+			and _main._clock.current_tick() == 80,
 			"explicit confirmation produces a distinct abandoned result and stops time")
 	await _screenshot("abandoned")
 
 
 func _new_skirmish() -> void:
+	var old_launch_seed := _launch_seed
 	_click_at(_hud.get_node("Results/Card/Content/NewSkirmish").get_global_rect().get_center())
 	await scene_changed
 	_bind_scene()
 	_check(_main._runtime == null and _main._clock == null and _main._pending_orders.is_empty()
-			and not _main._preparations.runtime_setup().has("telephone")
-			and _main._preparations.runtime_setup().thermostat_rooms.is_empty()
-			and _hud.get_node("PreparationControls").visible and not _hud.get_node("Results").visible,
-			"New skirmish reloads the normal preparation scene without old state")
+			and _main._preparations.runtime_setup() == {
+				"thermostat_rooms": [], "creaky_cells": [], "bulb_cells": [],
+			} and _hud.get_node("Briefing").visible and not _hud.get_node("Results").visible,
+			"New skirmish returns to briefing with empty setup and without prior orders, runtime or outcome")
+	if "--scenario-seed=21" in OS.get_cmdline_user_args():
+		_check(_launch_seed == 21 and old_launch_seed == 21, "an explicit launch seed survives restart")
+	else:
+		_check(_launch_seed != old_launch_seed, "an ordinary restart draws a fresh seed")
 
 
 func _choose_action(action: StringName) -> void:
@@ -285,11 +367,11 @@ func _mouse_button(position: Vector2, pressed: bool) -> void:
 	root.push_input(event, true)
 
 
-func _screenshot(label: String) -> void:
+func _screenshot(label: String, issue := 51) -> void:
 	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
 		return
 	await RenderingServer.frame_post_draw
-	var path := "res://.godot/issue-51-%s.png" % label
+	var path := "res://.godot/issue-%d-%s.png" % [issue, label]
 	_check(root.get_texture().get_image().save_png(path) == OK, "saved " + path)
 
 

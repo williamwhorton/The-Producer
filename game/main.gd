@@ -12,7 +12,7 @@ const SkirmishPreparations = preload("res://simulation/skirmish_preparations.gd"
 const TICK_USEC := 500_000
 const FAST_RATE := 2
 const VERY_FAST_RATE := 4
-const PREVIEW_SEED := 21
+const SEED_ARGUMENT := "--scenario-seed="
 const HOUSE_TARGET_NAMES := {&"stairs": "Stair landing", &"reading_chair": "Reading chair"}
 const SETPOINTS := {
 	&"hot": ContestantRuntime.Temperature.HOT,
@@ -25,8 +25,10 @@ const SETPOINTS := {
 var _clock: Scheduler
 var _runtime: ContestantRuntime
 var _scenario: Dictionary
+var _scenario_seed: int
 var _preparations := SkirmishPreparations.new()
 var _dossiers: Dictionary[StringName, Dictionary]
+var _participant_names: Dictionary[StringName, String] = {}
 var _selected_room: StringName = &""
 var _selected_target: StringName = &"room"
 var _selected_contestant: StringName
@@ -40,6 +42,13 @@ var _showing_results := false
 
 
 func _ready() -> void:
+	var launch_seed: Variant = _read_launch_seed(OS.get_cmdline_user_args())
+	if launch_seed == null:
+		push_error("Expected a single --scenario-seed=<signed 64-bit integer>")
+		set_process(false)
+		get_tree().quit(1)
+		return
+	_scenario_seed = launch_seed
 	var result := ScenarioLoader.load_file(scenario_path)
 	if not result.error.is_empty():
 		push_error("Cannot launch house preview: " + result.error)
@@ -50,6 +59,8 @@ func _ready() -> void:
 	_scenario = result.scenario
 	var parameters: Dictionary = _scenario.parameters
 	_dossiers = _scenario.dossiers
+	for id: StringName in _dossiers:
+		_participant_names[id] = _dossiers[id].name
 	var show_navigation := "--show-navigation" in OS.get_cmdline_user_args()
 	$Dollhouse.show_plan(HousePreview.floor_plan(
 			show_navigation, parameters.navigation_example_start, parameters.required_exit_id))
@@ -68,9 +79,27 @@ func _ready() -> void:
 	$HouseHUD.drawer_opened.connect(_dismiss_context)
 	$HouseHUD.setup_dossier_requested.connect(_show_setup_dossier)
 	$HouseHUD.skirmish_started.connect(_start_skirmish)
+	$HouseHUD.abandon_confirmed.connect(_abandon_skirmish)
+	$HouseHUD.results_requested.connect(_show_results)
+	$HouseHUD.new_skirmish_requested.connect(_new_skirmish)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
-	$HouseHUD.show_preparation(_dossiers)
+	$HouseHUD.show_preparation(_participant_names, _scenario.briefing, _scenario_seed)
+
+
+static func _read_launch_seed(arguments: PackedStringArray) -> Variant:
+	var fixed_seed: Variant = null
+	for argument: String in arguments:
+		if argument == "--scenario-seed":
+			return null
+		if not argument.begins_with(SEED_ARGUMENT):
+			continue
+		var value := argument.trim_prefix(SEED_ARGUMENT)
+		# Compare the round trip to reject overflow and partial numeric strings.
+		if fixed_seed != null or not value.is_valid_int() or str(value.to_int()) != value:
+			return null
+		fixed_seed = value.to_int()
+	return randi() if fixed_seed == null else fixed_seed
 
 
 func _start_skirmish() -> void:
@@ -78,11 +107,8 @@ func _start_skirmish() -> void:
 		return
 	var parameters: Dictionary = _scenario.parameters
 	var projector := ObservationProjector.new(_scenario.surveillance.camera_rooms, House.ROOMS.keys())
-	_clock = Scheduler.new(PREVIEW_SEED, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
-	var motives := {&"test_b": ContestantRuntime.Motive.UNDERSTAND_CUE}
-	# Provisional directional contact from #33, independent of any intervention.
-	var trusted_contacts := {&"test_a": [&"test_b"]}
-	_runtime = ContestantRuntime.new(_scenario.cast, _clock, motives, trusted_contacts, {},
+	_clock = Scheduler.new(_scenario_seed, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
+	_runtime = ContestantRuntime.new(_scenario.cast, _clock, _scenario.motives, _scenario.trusted_contacts, {},
 			parameters.required_exit_id, _preparations.runtime_setup(), projector,
 			parameters.additional_reading_spots)
 	_runtime.haunting_established.connect(_enter_aftermath)
@@ -163,7 +189,7 @@ func _show_results() -> void:
 	$Dollhouse.clear_sound_cues()
 	$Dollhouse.hide()
 	$Dollhouse.process_mode = Node.PROCESS_MODE_DISABLED
-	$HouseHUD.show_results(_runtime.outcome() == ContestantRuntime.Outcome.VICTORY)
+	$HouseHUD.show_results(_runtime.outcome() == ContestantRuntime.Outcome.VICTORY, _scenario_seed)
 
 
 func _new_skirmish() -> void:
@@ -181,7 +207,7 @@ func _show_floor(floor: int) -> void:
 func _show_camera_snapshot() -> void:
 	$HouseHUD.show_tick(_clock.current_tick())
 	var snapshot := _runtime.camera_snapshot()
-	$Dollhouse.show_contestants(snapshot.contestants)
+	$Dollhouse.show_contestants(snapshot.contestants, _participant_names)
 	$Dollhouse.show_apparitions(snapshot.get("apparitions", [] as Array[Dictionary]))
 	$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
 	# Use the same known equipment availability as the contextual controls.
@@ -276,7 +302,7 @@ func _show_target() -> void:
 			ContestantRuntime.Bulb.REPLACED:
 				details.append("Bulb: replaced")
 	if _selected_target == &"contestant":
-		details.append("Contestant camera")
+		details.append("Participant camera")
 	elif HOUSE_TARGET_NAMES.has(_selected_target):
 		details.append(HOUSE_TARGET_NAMES[_selected_target])
 	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:

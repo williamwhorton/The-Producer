@@ -10,6 +10,9 @@ signal drawer_opened
 signal dossier_requested
 signal setup_dossier_requested(id: StringName)
 signal skirmish_started
+signal abandon_confirmed
+signal results_requested
+signal new_skirmish_requested
 signal effect_audio_muted(muted: bool)
 signal flashes_reduced(reduced: bool)
 
@@ -26,6 +29,7 @@ const SOUND_TEXT := {
 }
 
 var _captions: Dictionary[StringName, Dictionary] = {}
+var _participant_names: Dictionary[StringName, String]
 
 @onready var _room: Label = $Footer/Room
 @onready var _pause: Button = $TimeControls/Pause
@@ -47,6 +51,11 @@ func _ready() -> void:
 	$Interventions/Dossier.pressed.connect(dossier_requested.emit)
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
 	$PreparationControls/Start.pressed.connect(skirmish_started.emit)
+	$Briefing/Center/Card/Content/Continue.pressed.connect(enter_preparation)
+	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
+	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
+	$TimeControls/Results.pressed.connect(results_requested.emit)
+	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
 	$EffectOptions.add_check_item("Mute effect audio")
 	$EffectOptions.add_check_item("Reduce flashes")
 	$EffectOptions.index_pressed.connect(_toggle_effect_option)
@@ -58,27 +67,88 @@ func _ready() -> void:
 	show_pending({})
 
 
-func show_preparation(dossiers: Dictionary[StringName, Dictionary]) -> void:
+func show_preparation(participant_names: Dictionary[StringName, String], briefing: Dictionary,
+		scenario_seed: int) -> void:
+	_participant_names = participant_names
 	var cast_menu: PopupMenu = $PreparationControls/Cast.get_popup()
-	for id: StringName in dossiers:
-		cast_menu.add_item(dossiers[id].name)
+	for id: StringName in participant_names:
+		cast_menu.add_item(participant_names[id])
 		cast_menu.set_item_metadata(cast_menu.item_count - 1, id)
-	$PreparationControls/Cast.visible = not dossiers.is_empty()
+	$PreparationControls/Cast.visible = not participant_names.is_empty()
 	$PreparationControls.show()
 	$TimeControls.hide()
+	if briefing.is_empty():
+		enter_preparation()
+		return
+	$Heading/Subtitle.text = "SCENARIO BRIEFING"
+	$Floor.hide()
+	$Footer.hide()
+	$PreparationControls/Start.hide()
+	var content := $Briefing/Center/Card/Content
+	content.get_node("Title").text = briefing.title
+	content.get_node("Premise").text = briefing.premise + "\n\n" + briefing.surveillance
+	content.get_node("Objective").text = briefing.objective
+	content.get_node("Seed").text = "Scenario seed: %d" % scenario_seed
+	$Briefing.show()
+	content.get_node("Continue").grab_focus()
+
+
+func enter_preparation() -> void:
+	$Briefing.hide()
+	hide_dossier()
+	$Floor.show()
+	$Footer.show()
+	$PreparationControls/Start.show()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
-	_room.text = "Before contestants arrive"
+	_room.text = "Before participants arrive"
 	$Footer/Hint.text = "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_confirm.text = "Apply change"
 
 
 func show_live_controls() -> void:
+	$Briefing.hide()
+	$Floor.show()
+	$Footer.show()
 	$PreparationControls.hide()
 	$TimeControls.show()
-	$Heading/Subtitle.text = "HOUSE PREVIEW  /  LIVE CAMERAS"
+	$Heading/Subtitle.text = "STUDY IN PROGRESS  /  LIVE CAMERAS"
 	show_focus("")
 	$Footer/Hint.text = "Click to focus  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_confirm.text = "Confirm order"
+
+
+func _ask_to_abandon() -> void:
+	$AbandonConfirmation.popup_centered()
+	$AbandonConfirmation.get_cancel_button().grab_focus()
+
+
+func show_aftermath() -> void:
+	$AbandonConfirmation.hide()
+	$TimeControls/Abandon.hide()
+	$TimeControls/Results.show()
+	$Heading/Subtitle.text = "VICTORY  /  HAUNTING ESTABLISHED"
+	$Heading/Subtitle.add_theme_color_override("font_color", AFTERMATH_COLOR)
+	$Footer/Hint.text = "Observation only  ·  Click to focus  ·  Right-drag / scroll to navigate  ·  F6: effects"
+
+
+func show_results(victory: bool, scenario_seed: int) -> void:
+	close_drawers()
+	$AbandonConfirmation.hide()
+	$TimeControls.hide()
+	$Floor.hide()
+	$Footer.hide()
+	$Caption.hide()
+	$Heading/Subtitle.text = "SKIRMISH RESULTS"
+	if victory:
+		$Results/Card/Content/Outcome.text = "Victory"
+		$Results/Card/Content/Outcome.add_theme_color_override("font_color", AFTERMATH_COLOR)
+		$Results/Card/Content/Detail.text = "A permanent haunting was established."
+	else:
+		$Results/Card/Content/Outcome.text = "Skirmish abandoned"
+		$Results/Card/Content/Detail.text = "No permanent haunting was established."
+	$Results/Card/Content/Seed.text = "Scenario seed: %d" % scenario_seed
+	$Results.show()
+	$Results/Card/Content/NewSkirmish.grab_focus()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -233,7 +303,7 @@ func _speech_text(line: Dictionary) -> String:
 	if line.has("location"):
 		attribution.append(HousePreview.room_name(line.location.room_id))
 	if line.has("speaker"):
-		attribution.append(String(line.speaker))
+		attribution.append(_participant_names.get(line.speaker, String(line.speaker)))
 	return line.text if attribution.is_empty() else "%s: %s" % [" · ".join(attribution), line.text]
 
 

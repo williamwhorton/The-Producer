@@ -17,6 +17,7 @@ func _run() -> void:
 	var main: Main = scene.instantiate()
 	root.add_child(main)
 	main.set_process(false)
+	main._scenario_seed = 21
 	main._start_skirmish()
 	var world: World = main.get_node("Dollhouse")
 	var hud := main.get_node("HouseHUD")
@@ -39,10 +40,11 @@ func _run() -> void:
 			"deliberate contestant selection opens room-anchored context only")
 	await _screenshot("context")
 	await _press(open_card.get_global_rect().get_center())
-	_check(panel.visible and not open_card.is_visible_in_tree() and name_label.text == "Contestant A"
+	_check(panel.visible and not open_card.is_visible_in_tree() and name_label.text == "Mara Ellis"
 			and biography.text == "Age: 34  ·  Sex: Female\nOccupation: Bookshop clerk\n\n"
-			+ "Volunteered at the local library's book sale."
-			and hook.visible and "casting interview" in hook.text and portrait.texture != null,
+			+ "Met Daniel while organizing the library book sale. "
+			+ "Joined the study to help cover the cost of a bookkeeping course."
+			and hook.visible and "intake interview" in hook.text and portrait.texture != null,
 			"the card shows only the selected contestant's authored research")
 	var fixed_rect := panel.get_global_rect()
 	_check(fixed_rect.end.y - close.get_global_rect().end.y <= 12.0,
@@ -57,7 +59,7 @@ func _run() -> void:
 		if crossed:
 			break
 	_check(main._clock.current_tick() > 0 and crossed and mic.text == "Mic · Parlor"
-			and panel.visible and panel.get_global_rect() == fixed_rect and name_label.text == "Contestant A",
+			and panel.visible and panel.get_global_rect() == fixed_rect and name_label.text == "Mara Ellis",
 			"time runs, and neither the card nor microphone follows actual contestant movement")
 
 	var pause: Button = hud.get_node("TimeControls/Pause")
@@ -68,7 +70,7 @@ func _run() -> void:
 			"another deliberate world pick dismisses the old card")
 	await _press(open_card.get_global_rect().get_center())
 	main._process(STEP * 3)
-	_check(panel.visible and name_label.text == "Contestant B" and "Print technician" in biography.text
+	_check(panel.visible and name_label.text == "Daniel Shaw" and "Print technician" in biography.text
 			and not hook.visible and hook.text.is_empty()
 			and main._clock.current_tick() == paused_tick and pause.button_pressed,
 			"the other card has no invented hook and can be read without unpausing")

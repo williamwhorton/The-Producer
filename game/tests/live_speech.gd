@@ -96,7 +96,7 @@ func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 				"the History toggle shows the attended words")
 		if not miss_first:
 			await _screenshot("history")
-	print("Seed %d: first fragment at tick %d" % [Main.PREVIEW_SEED, first_tick])
+	print("Seed %d: first fragment at tick %d" % [PreviewFixture.SEED, first_tick])
 	main.free()
 	return first_tick
 
