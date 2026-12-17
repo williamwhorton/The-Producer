@@ -2,6 +2,7 @@ extends RefCounted
 ## Original all-Parlor loadout for deterministic pre-#149 regressions.
 
 const Main = preload("res://main.gd")
+const SEED := 21
 const PREPARATIONS := {
 	"thermostat_rooms": [&"parlor"],
 	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
@@ -11,6 +12,7 @@ const PREPARATIONS := {
 
 
 static func start(main: Main) -> void:
+	main._scenario_seed = SEED
 	for effect: StringName in [&"floorboards", &"thermostat", &"phone", &"bulb"]:
 		main._preparations.set_prepared(effect, &"parlor", true)
 	if main._preparations.runtime_setup() != PREPARATIONS:

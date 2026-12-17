@@ -142,7 +142,7 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 						"the contestant reads in the Bedroom only after picking up a book")
 				reading_tick = tick
 				print("Preview seed %d: %s picks up a book at tick %d and reads in the Bedroom at tick %d"
-						% [Main.PREVIEW_SEED, id, picked_up.get(id, -1), tick])
+						% [PreviewFixture.SEED, id, picked_up.get(id, -1), tick])
 		if reading_tick >= 0:
 			await _screenshot("reading")
 			break

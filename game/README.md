@@ -18,15 +18,16 @@ godot --headless --path game --editor --import --quit
 godot --path game
 ```
 
-1. The window opens to **The Producer / PREPARATION / SIMULATION STOPPED**, with the
-   Parlor and Study in front and a provisional Bedroom (bed and wardrobe) and
+1. The window opens to **The Rowan House Study** briefing. Read the cover
+   story and private production objective, open **Participant dossiers** for
+   Mara Ellis and Daniel Shaw, then choose **Continue to preparation**.
+   The Parlor and Study are in front, with a provisional Bedroom (bed and wardrobe) and
    Bathroom (tub, sink, and toilet) behind them. Look for the doorway gaps and marked **EXIT**
    in the near Study wall, and **STAIRS UP** at the back of the Bedroom.
-   Inspect the house and **Cast dossiers** before anyone arrives. The clock and
-   live camera markers appear only after **Start skirmish**.
-2. After starting, the footer reads **Mic off**. Watch `test_a` and `test_b`
+   The clock and live camera markers appear only after **Start skirmish**.
+2. After starting, the footer reads **Mic off**. Watch Mara and Daniel
    move autonomously. Their markers show the latest
-   camera-projected cells; a gold name shows movement on that tick. A contestant
+   camera-projected cells; a gold name shows movement on that tick. A participant
    absent from the latest camera snapshot has no marker.
 3. Click **Pause** to freeze the latest camera view. **Resume** continues from
    that point without catching up on paused wall time. Choose **Normal**,
@@ -45,8 +46,12 @@ godot --path game
    background or press **Esc** to dismiss the menu without changing focus.
    Navigation and selection also work while paused.
 
-Leave the default seed (`21`) on **Normal** with no orders. `test_a` picks up
-a book at tick 54 and reads in the Bedroom at tick 60.
+Ordinary launches and **New skirmish** draw a new seed. The briefing and
+results show the run's seed. For reproduction, launch with
+`godot --path game -- --scenario-seed=21` and repeat the same orders at the
+same ticks. The override also applies to **New skirmish** in that launch.
+On seed 21 with no equipment and no orders, Mara picks up a book at tick 54
+and reads in the Bedroom at tick 60.
 The Bathroom has no ordinary activity of its own in this prototype.
 
 `res://main.tscn` is the configured entry point. The import command prepares the
@@ -54,9 +59,9 @@ local dossier portraits. No asset downloads, plugins, or runtime services are ne
 
 ### Skirmish preparation (#149)
 
-Every launch starts with no preparations installed. Pan, zoom, and switch
-floors at your leisure. **Cast dossiers** opens the same authored research
-cards that are available from contestant markers after starting.
+Every launch starts with no preparations installed. Once in preparation, pan,
+zoom, and switch floors at your leisure. **Participant dossiers** opens the same
+authored research cards available from participant markers after starting.
 
 Click a room floor for its eligible sites, or a raised device marker to work
 on that fixture alone. Select **Prepare: …** and **Apply change** to install
@@ -73,28 +78,45 @@ You can install any combination, including none. This slice has no setup
 timer or financial budget. **Start skirmish** commits the choices and starts
 normal play at tick zero. Tune the room mic intentionally after starting.
 Preparations cannot be added or removed during play. After results, **New
-skirmish** starts a fresh setup.
+skirmish** returns to the briefing and a fresh setup.
 
 ### Skirmish outcome (#51)
 
 Victory is confirmed when the haunting becomes permanent. The cameras continue
 in observation-only mode, with the same focus, history and playback controls.
 **View results** is available immediately. Before victory, **Abandon…** asks for
-confirmation and shows a distinct abandoned result if confirmed. **New skirmish**
-returns to preparation with no devices installed.
+confirmation and shows a distinct abandoned result if confirmed.
 
-For a repeatable check of both outcomes in the configured main scene:
+To reproduce victory in the configured main scene, use seed 21:
+
+```sh
+godot --path game -- --scenario-seed=21
+```
+
+1. Prepare **Creaky floorboards**, **Remote thermostat** and **Popping bulb** in
+   both the Parlor and Study, plus the **Disconnected phone ringer** in the Parlor.
+2. Start and immediately **Pause** at tick 0. Using **Confirm for resume** for
+   each action, queue **Set hot** in Parlor then Study, **Ring disconnected
+   phone** and **Pop prepared bulb** in Parlor, then **Pop prepared bulb** in Study.
+   Expect **Orders (5)** and a still-bright house until resuming.
+3. Resume with the Study microphone focused. Both rooms dim at tick 1. Watch the
+   participants and listen for a knock without a visible source or a new player order.
+   Expect **VICTORY / HAUNTING ESTABLISHED** at tick 37. Selecting either room
+   still focuses it but offers no intervention. **View results** confirms victory.
+4. Choose **New skirmish**. Continue through the briefing, verify no preparation
+   is installed, and start without equipment. On the same seed, ordinary activity
+   continues and the skirmish is still active at tick 80. **Abandon…** with
+   confirmation gives a distinct result and another clean restart.
+
+The same route and contrast are covered in a bounded main-scene test:
 
 ```sh
 godot --headless --path game --script res://tests/skirmish_outcome.gd
-godot --path game --script res://tests/skirmish_outcome.gd -- --screenshots
+godot --path game --single-window --script res://tests/skirmish_outcome.gd -- --scenario-seed=21 --screenshots
 ```
 
-The test uses the default seed and residency tuning. It queues hot setpoints
-in both rooms, rings the Parlor phone and pops the Parlor and Study bulbs at
-tick 1, with both rooms' floorboards prepared. Expect victory at tick 37 and
-`PASS: default skirmish wins at tick 37; pending and new orders rejected; aftermath, pause, results, abandonment and reset`.
-The graphical run writes `game/.godot/issue-51-{aftermath,confirmation,victory,abandoned}.png`.
+The graphical test saves briefing/dossier captures as `game/.godot/issue-49-*.png`
+and queue, aftermath and results captures as `game/.godot/issue-51-*.png`.
 
 ### Two floors and stairs (#144)
 
@@ -105,7 +127,7 @@ The graphical run writes `game/.godot/issue-51-{aftermath,confirmation,victory,a
    Click the reading chair for its contextual label
    and to retune the mic to **Reading Room**. Switch back to **Ground floor**:
    the mic remains upstairs until you click a ground-floor target.
-2. With the default seed and no orders, `test_b` takes a book at tick 125,
+2. With `--scenario-seed=21` and no orders, Daniel takes a book at tick 125,
    ascends the Bedroom flight at tick 133, reads beside the chair at tick 139,
    and descends the same flight at tick 147. Watch on **Upper floor** by
    tick 132, on **Normal**; the camera and mic stay where you set them.
@@ -159,12 +181,12 @@ The repair transition is exercised by the tests; the preview has no repair contr
 an environmental sound; only a contestant's actual intelligible speech can
 enter History.
 
-To hear autonomous speech (#140), launch `godot --path game`, prepare just the
+To hear autonomous speech (#140), launch `godot --path game -- --scenario-seed=21`, prepare just the
 Parlor ringer and floorboards (matching the relevant parts of the original
 fixture), start the skirmish and immediately pause at tick 0. Select the Parlor
 floor, choose **Ring disconnected phone**, and click **Confirm for resume**.
 Select the Study floor, dismiss the context with **Esc**, and
-resume at **Normal**. On the default seed (`21`), listen for “I heard a phone
+resume at **Normal**. Listen for “I heard a phone
 ring.” and “It was in the Parlor.” in the Study at ticks 17 and 18. Open **History**
 to reread both lines. If you leave the microphone in the Parlor through
 tick 18, the conversation is missed; selecting Study afterward does not
@@ -213,12 +235,14 @@ and HUD selection work as usual. The ordinary launch shows the same openings
 without the line. This is a fixed route example, not an actor's intent or a
 player movement control. See the [authored layout](simulation/README.md#house-layout-and-routing-29).
 
-### Authored scenario (#30)
+### Authored scenario (#30, #49)
 
 The preview loads [`scenarios/house_preview.json`](scenarios/house_preview.json)
 on startup. It references the existing `preview_house` topology by ID and
-defines placeholder cast IDs and starting cells, camera coverage for all rooms,
-and the exit and origin of the static route example. Cells are
+defines the study briefing, participant IDs and starting cells, camera
+coverage for all rooms, and the exit and origin of the static route example.
+The final interview is a cover-story detail. There is no countdown or
+automatic failure at that time. Cells are
 `[column, floor, row]`; `0` is ground and `1` is upstairs. A start must be inside the named
 room, clear of furniture, and able to reach the named exit's interior threshold.
 Every room must appear once in `surveillance.camera_rooms`. A failed load
@@ -234,11 +258,14 @@ manual playback state alone.
 
 An optional `cast[].dossier` object supplies `name`, `age` (whole years),
 `sex`, `occupation`, `background`, and a `portrait` texture under
-`res://scenarios/portraits/`. Add `known_hook` only when the pre-contest
-research documents one. Omit the entire object when no research is furnished
-(as in older fixtures); the contestant then has no dossier action. Malformed
-supplied cards fail scenario validation. The default cast text and illustrated
-portraits are provisional.
+`res://scenarios/portraits/`. Add `known_hook` only when the intake research
+documents one. If a scenario supplies a `briefing` (`title`, `premise`,
+`surveillance`, `objective`), every participant needs a dossier. Older test
+fixtures can omit both. Malformed supplied cards fail scenario validation.
+Optional `cast[].motive` (`keep_distance` or `understand_cue`) and
+`cast[].trusted_contacts` (other participant IDs) set initial conditions for
+existing behavior and evidence sharing. These inputs are separate from the
+player's dossier and camera data. The illustrated portraits are provisional.
 
 These are authored scenario inputs, not a save format. The preview starts the
 existing deterministic runtime with this cast and camera coverage. The

@@ -44,7 +44,7 @@ func _run() -> void:
 
 
 func _sample_run(scenario: Dictionary, speed: Scheduler.Speed, rate: int, ticks: int) -> Array:
-	var clock := Scheduler.new(Main.PREVIEW_SEED, Main.TICK_USEC, Main.FAST_RATE, Main.VERY_FAST_RATE)
+	var clock := Scheduler.new(PreviewFixture.SEED, Main.TICK_USEC, Main.FAST_RATE, Main.VERY_FAST_RATE)
 	var projector := Projector.new(scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	var runtime := Runtime.new(scenario.cast, clock, {&"test_b": Runtime.Motive.UNDERSTAND_CUE},
 			{&"test_a": [&"test_b"]}, {}, scenario.parameters.required_exit_id,
@@ -132,7 +132,7 @@ func _test_live_scene(main: Main) -> Array:
 				_check(prior == UPPER and cell == LOWER, "descent uses the same flight in reverse")
 				if first_reading >= 0 and first_descent == -1:
 					first_descent = tick
-					print("Seed %d: %s descends at tick %d" % [Main.PREVIEW_SEED, id, tick])
+					print("Seed %d: %s descends at tick %d" % [PreviewFixture.SEED, id, tick])
 			if prior.y != cell.y:
 				_check(marker.visible and world._stair_motion.has(marker)
 						and marker.get_node("PickBody").collision_layer == 0,
@@ -157,7 +157,7 @@ func _test_live_scene(main: Main) -> Array:
 						and ascended.get(id, tick) < tick, "reading followed pickup, ascent and arrival")
 				first_reading = tick
 				print("Seed %d: %s picks up at tick %d, ascends at %d and reads upstairs at %d"
-						% [Main.PREVIEW_SEED, id, last_retrieval[id], ascended[id], tick])
+						% [PreviewFixture.SEED, id, last_retrieval[id], ascended[id], tick])
 				await _screenshot("upstairs-reading")
 			previous[id] = cell
 		if first_descent >= 0:

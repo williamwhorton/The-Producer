@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_test_authored_scenarios()
 	_test_rejections()
 	_test_dossiers()
+	_test_briefing_and_cast_inputs()
 	if _failures == 0:
 		print("PASS: authored and modified scenarios, reference, location and dossier validation")
 	quit(0 if _failures == 0 else 1)
@@ -25,7 +26,7 @@ func _test_authored_scenarios() -> void:
 
 	var first: Dictionary = original.scenario
 	var second: Dictionary = modified.scenario
-	_check(first.id == "prototype_preview" and second.id == "modified_test_only",
+	_check(first.id == "rowan_house_study" and second.id == "modified_test_only",
 			"scenario identifiers come from the files")
 	_check(first.house_id == "preview_house" and second.house_id == first.house_id,
 			"both fixtures select the same house")
@@ -58,7 +59,7 @@ func _test_rejections() -> void:
 	_expect_error(Loader.parse(text.replace('"preview_house"', '"unbuilt"')), "unknown house 'unbuilt'")
 	_expect_error(Loader.parse(text.replace('"front"', '"back"')), "unknown exit 'back'")
 	_expect_error(Loader.parse(text.replace('"front"', '[]')), "parameters.required_exit_id")
-	_expect_error(Loader.parse(text.replace('"test_b"', '"test_a"')), "duplicate cast identifier")
+	_expect_error(Loader.parse(text.replace('"id": "test_b"', '"id": "test_a"')), "duplicate cast identifier")
 	_expect_error(Loader.parse(text.replace('"room_id": "study"', '"room_id": "attic"')),
 			"cast[1] (test_b).room_id: unknown room 'attic'")
 	for cell in ["[1, 0, -1]", "[1, 1, 1]", "[2, 0, 3]", "[-3, 0, 2]"]:
@@ -115,6 +116,8 @@ func _test_dossiers() -> void:
 	original.cast[1].dossier = null
 	_expect_error(Loader.parse(JSON.stringify(original)), "cast[1] (test_b).dossier: expected an object")
 	original.cast[1].erase("dossier")
+	_expect_error(Loader.parse(JSON.stringify(original)), "every participant must have a dossier")
+	original.erase("briefing")
 	authored.private_memory = {"thought": "Do not project this"}
 	authored.fear = 90
 	result = Loader.parse(JSON.stringify(original))
@@ -122,6 +125,27 @@ func _test_dossiers() -> void:
 			and result.scenario.dossiers[&"test_a"] == dossiers[&"test_a"]
 			and not result.scenario.cast[&"test_a"].has("dossier"),
 			"missing cards stay absent and non-allowlisted fields never leave the authored row")
+
+
+func _test_briefing_and_cast_inputs() -> void:
+	var text := FileAccess.get_file_as_string(Loader.DEFAULT_PATH)
+	var original: Dictionary = JSON.parse_string(text)
+	var scenario: Dictionary = Loader.parse(text).scenario
+	_check(scenario.briefing.title == "The Rowan House Study"
+			and scenario.motives == {&"test_a": Loader.Runtime.Motive.KEEP_DISTANCE,
+				&"test_b": Loader.Runtime.Motive.UNDERSTAND_CUE}
+			and scenario.trusted_contacts == {&"test_a": [&"test_b"]}
+			and not scenario.dossiers[&"test_a"].has("motive")
+			and not scenario.dossiers[&"test_a"].has("trusted_contacts"),
+			"the briefing and runtime inputs load; private inputs stay out of the dossiers")
+	for field: String in Loader.BRIEFING_FIELDS:
+		var incomplete := original.duplicate(true)
+		incomplete.briefing.erase(field)
+		_expect_error(Loader.parse(JSON.stringify(incomplete)), "briefing." + field)
+	_expect_error(Loader.parse(text.replace('"understand_cue"', '"unimplemented"')), "unknown motive")
+	_expect_error(Loader.parse(text.replace('["test_b"]', '["unknown"]')), "unknown cast identifier")
+	_expect_error(Loader.parse(text.replace('["test_b"]', '["test_a"]')), "distinct other cast identifiers")
+	_expect_error(Loader.parse(text.replace('["test_b"]', '["test_b", "test_b"]')), "distinct other cast identifiers")
 
 
 func _expect_error(result: Dictionary, reason: String) -> void:

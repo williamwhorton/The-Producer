@@ -1,22 +1,31 @@
 {
-  "id": "prototype_preview",
+  "id": "rowan_house_study",
   "house_id": "preview_house",
+  "briefing": {
+    "title": "The Rowan House Study",
+    "premise": "Two adults have agreed to a paid residential study of everyday routines in a shared house. Their final interview is planned for Sunday.",
+    "surveillance": "The participants consented to room cameras and microphones so study staff could observe routines without staying in the house.",
+    "objective": "The study is your cover. Use the prepared house to provoke a permanent haunting that can sustain itself after everyone leaves."
+  },
   "cast": [
     {
       "id": "test_a", "room_id": "parlor", "start_cell": [-3, 0, 2],
+      "motive": "keep_distance",
+      "trusted_contacts": ["test_b"],
       "dossier": {
-        "name": "Contestant A", "age": 34, "sex": "Female", "occupation": "Bookshop clerk",
+        "name": "Mara Ellis", "age": 34, "sex": "Female", "occupation": "Bookshop clerk",
         "portrait": "res://scenarios/portraits/test_a.svg",
-        "background": "Volunteered at the local library's book sale.",
-        "known_hook": "Reported a fear of porcelain dolls in her casting interview."
+        "background": "Met Daniel while organizing the library book sale. Joined the study to help cover the cost of a bookkeeping course.",
+        "known_hook": "Reported a fear of porcelain dolls in her intake interview."
       }
     },
     {
       "id": "test_b", "room_id": "study", "start_cell": [1, 0, 1],
+      "motive": "understand_cue",
       "dossier": {
-        "name": "Contestant B", "age": 41, "sex": "Male", "occupation": "Print technician",
+        "name": "Daniel Shaw", "age": 41, "sex": "Male", "occupation": "Print technician",
         "portrait": "res://scenarios/portraits/test_b.svg",
-        "background": "Previously worked at a neighborhood print shop."
+        "background": "Printed the library book sale flyers. Likes tracking down faults at work. Joined for the extra pay during a slow stretch at the print shop."
       }
     }
   ],

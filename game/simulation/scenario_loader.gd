@@ -2,9 +2,15 @@ extends RefCounted
 ## Load the local authored scenario against the existing single-house layout.
 
 const HouseLayout = preload("res://simulation/house_layout.gd")
+const Runtime = preload("res://simulation/contestant_runtime.gd")
 const DEFAULT_PATH := "res://scenarios/house_preview.json"
 const PORTRAIT_DIR := "res://scenarios/portraits/"
 const DOSSIER_TEXT_FIELDS := ["name", "sex", "occupation", "background"]
+const BRIEFING_FIELDS := ["title", "premise", "surveillance", "objective"]
+const MOTIVES := {
+	"keep_distance": Runtime.Motive.KEEP_DISTANCE,
+	"understand_cue": Runtime.Motive.UNDERSTAND_CUE,
+}
 
 
 static func load_file(path: String) -> Dictionary:
@@ -34,6 +40,16 @@ static func parse(text: String) -> Dictionary:
 	if not stair_error.is_empty():
 		return _failure(stair_error)
 
+	var briefing := {}
+	if data.has("briefing"):
+		if not data.briefing is Dictionary:
+			return _failure("briefing: expected an object")
+		for field: String in BRIEFING_FIELDS:
+			var value: Variant = data.briefing.get(field)
+			if not _is_id(value):
+				return _failure("briefing.%s: expected non-blank text without surrounding whitespace" % field)
+			briefing[field] = value
+
 	var parameters: Variant = data.get("parameters")
 	if not parameters is Dictionary:
 		return _failure("parameters: expected an object")
@@ -60,6 +76,8 @@ static func parse(text: String) -> Dictionary:
 		return _failure("cast: expected a non-empty array")
 	var cast: Dictionary[StringName, Dictionary] = {}
 	var dossiers: Dictionary[StringName, Dictionary] = {}
+	var motives: Dictionary[StringName, int] = {}
+	var trusted_contacts: Dictionary[StringName, Array] = {}
 	for i in cast_rows.size():
 		var member: Variant = cast_rows[i]
 		var field := "cast[%d]" % i
@@ -80,12 +98,32 @@ static func parse(text: String) -> Dictionary:
 		if HouseLayout.route_to_exit(cell, StringName(exit_id)).is_empty():
 			return _failure("%s.start_cell: %s cannot reach exit '%s'" % [field, cell, exit_id])
 		cast[member_id] = {"room_id": StringName(room), "start_cell": cell}
+		if member.has("motive"):
+			if not member.motive is String or not MOTIVES.has(member.motive):
+				return _failure("%s.motive: unknown motive '%s'" % [field, member.motive])
+			motives[member_id] = MOTIVES[member.motive]
+		if member.has("trusted_contacts"):
+			if not member.trusted_contacts is Array:
+				return _failure("%s.trusted_contacts: expected an array of cast identifiers" % field)
+			var contacts: Array[StringName] = []
+			for contact: Variant in member.trusted_contacts:
+				if not _is_id(contact) or StringName(contact) == member_id or StringName(contact) in contacts:
+					return _failure("%s.trusted_contacts: expected distinct other cast identifiers" % field)
+				contacts.append(StringName(contact))
+			trusted_contacts[member_id] = contacts
 		# Older test/custom scenarios may omit research. A supplied card must be valid.
 		if member.has("dossier"):
 			var result := _read_dossier(member.dossier)
 			if not result.error.is_empty():
 				return _failure("%s.dossier%s" % [field, result.error])
 			dossiers[member_id] = result.dossier
+
+	for member_id: StringName in trusted_contacts:
+		for contact: StringName in trusted_contacts[member_id]:
+			if not cast.has(contact):
+				return _failure("cast (%s).trusted_contacts: unknown cast identifier '%s'" % [member_id, contact])
+	if not briefing.is_empty() and dossiers.size() != cast.size():
+		return _failure("briefing: every participant must have a dossier")
 
 	var surveillance: Variant = data.get("surveillance")
 	if not surveillance is Dictionary or not surveillance.get("camera_rooms") is Array:
@@ -104,8 +142,11 @@ static func parse(text: String) -> Dictionary:
 	return {"error": "", "scenario": {
 		"id": id,
 		"house_id": house_id,
+		"briefing": briefing,
 		"cast": cast,
 		"dossiers": dossiers,
+		"motives": motives,
+		"trusted_contacts": trusted_contacts,
 		"surveillance": {"camera_rooms": camera_rooms},
 		"parameters": {
 			"required_exit_id": StringName(exit_id), "navigation_example_start": example,

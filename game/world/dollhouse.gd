@@ -142,7 +142,7 @@ func clear_room_selection() -> void:
 	_select_room(NO_ROOM)
 
 
-func show_contestants(observed: Array[Dictionary]) -> void:
+func show_contestants(observed: Array[Dictionary], participant_names: Dictionary[StringName, String]) -> void:
 	var missing := _contestant_markers.keys()
 	var cell_counts: Dictionary[Vector3i, int] = {}
 	_stair_motion.clear()
@@ -151,7 +151,7 @@ func show_contestants(observed: Array[Dictionary]) -> void:
 		var cell: Vector3i = entry.location.cell
 		var marker := _contestant_markers.get(id) as Node3D
 		if marker == null:
-			marker = _add_contestant_marker(id)
+			marker = _add_contestant_marker(id, participant_names.get(id, String(id)))
 			_contestant_markers[id] = marker
 		missing.erase(id)
 		var previous: Vector3i = marker.get_meta(&"cell", cell)
@@ -329,7 +329,7 @@ func _room_lit_color(room: StringName, color: Color) -> Color:
 	return color.darkened(1.0 - DIMMED_FLOOR_FACTOR) if room in _dimmed_rooms else color
 
 
-func _add_contestant_marker(id: StringName) -> Node3D:
+func _add_contestant_marker(id: StringName, participant_name: String) -> Node3D:
 	var marker := Node3D.new()
 	$Contestants.add_child(marker)
 	var body := _box(Vector3(0, 0.25, 0), Vector3(0.26, 0.5, 0.26),
@@ -339,7 +339,7 @@ func _add_contestant_marker(id: StringName) -> Node3D:
 	_tag_target(body, NO_ROOM, &"contestant")
 	var label := Label3D.new()
 	label.name = "Identity"
-	label.text = String(id)
+	label.text = participant_name
 	label.position.y = 0.73
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 48

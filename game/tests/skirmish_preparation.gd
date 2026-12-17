@@ -36,12 +36,14 @@ func _load_skirmish() -> void:
 	_main = scene.instantiate()
 	root.add_child(_main)
 	_main.set_process(false)
+	_main._scenario_seed = 21
 	_hud = _main.get_node("HouseHUD")
 	_world = _main.get_node("Dollhouse")
 	_action = _hud.get_node("Interventions/Action")
 	_caption = _hud.get_node("Caption")
 	await physics_frame
 	await process_frame
+	await _click_control("Briefing/Center/Card/Content/Continue")
 	_check(_main._preparations.runtime_setup() == {
 		"thermostat_rooms": [], "creaky_cells": [], "bulb_cells": [],
 	}, "fresh skirmish installs nothing")
@@ -56,7 +58,7 @@ func _check_phone_loadout() -> void:
 	_check(dossiers.get_popup().item_count == 2, "both authored dossiers are offered before arrival")
 	dossiers.get_popup().index_pressed.emit(0)
 	await process_frame
-	_check(card.visible and card.get_node("Card/Name").text == "Contestant A"
+	_check(card.visible and card.get_node("Card/Name").text == "Mara Ellis"
 			and "Bookshop clerk" in card.get_node("Card/Biography").text,
 			"the same authored research card opens during setup")
 	await _screenshot("dossier")
