@@ -287,6 +287,58 @@ class AssignmentTests(unittest.TestCase):
         self.sync()
         self.assertEqual(self.api.links[35], {16, 34})
 
+    def test_transient_dependency_summary_list_mismatch_needs_fresh_sync(self):
+        self.api.current_status = "Ready"
+        request = self.api.request
+
+        def stale_summary(path, method="GET", payload=None):
+            result = request(path, method, payload)
+            if method == "GET" and path == TARGET and self.api.links[35] == {16, 34}:
+                # The writes landed and the list sees them; the issue GET still sees zero.
+                result["issue_dependencies_summary"]["total_blocked_by"] = 0
+            return result
+
+        with patch.object(self.api, "request", side_effect=stale_summary):
+            with self.assertRaisesRegex(MetadataError, "#35: native prerequisite list is incomplete or ambiguous"):
+                self.sync()
+
+        self.assertEqual(self.api.links[35], {16, 34})
+        self.assertEqual(self.api.current_status, "Blocked")
+        self.assertEqual(self.api.writes[0], ("STATUS", "Blocked", None))
+        self.assertNotIn(("STATUS", "Ready", None), self.api.writes)
+        self.assertEqual([payload["issue_id"] for method, path, payload in self.api.writes
+                          if (method, path) == ("POST", DEPENDENCIES)], [1016, 1034])
+
+        # A separate invocation after the reads agree needs only the status write.
+        self.api.writes.clear()
+        self.sync()
+        self.assertEqual(self.api.current_status, "Ready")
+        self.assertEqual(self.api.writes, [("STATUS", "Ready", None)])
+
+    def test_persistent_incomplete_or_duplicate_dependency_reads_stay_blocked(self):
+        self.sync()
+        list_all = self.api.list_all
+
+        for duplicate in (False, True):
+            with self.subTest(duplicate=duplicate):
+                self.api.current_status = "Ready"
+                self.api.writes.clear()
+
+                def inconsistent_list(path):
+                    rows = list_all(path)
+                    if path == DEPENDENCIES:
+                        # Summary remains two. A duplicate can match that count and still be ambiguous.
+                        return [rows[0], rows[0]] if duplicate else rows[:1]
+                    return rows
+
+                with patch.object(self.api, "list_all", side_effect=inconsistent_list):
+                    for expected_writes in ([("STATUS", "Blocked", None)], []):
+                        self.api.writes.clear()
+                        with self.assertRaisesRegex(MetadataError, "#35: native prerequisite list is incomplete or ambiguous"):
+                            self.sync()
+                        self.assertEqual(self.api.current_status, "Blocked")
+                        self.assertEqual(self.api.writes, expected_writes)
+
     def test_lost_ready_response_is_compensated(self):
         self.api.lose_ready_response = True
         with self.assertRaisesRegex(status.SyncError, "timed out"):
