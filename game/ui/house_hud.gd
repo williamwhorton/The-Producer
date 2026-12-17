@@ -10,9 +10,8 @@ signal drawer_opened
 signal dossier_requested
 signal setup_dossier_requested(id: StringName)
 signal skirmish_started
-signal abandon_confirmed
-signal results_requested
-signal new_skirmish_requested
+signal effect_audio_muted(muted: bool)
+signal flashes_reduced(reduced: bool)
 
 const HousePreview = preload("res://observation/house_preview.gd")
 const AFTERMATH_COLOR := Color(0.64, 0.88, 0.82)
@@ -48,10 +47,9 @@ func _ready() -> void:
 	$Interventions/Dossier.pressed.connect(dossier_requested.emit)
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
 	$PreparationControls/Start.pressed.connect(skirmish_started.emit)
-	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
-	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
-	$TimeControls/Results.pressed.connect(results_requested.emit)
-	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
+	$EffectOptions.add_check_item("Mute effect audio")
+	$EffectOptions.add_check_item("Reduce flashes")
+	$EffectOptions.index_pressed.connect(_toggle_effect_option)
 	var cast_menu: PopupMenu = $PreparationControls/Cast.get_popup()
 	cast_menu.index_pressed.connect(func(index: int) -> void:
 		setup_dossier_requested.emit(cast_menu.get_item_metadata(index)))
@@ -70,7 +68,7 @@ func show_preparation(dossiers: Dictionary[StringName, Dictionary]) -> void:
 	$TimeControls.hide()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
 	_room.text = "Before contestants arrive"
-	$Footer/Hint.text = "Select to prepare  ·  Highlight: hold Alt / toggle H  ·  Right-drag / scroll to navigate"
+	$Footer/Hint.text = "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_confirm.text = "Apply change"
 
 
@@ -79,41 +77,23 @@ func show_live_controls() -> void:
 	$TimeControls.show()
 	$Heading/Subtitle.text = "HOUSE PREVIEW  /  LIVE CAMERAS"
 	show_focus("")
-	$Footer/Hint.text = "Click to focus  ·  Highlight: hold Alt / toggle H  ·  Right-drag / scroll to navigate"
+	$Footer/Hint.text = "Click to focus  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_confirm.text = "Confirm order"
 
 
-func _ask_to_abandon() -> void:
-	$AbandonConfirmation.popup_centered()
-	$AbandonConfirmation.get_cancel_button().grab_focus()
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
+		$EffectOptions.popup_on_parent(Rect2i(28, 80, 0, 0))
+		get_viewport().set_input_as_handled()
 
 
-func show_aftermath() -> void:
-	$AbandonConfirmation.hide()
-	$TimeControls/Abandon.hide()
-	$TimeControls/Results.show()
-	$Heading/Subtitle.text = "VICTORY  /  HAUNTING ESTABLISHED"
-	$Heading/Subtitle.add_theme_color_override("font_color", AFTERMATH_COLOR)
-	$Footer/Hint.text = "Observation only  ·  Click to focus  ·  Right-drag / scroll to navigate"
-
-
-func show_results(victory: bool) -> void:
-	close_drawers()
-	$AbandonConfirmation.hide()
-	$TimeControls.hide()
-	$Floor.hide()
-	$Footer.hide()
-	$Caption.hide()
-	$Heading/Subtitle.text = "SKIRMISH RESULTS"
-	if victory:
-		$Results/Card/Content/Outcome.text = "Victory"
-		$Results/Card/Content/Outcome.add_theme_color_override("font_color", AFTERMATH_COLOR)
-		$Results/Card/Content/Detail.text = "A permanent haunting was established."
-	else:
-		$Results/Card/Content/Outcome.text = "Skirmish abandoned"
-		$Results/Card/Content/Detail.text = "No permanent haunting was established."
-	$Results.show()
-	$Results/Card/Content/NewSkirmish.grab_focus()
+func _toggle_effect_option(index: int) -> void:
+	var options: PopupMenu = $EffectOptions
+	var checked := not options.is_item_checked(index)
+	options.set_item_checked(index, checked)
+	match index:
+		0: effect_audio_muted.emit(checked)
+		1: flashes_reduced.emit(checked)
 
 
 func show_tick(tick: int) -> void:

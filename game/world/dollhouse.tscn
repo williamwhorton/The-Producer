@@ -30,7 +30,6 @@ size = 11.5
 [node name="RingCue" type="Label3D" parent="."]
 visible = false
 billboard = 1
-no_depth_test = true
 modulate = Color(1, 0.89, 0.62, 1)
 text = "BRRING!"
 font_size = 60
@@ -39,13 +38,18 @@ pixel_size = 0.008
 [node name="PopCue" type="Label3D" parent="."]
 visible = false
 billboard = 1
-no_depth_test = true
 modulate = Color(1, 0.89, 0.62, 1)
 text = "POP!"
 font_size = 60
 pixel_size = 0.008
 
 [node name="PopAudio" type="AudioStreamPlayer" parent="."]
+
+[node name="RingAudio" type="AudioStreamPlayer" parent="."]
+
+[node name="KnockAudio" type="AudioStreamPlayer" parent="."]
+
+[node name="CreakAudio" type="AudioStreamPlayer" parent="."]
 
 [node name="BulbFlash" type="MeshInstance3D" parent="."]
 visible = false
