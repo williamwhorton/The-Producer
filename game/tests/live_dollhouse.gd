@@ -32,7 +32,7 @@ func _run() -> void:
 
 	_check(main._runtime.camera_snapshot().contestants.size() == scenario.cast.size()
 			and scenario.cast.size() >= 2, "the authored cast is initially visible")
-	_check_frame(world, main._runtime.camera_snapshot())
+	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 	var initial_a: Vector3 = world._contestant_markers[&"test_a"].position
 	_check(speed_button.get_item_text(0) == "Normal" and speed_button.get_item_text(1) == "Fast"
 			and speed_button.get_item_text(2) == "Very Fast", "the HUD offers all approved speeds")
@@ -44,24 +44,24 @@ func _run() -> void:
 	main._process(step * 8)
 	_check(main._clock.current_tick() == 0 and pause_button.text == "Resume",
 			"the HUD pauses the scheduler, even with a large elapsed time")
-	_check_frame(world, main._runtime.camera_snapshot())
+	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 	_click(pause_button)
 	main._process(step)
 	_check(main._clock.current_tick() == 1 and pause_button.text == "Pause",
 			"the HUD resumes at normal speed without catching up paused time")
 	_check(world._contestant_markers[&"test_a"].position == initial_a,
 			"choosing a private activity is not visible as moving")
-	_check_frame(world, main._runtime.camera_snapshot())
+	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 
 	speed_button.get_popup().index_pressed.emit(1)
 	main._process(step)
 	_check(main._clock.current_tick() == 3 and world._contestant_markers[&"test_a"].position != initial_a,
 			"Fast advances two ticks and the normal scene refreshes the marker")
-	_check_frame(world, main._runtime.camera_snapshot())
+	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 	speed_button.get_popup().index_pressed.emit(2)
 	main._process(step)
 	_check(main._clock.current_tick() == 7, "Very Fast advances four ticks")
-	_check_frame(world, main._runtime.camera_snapshot())
+	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 
 	# Privileged fixture: cause an existing autonomous departure through
 	# perception, without adding a player command or modifying the shipped cast.
@@ -73,11 +73,11 @@ func _run() -> void:
 	main._runtime.perceive_event(cue_cell, Runtime.Cue.STARTLE, [&"test_a"])
 	_check(main._runtime.camera_snapshot() == camera_before,
 			"private cue, appraisal and pressure produce no immediate visual disclosure")
-	_check_frame(world, camera_before)
+	_check_frame(world, camera_before, scenario.dossiers)
 	speed_button.get_popup().index_pressed.emit(0)
 	for i in range(24):
 		main._process(step)
-		_check_frame(world, main._runtime.camera_snapshot())
+		_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 		if not world._contestant_markers.has(&"test_a"):
 			break
 	_check(markers.get_child_count() == 1 and world._contestant_markers.has(&"test_b")
@@ -89,7 +89,7 @@ func _run() -> void:
 	quit(0 if _failures == 0 else 1)
 
 
-func _check_frame(world: World, frame: Dictionary) -> void:
+func _check_frame(world: World, frame: Dictionary, dossiers: Dictionary) -> void:
 	_check(world.get_node("Contestants").get_child_count() == frame.contestants.size(),
 			"only currently projected contestants have scene markers")
 	for entry: Dictionary in frame.contestants:
@@ -99,7 +99,8 @@ func _check_frame(world: World, frame: Dictionary) -> void:
 				"marker follows the projected cell")
 		if marker != null:
 			var label: Label3D = marker.get_node("Identity")
-			_check(label.text == String(entry.contestant_id), "marker text contains only the projected ID")
+			_check(label.text == dossiers[entry.contestant_id].name,
+					"marker text is exactly the authored name for %s" % entry.contestant_id)
 			var color := World.MOVING_COLOR if entry.activity == &"moving" else World.STATIONARY_COLOR
 			_check(label.modulate == color, "movement feedback reflects projected activity")
 
