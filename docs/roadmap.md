@@ -19,6 +19,13 @@ Integrate #19 tests and #43 causal debugging as development proceeds. Use cohere
 
 Defer #20, #21, #22, #24, #25 and release/content/campaign expansion until prototype evidence exists; #26 only needs functional observation and controls before their implementation. #46 is superseded by #7; no operational viability gate. Persistence only as needed for the prototype. Use existing issues and narrow their acceptance criteria before assignment. No speculative systems.
 
+## Next iteration — strategic depth after scenario-complete prototype (2026-12-17)
+#49 is accepted. First playtest (#57) identified premature apparent supernatural activity, reflex-heavy pacing, purposeless movement, limited participant legibility and restricted room relevance. Prioritize evidence and strategic gameplay over release scope expansion.
+
+- #172 investigate unaided emergence; #176 diagnose participant activity pacing; #179 audit cognition/social dialogue; #178 implement strategic clock and visible day/night, then #180 nightly round checkpoint. #177 investigates natural property characteristics and cause-equivalent effects.
+- Human design queue: #173 refine calibration, interval and overnight preparation mechanics; #174 select bounded cognitive/behavioral improvements; #175 refine physical eligibility and intervention budget/capacity. #183 purposeful daily routines and #184 limited nighttime preparation follow prerequisite evidence and decisions. #167 realistic layout and #168 larger cast follow foundational evidence; final expressive participant performance #182 later (#22); #160 atmosphere UI remains deferred until core progression works.
+- #57 re-playtest strategic depth before #20 MVP scope and downstream delivery. Normal-speed play targets at least one active real-world hour; no forced wait. Do not dispatch unapproved mechanics; native dependencies and Ready determine actual selection.
+
 ## Phase 0 — Local agent reliability
 - Verify LM Studio local API and exact model IDs/quantization/context settings on Bazzite (RTX 3080 Ti 12 GB VRAM, 64 GB RAM).
 - Evaluate OpenCode + LM Studio with one agent first; measure tool reliability before introducing delegated roles.

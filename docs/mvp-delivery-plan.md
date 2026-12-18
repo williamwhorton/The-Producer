@@ -6,7 +6,7 @@
 
 ## Current execution priority (Creative Director approved)
 
-The [prototype-first milestones](roadmap.md) govern current work. #20 is deferred until a complete playable prototype has been evaluated. Existing MVP/release items below remain future planning inventory, not current commitments or prerequisites to starting #27. #7 supersedes operational viability: #46 is not planned, and outcome/transition work must not require exposure or survival gates. Narrow prototype issue criteria before assignment; use coherent placeholder visuals early. Preserve separate Developer and Reviewer sessions.
+The [prototype-first milestones](roadmap.md) govern current work. #49 is accepted; the next iteration prioritizes strategic depth (#57, #172–#180, #167–#168), before MVP release scope. The live Project is authoritative for order/status. #20 is deferred until a complete playable prototype has been evaluated. Existing MVP/release items below remain future planning inventory, not current commitments or prerequisites to starting #27. #7 supersedes operational viability: #46 is not planned, and outcome/transition work must not require exposure or survival gates. Narrow prototype issue criteria before assignment; use coherent placeholder visuals early. Preserve separate Developer and Reviewer sessions.
 
 ## Why this exists
 
@@ -19,7 +19,7 @@ The **GitHub Project** is meant to show a credible route from the current design
 
 The plan is **comprehensive by workstream**, not a promise that every candidate mechanic or every listed content item must ship. #20 and related decisions will define the approved MVP baseline; if a story is deferred, document the reason, replacement coverage and updated acceptance criteria. Keep the route to an actual release complete.
 
-**Premise change recorded under Issue #1 (v0.3):** contestants are lured into a deceptive residential prize competition, not necessarily a genuinely filmed/broadcast reality show. This replaces the old franchise assumption in future issue acceptance. The 30-day contest, 8 PM–6 AM room rule, $250,000/deed reward, mysterious removals and possible all-dead ending are **proposed story material**, not approved mechanics. Remaining production/contestant-exit/outcome questions belong to #7/#20 and other future decisions. Existing tickets that assume filming, broadcast or public winners must be interpreted against the approved v0.3 vision and reconciled before implementation.
+**Governing premise (#20 and updated vision):** participants enter a scenario under a plausible cover story; the player is generating a genuine persistent haunting, not producing a reality show or necessarily a competition. This replaces the old franchise assumption in future issue acceptance. The 30-day contest, 8 PM–6 AM room rule, $250,000/deed reward, mysterious removals and possible all-dead ending are **proposed story material**, not approved mechanics. Remaining production/contestant-exit/outcome questions belong to #7/#20 and other future decisions. Existing tickets that assume filming, broadcast or public winners must be interpreted against the approved v0.3 vision and reconciled before implementation.
 
 ## Workflow interpretation and role ownership
 
@@ -43,7 +43,7 @@ The following issues may be worked in parallel from current documents; they do *
 | Issue(s) | Deliverable | Initial accountable role |
 |---|---|---|
 | [#1](https://github.com/williamwhorton/The-Producer/issues/1) | Approve v0.3 deceptive residential competition baseline; preserve mechanics as OPEN | Creative Director — approval recorded; merge pending |
-| [#20](https://github.com/williamwhorton/The-Producer/issues/20) | Approve MVP scope, supported user journeys and release gates | Creative Director — Ready |
+| [#20](https://github.com/williamwhorton/The-Producer/issues/20) | Approve MVP product scope and supported player journeys | Creative Director — Backlog; exact content and release gates separate |
 | [#3](https://github.com/williamwhorton/The-Producer/issues/3) | Propose observation/private-state contract for human approval | Architect — Ready |
 | [#6](https://github.com/williamwhorton/The-Producer/issues/6) | Decide supernatural agency and contestant counterplay limits | Creative Director — Ready |
 | [#7](https://github.com/williamwhorton/The-Producer/issues/7) | Decide haunting outcomes, repeat-operation viability and credible quits/removals/exits | Creative Director — Ready |
@@ -51,7 +51,7 @@ The following issues may be worked in parallel from current documents; they do *
 | [#17](https://github.com/williamwhorton/The-Producer/issues/17) | Decide time controls and season pacing | Creative Director — Ready |
 | [#4](https://github.com/williamwhorton/The-Producer/issues/4), [#13](https://github.com/williamwhorton/The-Producer/issues/13), [#14](https://github.com/williamwhorton/The-Producer/issues/14), [#15](https://github.com/williamwhorton/The-Producer/issues/15) | Compare visual renderers, test headless simulation and prepare **ADR-0002** | Architect/Developer — #4 In Progress; spikes Ready |
 
-**Further decisions, staged in Backlog pending input:** [#21](https://github.com/williamwhorton/The-Producer/issues/21) initial platforms, controls/accessibility and performance budget; [#22](https://github.com/williamwhorton/The-Producer/issues/22) art/audio/content style; [#23](https://github.com/williamwhorton/The-Producer/issues/23) escalation-model spike (follows #6); [#24](https://github.com/williamwhorton/The-Producer/issues/24) season/cast content strategy; [#25](https://github.com/williamwhorton/The-Producer/issues/25) optional artifacts/carryover; [#26](https://github.com/williamwhorton/The-Producer/issues/26) producer workflow and information UX spike. Move these to Ready when they genuinely no longer depend on unfinished inputs, not merely because they are important.
+**Further decisions, staged in Backlog pending input (separate independently reviewable decisions, not an epic):** [#21](https://github.com/williamwhorton/The-Producer/issues/21) initial desktop platforms; [#22](https://github.com/williamwhorton/The-Producer/issues/22) visual identity; [#188](https://github.com/williamwhorton/The-Producer/issues/188) scenario/content breadth; [#189](https://github.com/williamwhorton/The-Producer/issues/189) player-experience and release acceptance gates; [#191](https://github.com/williamwhorton/The-Producer/issues/191) input/display/accessibility baseline; [#190](https://github.com/williamwhorton/The-Producer/issues/190) measurable technical/offline targets; [#192](https://github.com/williamwhorton/The-Producer/issues/192) atmospheric audio; [#187](https://github.com/williamwhorton/The-Producer/issues/187) horror content/violence boundaries; [#23](https://github.com/williamwhorton/The-Producer/issues/23) escalation-model spike (follows #6); [#24](https://github.com/williamwhorton/The-Producer/issues/24) season/cast content strategy; [#25](https://github.com/williamwhorton/The-Producer/issues/25) optional artifacts/carryover; [#26](https://github.com/williamwhorton/The-Producer/issues/26) producer workflow and information UX spike. Move these to Ready when they genuinely no longer depend on unfinished inputs, not merely because they are important.
 
 **Decision gate:** No production implementation that depends on unapproved engine, pacing, player-action, escalation, fate or observation rules. Preserve **G-13** survivor requirement and exact death-to-haunting relationship as *proposals*, not mandatory victory rules.
 
@@ -99,7 +99,7 @@ Prefer small, seeded and explainable simulations. Game logic must not depend on 
 | [#47](https://github.com/williamwhorton/The-Producer/issues/47) | Start/end/transition seasons using distinct scenario data |
 | [#48](https://github.com/williamwhorton/The-Producer/issues/48) | **Conditional** optional carryover artifact/knowledge implementation if approved by #20/#25 |
 | [#49](https://github.com/williamwhorton/The-Producer/issues/49) | Coherent first playable season with ordinary downtime and horror development |
-| [#50](https://github.com/williamwhorton/The-Producer/issues/50) | Distinct second location/cast and repeatability, or approved smaller variation if #20 narrows scope |
+| [#50](https://github.com/williamwhorton/The-Producer/issues/50) | Distinct second location/cast and repeatability, or approved smaller variation if #188 narrows content breadth |
 | [#51](https://github.com/williamwhorton/The-Producer/issues/51) | Single-skirmish victory on residency, observer-only aftermath, confirmed abandonment and results |
 | [#52](https://github.com/williamwhorton/The-Producer/issues/52) | Onboarding, discoverability and first-session guidance |
 | [#53](https://github.com/williamwhorton/The-Producer/issues/53) | Save/reload season and campaign with failure recovery |
@@ -128,7 +128,7 @@ The MVP must preserve the ability to play an **artifact-free operation** and mak
 | G-01 Producer's concealed role and interventions | #16, #35, #42, #49 |
 | G-02 Autonomy and quitting | #5, #28, #31, #34 |
 | G-03 Dollhouse view | #4, #13, #14, #40, #55 |
-| G-04 Primary horror with organic relief | #22, #44, #49, #55, #57 |
+| G-04 Primary horror with organic relief | #22, #187, #192, #44, #49, #55, #57 |
 | G-05 Independent supernatural agents | #6, #23, #36, #37 |
 | G-06 Imperfect observation | #3, #15, #32, #39, #41, #43, #56 |
 | G-07 Contestant counterplay | #6, #33, #38 |
