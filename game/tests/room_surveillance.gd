@@ -100,9 +100,9 @@ func _run() -> void:
 			"manual pause and rereading cannot advance speech or reconstruct gaps or non-dialogue")
 	_click(pause.get_global_rect().get_center())
 	_main._process(STEP)
-	_check(records.text == "Tick 1 · Room mic\nParlor · test_a: The door was open.\n\n"
-			+ "Tick 4 · Room mic\nCould you come here?\n\n"
-			+ "Tick 6 · Room mic\nParlor · test_a: I found the key.",
+	_check(records.text == "Day 1 · 08:00 · Room mic\nParlor · test_a: The door was open.\n\n"
+			+ "Day 1 · 08:03 · Room mic\nCould you come here?\n\n"
+			+ "Day 1 · 08:04 · Room mic\nParlor · test_a: I found the key.",
 			"the open history refreshes with detached chronological records and grounded attribution")
 	await _screenshot("history")
 	_click(history.get_global_rect().get_center())

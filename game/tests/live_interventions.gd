@@ -223,7 +223,7 @@ func _check_ring(ordinary_step: Vector3) -> void:
 	_check(not _ring.visible, "the brief ring cue expires")
 
 	var speed: OptionButton = _main.get_node("HouseHUD/TimeControls/Speed")
-	speed.get_popup().index_pressed.emit(2)
+	speed.get_popup().index_pressed.emit(3)
 	_click(_confirm)
 	_main._process(STEP)
 	_check(_main._clock.current_tick() == 7 and _ring.visible,

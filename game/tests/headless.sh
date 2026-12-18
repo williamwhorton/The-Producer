@@ -33,6 +33,7 @@ check --quit-after 2
 check --script res://tests/smoke.gd
 check --script res://tests/smoke.gd -- --show-navigation
 check --script res://tests/scheduler.gd
+check --script res://tests/scenario_calendar.gd
 check --script res://tests/house_navigation.gd
 check --script res://tests/scenario_loading.gd
 check --script res://tests/skirmish_preparation.gd

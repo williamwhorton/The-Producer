@@ -3,15 +3,16 @@ extends Node
 const HousePreview = preload("res://observation/house_preview.gd")
 const ScenarioLoader = preload("res://simulation/scenario_loader.gd")
 const Scheduler = preload("res://simulation/event_scheduler.gd")
+const Calendar = preload("res://simulation/scenario_calendar.gd")
 const ContestantRuntime = preload("res://simulation/contestant_runtime.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
 const House = preload("res://simulation/house_layout.gd")
 const SkirmishPreparations = preload("res://simulation/skirmish_preparations.gd")
 
-# Provisional preview timing, independent of the simulation rules.
-const TICK_USEC := 500_000
-const FAST_RATE := 2
-const VERY_FAST_RATE := 4
+# Default preview cadence used by the existing fixtures.
+const TICK_USEC: int = ScenarioLoader.DEFAULT_TIMING.normal_tick_usec
+const FAST_RATE: int = ScenarioLoader.DEFAULT_TIMING.fast_multiplier
+const VERY_FAST_RATE: int = ScenarioLoader.DEFAULT_TIMING.very_fast_multiplier
 const SEED_ARGUMENT := "--scenario-seed="
 const HOUSE_TARGET_NAMES := {&"stairs": "Stair landing", &"reading_chair": "Reading chair"}
 const SETPOINTS := {
@@ -23,6 +24,7 @@ const SETPOINTS := {
 @export_file("*.json") var scenario_path := ScenarioLoader.DEFAULT_PATH
 
 var _clock: Scheduler
+var _calendar: Calendar
 var _runtime: ContestantRuntime
 var _scenario: Dictionary
 var _scenario_seed: int
@@ -102,12 +104,15 @@ static func _read_launch_seed(arguments: PackedStringArray) -> Variant:
 	return randi() if fixed_seed == null else fixed_seed
 
 
-func _start_skirmish() -> void:
+func _start_skirmish(start_paused := false) -> void:
 	if _runtime != null:
 		return
 	var parameters: Dictionary = _scenario.parameters
 	var projector := ObservationProjector.new(_scenario.surveillance.camera_rooms, House.ROOMS.keys())
-	_clock = Scheduler.new(_scenario_seed, TICK_USEC, FAST_RATE, VERY_FAST_RATE)
+	var timing: Dictionary = _scenario.timing
+	_calendar = Calendar.new(timing.start_second, timing.calendar_seconds_per_tick)
+	_clock = Scheduler.new(_scenario_seed, timing.normal_tick_usec, timing.fast_multiplier,
+			timing.very_fast_multiplier, Callable(), timing.slow_divisor)
 	_runtime = ContestantRuntime.new(_scenario.cast, _clock, _scenario.motives, _scenario.trusted_contacts, {},
 			parameters.required_exit_id, _preparations.runtime_setup(), projector,
 			parameters.additional_reading_spots)
@@ -116,6 +121,7 @@ func _start_skirmish() -> void:
 	_selected_room = &""
 	$Dollhouse.clear_room_selection()
 	$HouseHUD.show_live_controls()
+	$HouseHUD.set_paused(start_paused)
 	_show_camera_snapshot()
 
 
@@ -161,8 +167,8 @@ func _set_paused(paused: bool) -> void:
 		$Dollhouse.stop_effect_audio()
 
 
-func _set_speed(index: int) -> void:
-	_clock.set_speed(Scheduler.Speed.values()[index])
+func _set_speed(speed: int) -> void:
+	_clock.set_speed(speed)
 
 
 func _enter_aftermath() -> void:
@@ -205,7 +211,9 @@ func _show_floor(floor: int) -> void:
 
 
 func _show_camera_snapshot() -> void:
-	$HouseHUD.show_tick(_clock.current_tick())
+	var tick := _clock.current_tick()
+	$HouseHUD.show_calendar(_calendar.label_at_tick(tick))
+	$Dollhouse.show_daylight(_calendar.daylight_at_tick(tick))
 	var snapshot := _runtime.camera_snapshot()
 	$Dollhouse.show_contestants(snapshot.contestants, _participant_names)
 	$Dollhouse.show_apparitions(snapshot.get("apparitions", [] as Array[Dictionary]))
@@ -267,7 +275,7 @@ func _show_setup_dossier(id: StringName) -> void:
 
 
 func _show_history() -> void:
-	$HouseHUD.show_history(_runtime.attended_speech_history())
+	$HouseHUD.show_history(_runtime.attended_speech_history(), _calendar.label_at_tick)
 
 
 func _show_target() -> void:

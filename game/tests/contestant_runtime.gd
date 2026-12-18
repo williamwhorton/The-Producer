@@ -122,7 +122,7 @@ func _test_avoiding_blocked_door(cast: Dictionary[StringName, Dictionary]) -> vo
 
 func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
 	var run := _ordinary_trace(cast, 21, Scheduler.Speed.NORMAL)
-	for speed in [Scheduler.Speed.NORMAL, Scheduler.Speed.FAST, Scheduler.Speed.VERY_FAST]:
+	for speed: Scheduler.Speed in Scheduler.Speed.values():
 		_check(run == _ordinary_trace(cast, 21, speed),
 				"ordered ordinary decisions, dwell, and state replay at speed %s" % speed)
 	var other := _ordinary_trace(cast, 22, Scheduler.Speed.NORMAL)
@@ -248,7 +248,8 @@ func _ordinary_trace(cast: Dictionary[StringName, Dictionary], seed_value: int,
 	var runtime := Runtime.new(cast, clock, {})
 	clock.set_speed(speed)
 	# Compare the same simulation time, also batching multiple ticks at faster speeds.
-	clock.advance(TICK_USEC * ORDINARY_TICKS / (1 << speed))
+	var normal_usec := TICK_USEC * ORDINARY_TICKS
+	clock.advance(normal_usec * 2 if speed == Scheduler.Speed.SLOW else normal_usec / (1 << speed))
 	_check(clock.current_tick() == ORDINARY_TICKS and runtime._actors.size() == cast.size(),
 			"each bounded run advances the whole cast for the same number of ticks")
 	return trace

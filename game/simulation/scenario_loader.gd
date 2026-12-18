@@ -3,7 +3,19 @@ extends RefCounted
 
 const HouseLayout = preload("res://simulation/house_layout.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
+const Calendar = preload("res://simulation/scenario_calendar.gd")
 const DEFAULT_PATH := "res://scenarios/house_preview.json"
+const DEFAULT_TIMING := {
+	"start_second": 28_800, "calendar_seconds_per_tick": 48, "normal_tick_usec": 500_000,
+	"slow_divisor": 2, "fast_multiplier": 2, "very_fast_multiplier": 4,
+}
+const TIMING_RANGES := {
+	"start_second": Vector2i(0, Calendar.SECONDS_PER_DAY - 1),
+	"calendar_seconds_per_tick": Vector2i(1, Calendar.SECONDS_PER_HOUR),
+	"normal_tick_usec": Vector2i(10_000, 60_000_000),
+	"slow_divisor": Vector2i(2, 16), "fast_multiplier": Vector2i(2, 16),
+	"very_fast_multiplier": Vector2i(3, 16),
+}
 const PORTRAIT_DIR := "res://scenarios/portraits/"
 const DOSSIER_TEXT_FIELDS := ["name", "sex", "occupation", "background"]
 const BRIEFING_FIELDS := ["title", "premise", "surveillance", "objective"]
@@ -39,6 +51,21 @@ static func parse(text: String) -> Dictionary:
 	var stair_error := HouseLayout.validate_stairs()
 	if not stair_error.is_empty():
 		return _failure(stair_error)
+
+	var timing: Variant = data.get("timing", {})
+	if not timing is Dictionary:
+		return _failure("timing: expected an object")
+	var configured_timing := DEFAULT_TIMING.duplicate()
+	for field: String in timing:
+		if not TIMING_RANGES.has(field):
+			return _failure("timing.%s: unknown setting" % field)
+		var limits: Vector2i = TIMING_RANGES[field]
+		var value: Variant = timing[field]
+		if not value is float or value != floorf(value) or value < limits.x or value > limits.y:
+			return _failure("timing.%s: expected a whole number from %d to %d" % [field, limits.x, limits.y])
+		configured_timing[field] = int(value)
+	if configured_timing.very_fast_multiplier <= configured_timing.fast_multiplier:
+		return _failure("timing.very_fast_multiplier: must exceed timing.fast_multiplier")
 
 	var briefing := {}
 	if data.has("briefing"):
@@ -143,6 +170,7 @@ static func parse(text: String) -> Dictionary:
 		"id": id,
 		"house_id": house_id,
 		"briefing": briefing,
+		"timing": configured_timing,
 		"cast": cast,
 		"dossiers": dossiers,
 		"motives": motives,
