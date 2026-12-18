@@ -24,15 +24,17 @@ godot --path game
    The Parlor and Study are in front, with a provisional Bedroom (bed and wardrobe) and
    Bathroom (tub, sink, and toilet) behind them. Look for the doorway gaps and marked **EXIT**
    in the near Study wall, and **STAIRS UP** at the back of the Bedroom.
-   The clock and live camera markers appear only after **Start skirmish**.
+   The clock and live camera markers appear when you choose **Start skirmish**
+   or **Start paused**.
 2. After starting, the footer reads **Mic off**. Watch Mara and Daniel
    move autonomously. Their markers show the latest
    camera-projected cells; a gold name shows movement on that tick. A participant
    absent from the latest camera snapshot has no marker.
-3. Click **Pause** to freeze the latest camera view. **Resume** continues from
-   that point without catching up on paused wall time. Choose **Normal**,
-   **Fast**, or **Very Fast** to change clock speed. The preview uses a
-   provisional 0.5-second normal tick and 2×/4× faster rates.
+3. The toolbar shows the scenario day and time. The house light softens and
+   cools at night. Click **Pause** to freeze the calendar and latest camera
+   view. **Resume** continues from that point without catching up on paused
+   wall time. Choose **Slow**, **Normal**, **Fast**, or **Very Fast**. The
+   **Start paused** option lets you plan and confirm orders before the first tick.
 4. Left-click an exposed floor, contestant or prepared fixture. A compact
    contextual menu opens and the footer names that target's room as the
    microphone focus. In preparation or live play, hover to highlight one target,
@@ -76,7 +78,8 @@ it; choose **Remove: …** and **Apply change** to undo it.
 
 You can install any combination, including none. This slice has no setup
 timer or financial budget. **Start skirmish** commits the choices and starts
-normal play at tick zero. Tune the room mic intentionally after starting.
+normal play at tick zero. **Start paused** commits the same choices and waits
+for **Resume**. Tune the room mic intentionally after starting.
 Preparations cannot be added or removed during play. After results, **New
 skirmish** returns to the briefing and a fresh setup.
 
@@ -95,14 +98,15 @@ godot --path game -- --scenario-seed=21
 
 1. Prepare **Creaky floorboards**, **Remote thermostat** and **Popping bulb** in
    both the Parlor and Study, plus the **Disconnected phone ringer** in the Parlor.
-2. Start and immediately **Pause** at tick 0. Using **Confirm for resume** for
+2. Choose **Start paused** to hold at **Day 1 · 08:00** (tick 0). Using **Confirm for resume** for
    each action, queue **Set hot** in Parlor then Study, **Ring disconnected
    phone** and **Pop prepared bulb** in Parlor, then **Pop prepared bulb** in Study.
    Expect **Orders (5)** and a still-bright house until resuming.
 3. Resume with the Study microphone focused. Both rooms dim at tick 1. Watch the
    participants and listen for a knock without a visible source or a new player order.
-   Expect **VICTORY / HAUNTING ESTABLISHED** at tick 37. Selecting either room
-   still focuses it but offers no intervention. **View results** confirms victory.
+   Expect **VICTORY / HAUNTING ESTABLISHED** at tick 37 (Day 1 · 08:29).
+   Selecting either room still focuses it but offers no intervention.
+   **View results** confirms victory.
 4. Choose **New skirmish**. Continue through the briefing, verify no preparation
    is installed, and start without equipment. On the same seed, ordinary activity
    continues and the skirmish is still active at tick 80. **Abandon…** with
@@ -183,7 +187,7 @@ enter History.
 
 To hear autonomous speech (#140), launch `godot --path game -- --scenario-seed=21`, prepare just the
 Parlor ringer and floorboards (matching the relevant parts of the original
-fixture), start the skirmish and immediately pause at tick 0. Select the Parlor
+fixture), then choose **Start paused**. Select the Parlor
 floor, choose **Ring disconnected phone**, and click **Confirm for resume**.
 Select the Study floor, dismiss the context with **Esc**, and
 resume at **Normal**. Listen for “I heard a phone
@@ -209,8 +213,8 @@ godot --path game --script res://tests/room_surveillance.gd --quit-after 500 -- 
 
 The fixture exits automatically and writes `game/.godot/issue-41-context.png`
 and `game/.godot/issue-41-history.png`. The first shows locally captured speech
-with known attribution; the second shows separate records at ticks 1, 4 and 6.
-Tick 4 is unattributed; whispers, missed speech and environmental sounds are
+with known attribution; the second shows records at 08:00, 08:03 and 08:04.
+The 08:03 speech is unattributed; whispers, missed speech and environmental sounds are
 absent. The spoken words and very-loud category are exercised with QA inputs.
 The scene smoke test also compares local, adjacent and house-wide reach from
 the Bedroom across actual doors:
@@ -275,6 +279,54 @@ is not used at startup or offered as another playable property.
 The [original activities fixture](tests/fixtures/original_activities.json) keeps
 the Parlor/Study activities and timing for the prepared-effects and dialogue
 regressions.
+
+### Scenario calendar and pacing (#178)
+
+The optional `timing` object in the scenario JSON allows independent changes
+to calendar compression and playback cadence. Omitted fields use the Rowan
+House defaults below. The calendar starts on Day 1; dawn fades in 06:00–07:00
+and dusk fades out 18:00–19:00. The live clock and attended dialogue timestamps
+use the same calendar. The cooler nighttime key light leaves the ambient fill
+and local effects such as room dimming in place.
+
+| Setting | Provisional Rowan House value | Meaning |
+| --- | ---: | --- |
+| `start_second` | 28800 | Seconds after midnight at tick zero (08:00) |
+| `calendar_seconds_per_tick` | 48 | In-world seconds per completed scheduler tick |
+| `normal_tick_usec` | 500000 | Active wall microseconds per tick at Normal |
+| `slow_divisor` | 2 | Slow takes twice as much wall time per tick |
+| `fast_multiplier` | 2 | Fast resolves twice as many ticks per wall second as Normal |
+| `very_fast_multiplier` | 4 | Very Fast resolves four times as many ticks per wall second |
+
+The **15-minute day at Normal** is an experimental preview setting. That is
+30 minutes at Slow, 7½ at Fast, and 3¾ at Very Fast for a full 24-hour cycle.
+From 08:00, the first midnight is after about 10 minutes on Normal or 2½
+minutes on Very Fast. These are active, unpaused times at ordinary frame rates.
+For an hour-long calendar calibration, setting `calendar_seconds_per_tick` to
+`12` with the same wall cadence gives a full in-world day in 3,600 active wall
+seconds at Normal. The test advances those elapsed seconds deterministically
+with no orders; this is a calibration example, not an ordinary-play duration
+measurement or a scenario timer.
+
+Calendar settings do not change movement, activity dwell, or supernatural
+progression in ticks. The scheduler resolves the same seed and orders confirmed
+at the same ticks in the same order at every speed. At faster speeds, several
+ticks can resolve between rendered frames, compressing opportunities to
+observe brief events. The existing five-order seed-21 route still wins at
+tick 37 (~18.5 seconds at Normal), well before the hour-long ordinary-play aim.
+Later pacing work needs representative playtests and tuning of activity and
+emergence rates; changing compression alone cannot make the current victory
+route longer. No checkpoint or victory delay follows from the calendar.
+
+```sh
+godot --headless --path game --script res://tests/scenario_calendar.gd --quit-after 1200
+godot --path game --audio-driver Dummy --single-window --script res://tests/scenario_calendar.gd --quit-after 1200 -- --screenshots
+```
+
+The rendered test writes `game/.godot/issue-178-day.png` and
+`game/.godot/issue-178-night.png` using the main scene with controlled elapsed
+time. Expect warmer daylight at Day 1 · 08:00 and a cooler but readable
+house at Day 1 · 23:59.
 
 ## Boundaries
 

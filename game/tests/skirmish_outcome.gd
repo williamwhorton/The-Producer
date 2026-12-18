@@ -34,8 +34,11 @@ func _run() -> void:
 	await _new_skirmish()
 	await _check_abandonment()
 	await _new_skirmish()
-	await _prepare_and_start()
+	_main._scenario.timing.start_second = 23 * 3600
+	await _prepare_and_start("two-orders-night")
 	await _advance_to_victory(false)
+	_check(_hud.get_node("TimeControls/Calendar").text == "Day 1 · 23:32",
+			"the same legal orders establish victory during the starting night as during the day")
 	await _check_victory_results()
 	await _new_skirmish()
 	if _failures == 0:
@@ -95,7 +98,7 @@ func _enter_preparation() -> void:
 			and _main._clock == null, "continue exposes untimed preparation")
 
 
-func _prepare_and_start() -> void:
+func _prepare_and_start(queue_capture := "two-orders") -> void:
 	await _enter_preparation()
 	for room: StringName in FLOOR_POINTS:
 		await _pick_room(room)
@@ -103,12 +106,11 @@ func _prepare_and_start() -> void:
 			await _choose_action(action)
 		if room == &"parlor":
 			await _choose_action(&"phone")
-	await _click_control("PreparationControls/Start")
+	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
-		_check(false, "Start skirmish did not create the runtime")
+		_check(false, "Start paused did not create the runtime")
 		quit(1)
 		return
-	await _click_control("TimeControls/Pause")
 	_check(_main._clock._initial_seed() == PreviewFixture.SEED, "the runtime uses the requested seed")
 	var markers: Dictionary = _main.get_node("Dollhouse")._contestant_markers
 	_check(markers[&"test_a"].get_node("Identity").text == "Mara Ellis"
@@ -128,7 +130,7 @@ func _prepare_and_start() -> void:
 			and pending.get_item_text(1) == "Study: Set hot"
 			and pending.get_item_id(0) != pending.get_item_id(1),
 			"the second confirmation visibly adds a separate order")
-	await _screenshot("two-orders")
+	await _screenshot(queue_capture)
 	await _pick_room(&"parlor")
 	await _choose_action(&"ring")
 	await _choose_action(&"pop_bulb")
@@ -142,7 +144,7 @@ func _prepare_and_start() -> void:
 			and pending.item_count == 5
 			and _main._runtime.thermostat_setting(&"parlor") == Runtime.Temperature.COMFORTABLE
 			and _main._runtime.bulb_status(&"parlor") == Runtime.Bulb.READY,
-			"manual pause keeps all five initial orders pending")
+			"Start paused keeps all five initial orders pending without racing the first tick")
 	await _click_control("TimeControls/Pause")
 
 

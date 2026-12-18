@@ -64,10 +64,26 @@ func _initialize() -> void:
 		"1:first", "1:second", "2:check submitted while running", "2:submitted while running",
 		"2:middle", "3:already scheduled", "3:follow-up",
 	], "tick/phase/insertion order, cancellation, validation and autonomous follow-up")
+	_check_fractional_switch()
 
 	if _failures == 0:
 		print("PASS: seeded scheduler ordering, tactical pause, live triggers, and speed invariance")
 	quit(0 if _failures == 0 else 1)
+
+
+func _check_fractional_switch() -> void:
+	var clock := Scheduler.new(12345, 100, 2, 5, Callable(), 3)
+	clock.set_speed(Scheduler.Speed.SLOW)
+	clock.advance(1)
+	clock.advance(1)
+	clock.set_speed(Scheduler.Speed.NORMAL)
+	clock.advance(99)
+	_check(clock.current_tick() == 0 and is_equal_approx(clock.tick_progress(), 299.0 / 300.0),
+			"Slow keeps fractional microseconds across frames and speed changes")
+	clock.set_speed(Scheduler.Speed.SLOW)
+	clock.advance(1)
+	_check(clock.current_tick() == 1 and clock.tick_progress() == 0.0,
+			"switching back to Slow resolves at the exact tick boundary")
 
 
 func _run_scenario(seed_value: int, accelerated: bool) -> Dictionary:

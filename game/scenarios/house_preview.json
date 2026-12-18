@@ -1,6 +1,14 @@
 {
   "id": "rowan_house_study",
   "house_id": "preview_house",
+  "timing": {
+    "start_second": 28800,
+    "calendar_seconds_per_tick": 48,
+    "normal_tick_usec": 500000,
+    "slow_divisor": 2,
+    "fast_multiplier": 2,
+    "very_fast_multiplier": 4
+  },
   "briefing": {
     "title": "The Rowan House Study",
     "premise": "Two adults have agreed to a paid residential study of everyday routines in a shared house. Their final interview is planned for Sunday.",

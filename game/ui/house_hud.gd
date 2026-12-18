@@ -1,7 +1,7 @@
 extends CanvasLayer
 
 signal pause_changed(paused: bool)
-signal speed_changed(index: int)
+signal speed_changed(speed: int)
 signal floor_changed(floor: int)
 signal action_confirmed(action: StringName)
 signal order_cancelled(ticket: int)
@@ -9,7 +9,7 @@ signal history_opened
 signal drawer_opened
 signal dossier_requested
 signal setup_dossier_requested(id: StringName)
-signal skirmish_started
+signal skirmish_started(start_paused: bool)
 signal abandon_confirmed
 signal results_requested
 signal new_skirmish_requested
@@ -42,7 +42,9 @@ var _participant_names: Dictionary[StringName, String]
 
 func _ready() -> void:
 	_pause.toggled.connect(_set_paused)
-	$TimeControls/Speed.item_selected.connect(speed_changed.emit)
+	var speed_menu: OptionButton = $TimeControls/Speed
+	speed_menu.item_selected.connect(func(index: int) -> void:
+		speed_changed.emit(speed_menu.get_item_id(index)))
 	$Floor.item_selected.connect(floor_changed.emit)
 	_confirm.pressed.connect(_confirm_action)
 	_cancel.pressed.connect(_cancel_order)
@@ -50,7 +52,8 @@ func _ready() -> void:
 	$TimeControls/Orders.toggled.connect(_toggle_orders)
 	$Interventions/Dossier.pressed.connect(dossier_requested.emit)
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
-	$PreparationControls/Start.pressed.connect(skirmish_started.emit)
+	$PreparationControls/Start.pressed.connect(skirmish_started.emit.bind(false))
+	$PreparationControls/StartPaused.pressed.connect(skirmish_started.emit.bind(true))
 	$Briefing/Center/Card/Content/Continue.pressed.connect(enter_preparation)
 	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
@@ -84,6 +87,7 @@ func show_preparation(participant_names: Dictionary[StringName, String], briefin
 	$Floor.hide()
 	$Footer.hide()
 	$PreparationControls/Start.hide()
+	$PreparationControls/StartPaused.hide()
 	var content := $Briefing/Center/Card/Content
 	content.get_node("Title").text = briefing.title
 	content.get_node("Premise").text = briefing.premise + "\n\n" + briefing.surveillance
@@ -99,6 +103,7 @@ func enter_preparation() -> void:
 	$Floor.show()
 	$Footer.show()
 	$PreparationControls/Start.show()
+	$PreparationControls/StartPaused.show()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
 	_room.text = "Before participants arrive"
 	$Footer/Hint.text = "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
@@ -166,8 +171,12 @@ func _toggle_effect_option(index: int) -> void:
 		1: flashes_reduced.emit(checked)
 
 
-func show_tick(tick: int) -> void:
-	$TimeControls/Tick.text = "Tick %d" % tick
+func show_calendar(text: String) -> void:
+	$TimeControls/Calendar.text = text
+
+
+func set_paused(paused: bool) -> void:
+	_pause.button_pressed = paused
 
 
 func show_focus(room_name: String) -> void:
@@ -262,12 +271,12 @@ func history_visible() -> bool:
 	return $HistoryPanel.visible
 
 
-func show_history(records: Array[Dictionary]) -> void:
+func show_history(records: Array[Dictionary], calendar_label: Callable) -> void:
 	var blocks: Array[String] = []
 	for record: Dictionary in records:
 		var lines: Array[String] = []
 		for line: Dictionary in record.lines:
-			lines.append("Tick %d · Room mic\n%s" % [line.tick, _speech_text(line)])
+			lines.append("%s · Room mic\n%s" % [calendar_label.call(line.tick), _speech_text(line)])
 		blocks.append("\n".join(lines))
 	$HistoryPanel/Records.text = "No attended dialogue yet." if blocks.is_empty() else "\n\n".join(blocks)
 

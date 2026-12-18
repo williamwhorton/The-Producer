@@ -1,15 +1,15 @@
 extends RefCounted
 ## Private simulation clock and event ordering. No scene tree or player-facing output.
 
-enum Speed { NORMAL, FAST, VERY_FAST }
+enum Speed { NORMAL, FAST, VERY_FAST, SLOW }
 
 var _rng := RandomNumberGenerator.new()
-var _tick_usec: int
+var _tick_units: int
 var _rates: Array[int]
 var _speed := Speed.NORMAL
 var _paused := false
 var _advancing := false
-var _elapsed_sim_usec := 0
+var _elapsed_units := 0
 var _tick := 0
 var _events: Dictionary[int, Array] = {}
 var _live_triggers: Dictionary[int, Callable] = {}
@@ -19,13 +19,14 @@ var _trace_sink: Callable
 
 
 func _init(seed_value: int, tick_usec: int, fast_rate: int, very_fast_rate: int,
-		trace_sink: Callable = Callable()) -> void:
-	if tick_usec <= 0 or fast_rate <= 1 or very_fast_rate <= fast_rate:
+		trace_sink: Callable = Callable(), slow_divisor: int = 2) -> void:
+	if tick_usec <= 0 or fast_rate <= 1 or very_fast_rate <= fast_rate or slow_divisor <= 1:
 		push_error("Simulation timing requires a positive tick and increasing speed rates.")
 		return
 	_rng.seed = seed_value
-	_tick_usec = tick_usec
-	_rates = [1, fast_rate, very_fast_rate]
+	# Keep fractional microseconds exact even if playback switches out of Slow.
+	_tick_units = tick_usec * slow_divisor
+	_rates = [slow_divisor, fast_rate * slow_divisor, very_fast_rate * slow_divisor, 1]
 	# Only explicitly wired, headless runs of the development editor can collect
 	# traces. Export templates (even debug ones) have no editor feature.
 	if OS.has_feature("editor") and DisplayServer.get_name() == "headless":
@@ -44,7 +45,7 @@ func current_tick() -> int:
 
 
 func tick_progress() -> float:
-	return float(_elapsed_sim_usec) / _tick_usec
+	return float(_elapsed_units) / _tick_units
 
 
 func _initial_seed() -> int:
@@ -102,13 +103,13 @@ func cancel_live_trigger(trigger_id: int) -> bool:
 
 
 func advance(elapsed_usec: int) -> void:
-	if _paused or _advancing or elapsed_usec <= 0 or _tick_usec == 0:
+	if _paused or _advancing or elapsed_usec <= 0 or _tick_units == 0:
 		return
 	# Paused wall time is discarded; keep any fractional progress from running.
-	_elapsed_sim_usec += elapsed_usec * _rates[_speed]
+	_elapsed_units += elapsed_usec * _rates[_speed]
 	_advancing = true
-	while _elapsed_sim_usec >= _tick_usec:
-		_elapsed_sim_usec -= _tick_usec
+	while _elapsed_units >= _tick_units:
+		_elapsed_units -= _tick_units
 		_tick += 1
 		_resolve_tick()
 	_advancing = false

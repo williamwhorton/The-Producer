@@ -272,6 +272,12 @@ func set_flashes_reduced(reduced: bool) -> void:
 	_show_effects_on_floor()
 
 
+func show_daylight(daylight: float) -> void:
+	# Adapt the existing house light; keep ambient light and effect overlays legible.
+	$KeyLight.light_energy = lerpf(0.48, 1.1, daylight)
+	$KeyLight.light_color = Color(0.68, 0.76, 1.0).lerp(Color(1.0, 0.87, 0.72), daylight)
+
+
 func show_room_lighting(observed: Array[Dictionary]) -> void:
 	var dimmed_rooms: Array[StringName] = []
 	for entry: Dictionary in observed:

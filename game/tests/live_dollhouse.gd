@@ -34,8 +34,9 @@ func _run() -> void:
 			and scenario.cast.size() >= 2, "the authored cast is initially visible")
 	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 	var initial_a: Vector3 = world._contestant_markers[&"test_a"].position
-	_check(speed_button.get_item_text(0) == "Normal" and speed_button.get_item_text(1) == "Fast"
-			and speed_button.get_item_text(2) == "Very Fast", "the HUD offers all approved speeds")
+	_check(speed_button.get_item_text(0) == "Slow" and speed_button.get_item_text(1) == "Normal"
+			and speed_button.get_item_text(2) == "Fast" and speed_button.get_item_text(3) == "Very Fast"
+			and speed_button.selected == 1, "the HUD offers all four speeds and defaults to Normal")
 
 	# Send a real HUD click, then drive the same process callback with exact
 	# elapsed values so engine frame timing cannot affect the checks.
@@ -53,12 +54,12 @@ func _run() -> void:
 			"choosing a private activity is not visible as moving")
 	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
 
-	speed_button.get_popup().index_pressed.emit(1)
+	speed_button.get_popup().index_pressed.emit(2)
 	main._process(step)
 	_check(main._clock.current_tick() == 3 and world._contestant_markers[&"test_a"].position != initial_a,
 			"Fast advances two ticks and the normal scene refreshes the marker")
 	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
-	speed_button.get_popup().index_pressed.emit(2)
+	speed_button.get_popup().index_pressed.emit(3)
 	main._process(step)
 	_check(main._clock.current_tick() == 7, "Very Fast advances four ticks")
 	_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
@@ -74,7 +75,7 @@ func _run() -> void:
 	_check(main._runtime.camera_snapshot() == camera_before,
 			"private cue, appraisal and pressure produce no immediate visual disclosure")
 	_check_frame(world, camera_before, scenario.dossiers)
-	speed_button.get_popup().index_pressed.emit(0)
+	speed_button.get_popup().index_pressed.emit(1)
 	for i in range(24):
 		main._process(step)
 		_check_frame(world, main._runtime.camera_snapshot(), scenario.dossiers)
