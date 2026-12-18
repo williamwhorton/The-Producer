@@ -1,6 +1,9 @@
 # Issue #17 — Simulation pacing and player time controls
 
-Status: Creative Director approved qualitative direction (issue discussion); numerical tuning and implementation remain open.
+Status: Original qualitative direction approved; refined 2026-12-17 by #173. Numerical tuning remains open.
+
+## Current refinement — supersedes conflicting original decision text below
+The strategic game uses adjustable pausable real-time and visible calendar day/night; add a slower speed. Normal-speed scenario target at least one hour, without mandatory minimum victory time. Each night ends a round at an automatic pause, followed by unlimited real-time deliberation and limited next-round preparation (approximately one in-world hour, e.g. 02:00–03:00, provisional). A separate retrospective/preparation view is favored; retain only already-authorized facts, no unattended history or private state. No event-triggered automatic pauses. Keep manual pause and action queue semantics, world continuity and immediate victory. Exact interval resolution, costs, slot count and final summary remain open (#173, #175). Implementation: #178 and #180; #176 investigates purposeful participant dwell/travel. Original curfew-only staging without a phase and corresponding acceptance scenarios 5–6 below are historical, not current acceptance requirements. Existing fixed-slot minor staging design is not otherwise rescinded.
 
 ## Alternatives considered
 
