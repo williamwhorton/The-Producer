@@ -292,6 +292,7 @@ and local effects such as room dimming in place.
 | Setting | Provisional Rowan House value | Meaning |
 | --- | ---: | --- |
 | `start_second` | 28800 | Seconds after midnight at tick zero (08:00) |
+| `nightly_checkpoint_second` | 7200 | Provisional seconds after midnight for the nightly pause (02:00) |
 | `calendar_seconds_per_tick` | 48 | In-world seconds per completed scheduler tick |
 | `normal_tick_usec` | 500000 | Active wall microseconds per tick at Normal |
 | `slow_divisor` | 2 | Slow takes twice as much wall time per tick |
@@ -316,7 +317,7 @@ observe brief events. The existing five-order seed-21 route still wins at
 tick 37 (~18.5 seconds at Normal), well before the hour-long ordinary-play aim.
 Later pacing work needs representative playtests and tuning of activity and
 emergence rates; changing compression alone cannot make the current victory
-route longer. No checkpoint or victory delay follows from the calendar.
+route longer. Victory is immediate and takes precedence over the nightly pause.
 
 ```sh
 godot --headless --path game --script res://tests/scenario_calendar.gd --quit-after 1200
@@ -327,6 +328,30 @@ The rendered test writes `game/.godot/issue-178-day.png` and
 `game/.godot/issue-178-night.png` using the main scene with controlled elapsed
 time. Expect warmer daylight at Day 1 · 08:00 and a cooler but readable
 house at Day 1 · 23:59.
+
+### Nightly rounds (#180)
+
+An active skirmish pauses at the next configured nightly checkpoint. The
+default 08:00 start reaches **Round 1 complete** at **Day 2 · 02:00** (about
+11¼ active minutes on Normal or 5⅝ on Fast). Each subsequent round ends one
+calendar day later. The round view shows the day/time and round number, with
+optional access to the same attended dialogue as live **History**.
+
+Choose **Continue to nightly preparation**, then **Resume live cameras**.
+Both screens can stay open indefinitely with the world frozen. The preparation
+screen is a placeholder; equipment edits, slots, costs and the in-world
+preparation interval remain deferred to #173/#175/#184. The selected speed,
+microphone, queued orders and ongoing simulation persist. If a checkpoint
+falls between world ticks, the partial tick is preserved and pending orders
+resolve at the next tick after resuming.
+
+```sh
+godot --headless --path game --script res://tests/nightly_checkpoint.gd --quit-after 1200
+godot --path game --audio-driver Dummy --single-window --script res://tests/nightly_checkpoint.gd --quit-after 1200 -- --screenshots
+```
+
+The rendered fixture saves the round end, attended dialogue, preparation,
+resumed cameras and next-day views as `game/.godot/issue-180-*.png`.
 
 ## Boundaries
 

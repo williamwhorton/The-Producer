@@ -64,7 +64,11 @@ func _run() -> void:
 	main._process(0.125)
 	_check(date.text == "Day 2 · 00:00" and main._clock.current_tick() == 1200,
 			"one resumed tick rolls the calendar to the next day with no catch-up")
-	main._process(65.625)
+	main._process(18.75)
+	_check(date.text == "Day 2 · 02:00" and main._checkpoint_open,
+			"the default nightly checkpoint falls after midnight")
+	main._resume_round()
+	main._process(46.875)
 	_check(date.text == "Day 2 · 07:00" and light.light_color == day_color, "daylight returns the next morning")
 	main._process(9.375)
 	_check(date.text == "Day 2 · 08:00" and main._clock.current_tick() == 1800,
@@ -92,13 +96,16 @@ func _check_calibration(scene: PackedScene) -> void:
 	main._start_skirmish()
 	for second in 3600:
 		main._process(1.0)
+		if main._checkpoint_open:
+			main._resume_round()
 	_check(main._clock.current_tick() == 7200
 			and main.get_node("HouseHUD/TimeControls/Calendar").text == "Day 2 · 08:00"
 			and main._runtime.outcome() == Runtime.Outcome.ACTIVE,
 			"one full day can span 3,600 seconds of simulated wall input on Normal without a timed end")
 	main.free()
 
-	for malformed: Variant in [null, {"start_second": 86400}, {"normal_tick_usec": 0},
+	for malformed: Variant in [null, {"start_second": 86400}, {"nightly_checkpoint_second": -1},
+			{"nightly_checkpoint_second": 86400}, {"normal_tick_usec": 0},
 			{"calendar_seconds_per_tick": 0.5}, {"slow_divisor": 1},
 			{"fast_multiplier": 4, "very_fast_multiplier": 4}, {"unknown": 1}]:
 		source.timing = malformed

@@ -8,9 +8,11 @@ const DEFAULT_PATH := "res://scenarios/house_preview.json"
 const DEFAULT_TIMING := {
 	"start_second": 28_800, "calendar_seconds_per_tick": 48, "normal_tick_usec": 500_000,
 	"slow_divisor": 2, "fast_multiplier": 2, "very_fast_multiplier": 4,
+	"nightly_checkpoint_second": 7_200, # Provisional preview time: 02:00.
 }
 const TIMING_RANGES := {
 	"start_second": Vector2i(0, Calendar.SECONDS_PER_DAY - 1),
+	"nightly_checkpoint_second": Vector2i(0, Calendar.SECONDS_PER_DAY - 1),
 	"calendar_seconds_per_tick": Vector2i(1, Calendar.SECONDS_PER_HOUR),
 	"normal_tick_usec": Vector2i(10_000, 60_000_000),
 	"slow_divisor": Vector2i(2, 16), "fast_multiplier": Vector2i(2, 16),

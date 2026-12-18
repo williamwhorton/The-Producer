@@ -26,6 +26,7 @@ func _run() -> void:
 	_bind_scene()
 	_check_seed_arguments()
 	await _check_briefing()
+	_main._scenario.timing.nightly_checkpoint_second = 8 * 3600 + 40 * 48
 	await _prepare_and_start()
 	if _failures != 0:
 		quit(1)
@@ -35,10 +36,13 @@ func _run() -> void:
 	await _check_abandonment()
 	await _new_skirmish()
 	_main._scenario.timing.start_second = 23 * 3600
+	_main._scenario.timing.nightly_checkpoint_second = 23 * 3600 + 37 * 48
 	await _prepare_and_start("two-orders-night")
-	await _advance_to_victory(false)
-	_check(_hud.get_node("TimeControls/Calendar").text == "Day 1 · 23:32",
-			"the same legal orders establish victory during the starting night as during the day")
+	await _advance_to_victory(false, 37)
+	_check(_hud.get_node("TimeControls/Calendar").text == "Day 1 · 23:29"
+			and not _hud.get_node("RoundCheckpoint").visible
+			and _hud.get_node("TimeControls/Results").visible,
+			"victory on the exact nightly checkpoint tick offers results immediately")
 	await _check_victory_results()
 	await _new_skirmish()
 	if _failures == 0:
@@ -148,7 +152,7 @@ func _prepare_and_start(queue_capture := "two-orders") -> void:
 	await _click_control("TimeControls/Pause")
 
 
-func _advance_to_victory(check_pending_on_crossing: bool) -> void:
+func _advance_to_victory(check_pending_on_crossing: bool, final_tick := 40) -> void:
 	_victory_ticks.clear()
 	_main._runtime.haunting_established.connect(func() -> void:
 		_victory_ticks.append(_main._clock.current_tick()))
@@ -181,7 +185,7 @@ func _advance_to_victory(check_pending_on_crossing: bool) -> void:
 	if check_pending_on_crossing:
 		_check(_late_ticket > 0 and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT,
 				"an order queued during the crossing tick does not execute on tick 38")
-	_check(_victory_ticks == [37] and _main._clock.current_tick() == 40
+	_check(_victory_ticks == [37] and _main._clock.current_tick() == final_tick
 			and _main._runtime.outcome() == Runtime.Outcome.VICTORY,
 			"victory latches on the exact residency tick inside a multi-tick frame")
 
@@ -192,6 +196,7 @@ func _check_aftermath() -> void:
 	_check(dialog.visible, "abandonment asks for confirmation")
 	await _advance_to_victory(true)
 	_check(not dialog.visible and not _main._runtime.abandon()
+			and not _hud.get_node("RoundCheckpoint").visible
 			and not _hud.get_node("TimeControls/Abandon").visible
 			and _hud.get_node("TimeControls/Results").visible
 			and "VICTORY" in _hud.get_node("Heading/Subtitle").text,

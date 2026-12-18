@@ -13,6 +13,7 @@ signal skirmish_started(start_paused: bool)
 signal abandon_confirmed
 signal results_requested
 signal new_skirmish_requested
+signal round_resumed
 signal effect_audio_muted(muted: bool)
 signal flashes_reduced(reduced: bool)
 
@@ -59,6 +60,9 @@ func _ready() -> void:
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
 	$TimeControls/Results.pressed.connect(results_requested.emit)
 	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
+	$RoundCheckpoint/Center/Card/Content/Continue.pressed.connect(_show_nightly_preparation)
+	$RoundCheckpoint/Center/Card/Content/Resume.pressed.connect(round_resumed.emit)
+	$RoundCheckpoint/Center/Card/Content/History.toggled.connect(_toggle_round_history)
 	$EffectOptions.add_check_item("Mute effect audio")
 	$EffectOptions.add_check_item("Reduce flashes")
 	$EffectOptions.index_pressed.connect(_toggle_effect_option)
@@ -127,6 +131,56 @@ func _ask_to_abandon() -> void:
 	$AbandonConfirmation.get_cancel_button().grab_focus()
 
 
+func show_round_end(round_number: int, date: String) -> void:
+	close_drawers()
+	$AbandonConfirmation.hide()
+	$EffectOptions.hide()
+	$TimeControls/Speed.get_popup().hide()
+	$Floor.get_popup().hide()
+	$Interventions/Action.get_popup().hide()
+	_pending.get_popup().hide()
+	$TimeControls.hide()
+	$Floor.hide()
+	$Footer.hide()
+	$Caption.hide()
+	var content := $RoundCheckpoint/Center/Card/Content
+	content.get_node("Title").text = "Round %d complete" % round_number
+	content.get_node("Date").text = date
+	content.get_node("Detail").text = "The house is paused. Take as long as you need."
+	content.get_node("History").show()
+	content.get_node("Continue").show()
+	content.get_node("Resume").hide()
+	$RoundCheckpoint.show()
+	content.get_node("Continue").grab_focus()
+
+
+func _show_nightly_preparation() -> void:
+	var content := $RoundCheckpoint/Center/Card/Content
+	content.get_node("History").button_pressed = false
+	content.get_node("History").hide()
+	content.get_node("Title").text = "Nightly preparation"
+	content.get_node("Detail").text = "Equipment changes aren’t available yet. Resume from the paused time."
+	content.get_node("Continue").hide()
+	content.get_node("Resume").show()
+	content.get_node("Resume").grab_focus()
+
+
+func _toggle_round_history(open: bool) -> void:
+	$RoundCheckpoint/Center/Card/Content/Records.visible = open
+	if open:
+		history_opened.emit()
+
+
+func hide_round_end() -> void:
+	$RoundCheckpoint/Center/Card/Content/History.button_pressed = false
+	$RoundCheckpoint.hide()
+	$TimeControls.show()
+	$Floor.show()
+	$Footer.show()
+	$Caption.show()
+	_pause.grab_focus()
+
+
 func show_aftermath() -> void:
 	$AbandonConfirmation.hide()
 	$TimeControls/Abandon.hide()
@@ -157,7 +211,7 @@ func show_results(victory: bool, scenario_seed: int) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
+	if not $RoundCheckpoint.visible and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F6:
 		$EffectOptions.popup_on_parent(Rect2i(28, 80, 0, 0))
 		get_viewport().set_input_as_handled()
 
@@ -278,7 +332,11 @@ func show_history(records: Array[Dictionary], calendar_label: Callable) -> void:
 		for line: Dictionary in record.lines:
 			lines.append("%s · Room mic\n%s" % [calendar_label.call(line.tick), _speech_text(line)])
 		blocks.append("\n".join(lines))
-	$HistoryPanel/Records.text = "No attended dialogue yet." if blocks.is_empty() else "\n\n".join(blocks)
+	var text := "No attended dialogue yet." if blocks.is_empty() else "\n\n".join(blocks)
+	if $RoundCheckpoint.visible:
+		$RoundCheckpoint/Center/Card/Content/Records.text = text
+	else:
+		$HistoryPanel/Records.text = text
 
 
 func update_captions(delta: float, events: Array[Dictionary]) -> void:
