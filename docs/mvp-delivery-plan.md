@@ -6,7 +6,7 @@
 
 ## Current execution priority (Creative Director approved)
 
-The [prototype-first milestones](roadmap.md) govern current work. #20 is deferred until a complete playable prototype has been evaluated. Existing MVP/release items below remain future planning inventory, not current commitments or prerequisites to starting #27. #7 supersedes operational viability: #46 is not planned, and outcome/transition work must not require exposure or survival gates. Narrow prototype issue criteria before assignment; use coherent placeholder visuals early. Preserve separate Developer and Reviewer sessions.
+The [prototype-first milestones](roadmap.md) govern current work. #49 is accepted; the next iteration prioritizes strategic depth (#57, #172–#180, #167–#168), before MVP release scope. The live Project is authoritative for order/status. #20 is deferred until a complete playable prototype has been evaluated. Existing MVP/release items below remain future planning inventory, not current commitments or prerequisites to starting #27. #7 supersedes operational viability: #46 is not planned, and outcome/transition work must not require exposure or survival gates. Narrow prototype issue criteria before assignment; use coherent placeholder visuals early. Preserve separate Developer and Reviewer sessions.
 
 ## Why this exists
 
