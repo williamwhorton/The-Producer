@@ -21,6 +21,10 @@ The plan is **comprehensive by workstream**, not a promise that every candidate 
 
 **Governing premise (#20 and updated vision):** participants enter a scenario under a plausible cover story; the player is generating a genuine persistent haunting, not producing a reality show or necessarily a competition. This replaces the old franchise assumption in future issue acceptance. The 30-day contest, 8 PM–6 AM room rule, $250,000/deed reward, mysterious removals and possible all-dead ending are **proposed story material**, not approved mechanics. Remaining production/contestant-exit/outcome questions belong to #7/#20 and other future decisions. Existing tickets that assume filming, broadcast or public winners must be interpreted against the approved v0.3 vision and reconciled before implementation.
 
+## MVP versus release-candidate scheduling
+
+RC-required stories are desirable but non-blocking for the internal playable MVP. Implement them before MVP completion when prerequisites and design approvals are satisfied, the work is reasonably bounded, and it does not disrupt higher-priority MVP delivery. RC scope is a release acceptance category, not a mandatory later scheduling phase. Do not add RC-only blockers to the internal MVP milestone; require them for public-release sign-off. Normal Ready/refinement and review gates still apply. For example, #205 is optional placeholder menu work, and #206 is the public-release menu: prefer #206 directly if feasible without disruption. See #20, #189 and #61.
+
 ## Workflow interpretation and role ownership
 
 | Project Status | Interpretation |
