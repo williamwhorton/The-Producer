@@ -57,12 +57,13 @@ godot --path game --single-window --script res://tests/opening_pacing_window.gd 
 godot --path game --single-window --script res://tests/opening_pacing_window.gd -- --scenario-seed=21 --screenshots
 ```
 
-The last two commands use [the rendered clock probe](../game/tests/opening_pacing_window.gd), which reuses viewport clicks for setup, then lets the main scene advance naturally at Normal speed. Timing covers the live segment, excluding briefing and paused ordering.
+The last two commands use [the rendered clock probe](../game/tests/opening_pacing_window.gd). It drives the main scene's room and HUD handlers directly and selects only options offered by the contextual menu. The original probe could miss the ring dropdown and report timing anyway; that run did not establish the five-order result. The corrected probe verifies the seed, tick-zero start, Normal speed, Study microphone, floorboard preparation and exact pending-order sequence before starting the clock or saving screenshots. Timing covers the live segment, excluding briefing and paused ordering. These commands verify rendered pacing; the PR's manual walkthrough covers pointer interaction.
 
-- Fresh seed **3018420757**, no equipment or orders: tick 120 in **60.014 wall seconds**, active, no `Knock` caption. Inspected `game/.godot/issue-172-real-untouched.png`: bright Parlor and Study, both named participants, Study mic and live controls. Headless replay of this seed through tick 240 also had zero stress/energy, no emergence and an active outcome.
-- Seed **21**, five orders: first `Knock` caption at tick 11 in **5.508 wall seconds**; victory at tick 37 in **18.515 wall seconds**. Inspected `game/.godot/issue-172-first-knock.png` and `game/.godot/issue-172-real-victory.png`: the first frame shows dimmed rooms, separate `Creak` and `Knock` captions and no ghost marker or origin label; the second shows `VICTORY / HAUNTING ESTABLISHED`, `View results` and no available order controls.
+- Fresh seed **737438560**, no equipment or orders: tick 120 in **59.969 wall seconds**, active, no `Knock` caption. Inspected `game/.godot/issue-172-real-untouched.png`: bright Parlor and Study, both named participants, Study mic and live controls. Headless replay of this seed through tick 240 also had zero stress/energy, no emergence and an active outcome.
+- Seed **21**, five verified orders: two runs both showed the first `Knock` caption at tick 11 (**5.458** and **5.450 wall seconds**) and victory at tick 37 (**18.475** and **18.461 wall seconds**). Inspected `game/.godot/issue-172-first-knock.png` and `game/.godot/issue-172-real-victory.png`: the first frame shows dimmed rooms, separate `Creak` and `Knock` captions and no ghost marker or origin label; the second shows `VICTORY / HAUNTING ESTABLISHED`, `View results` and no available order controls.
+- Fault checks using temporary probe overrides omitted the ring order, changed the active mic to Parlor, or advanced to tick 1 before measurement. Each exited 1 with a setup error, printed no timings and left the screenshot files untouched.
 
-These were rendered-window runs driven by viewport input. Audio playback was not listened to; projected sound records and visible captions are the basis of the reported cues.
+Audio playback was not listened to; projected sound records and visible captions are the basis of the reported cues.
 
 ## Proposed follow-ups for Creative Director approval
 
