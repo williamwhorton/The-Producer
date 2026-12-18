@@ -41,6 +41,9 @@ var _shown_bulb_status := ContestantRuntime.Bulb.UNPREPARED
 var _pending_orders: Dictionary[int, String] = {}
 var _paused := false
 var _showing_results := false
+var _next_checkpoint_second: int
+var _round_number := 1
+var _checkpoint_open := false
 
 
 func _ready() -> void:
@@ -84,6 +87,7 @@ func _ready() -> void:
 	$HouseHUD.abandon_confirmed.connect(_abandon_skirmish)
 	$HouseHUD.results_requested.connect(_show_results)
 	$HouseHUD.new_skirmish_requested.connect(_new_skirmish)
+	$HouseHUD.round_resumed.connect(_resume_round)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
 	$HouseHUD.show_preparation(_participant_names, _scenario.briefing, _scenario_seed)
@@ -111,6 +115,7 @@ func _start_skirmish(start_paused := false) -> void:
 	var projector := ObservationProjector.new(_scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	var timing: Dictionary = _scenario.timing
 	_calendar = Calendar.new(timing.start_second, timing.calendar_seconds_per_tick)
+	_next_checkpoint_second = _calendar.first_checkpoint_after_start(timing.nightly_checkpoint_second)
 	_clock = Scheduler.new(_scenario_seed, timing.normal_tick_usec, timing.fast_multiplier,
 			timing.very_fast_multiplier, Callable(), timing.slow_divisor)
 	_runtime = ContestantRuntime.new(_scenario.cast, _clock, _scenario.motives, _scenario.trusted_contacts, {},
@@ -126,14 +131,21 @@ func _start_skirmish(start_paused := false) -> void:
 
 
 func _process(delta: float) -> void:
-	if _showing_results:
+	if _showing_results or _checkpoint_open:
 		return
 	if _runtime == null:
 		if _context_open:
 			$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
 		return
 	var previous_tick := _clock.current_tick()
-	_clock.advance(roundi(delta * 1_000_000.0))
+	var elapsed := roundi(delta * 1_000_000.0)
+	var reached_checkpoint := false
+	if _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE:
+		var stop := _calendar.tick_at_second(_next_checkpoint_second)
+		var stop_tick := floori(stop)
+		reached_checkpoint = _clock.advance(elapsed, stop_tick, stop - stop_tick)
+	else:
+		_clock.advance(elapsed)
 	if _clock.current_tick() != previous_tick:
 		_show_camera_snapshot()
 		if not _pending_orders.is_empty():
@@ -158,6 +170,35 @@ func _process(delta: float) -> void:
 	$Dollhouse.update_bulb_flash(live_delta, flashes)
 	if _context_open:
 		$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
+	# Resolve the entire boundary tick first: victory takes precedence over the
+	# round view, and orders and observations are handled as on any live tick.
+	if reached_checkpoint and _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE:
+		_open_checkpoint()
+
+
+func _open_checkpoint() -> void:
+	$HouseHUD.set_paused(true)
+	_checkpoint_open = true
+	_dismiss_context()
+	$Dollhouse.process_mode = Node.PROCESS_MODE_DISABLED
+	var date := _calendar.label_at_second(_next_checkpoint_second)
+	$HouseHUD.show_calendar(date)
+	$Dollhouse.show_daylight(_calendar.daylight_at_second(_next_checkpoint_second))
+	$HouseHUD.show_round_end(_round_number, date)
+	_next_checkpoint_second += Calendar.SECONDS_PER_DAY
+	_round_number += 1
+
+
+func _close_checkpoint() -> void:
+	_checkpoint_open = false
+	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
+	$HouseHUD.hide_round_end()
+
+
+func _resume_round() -> void:
+	if _checkpoint_open:
+		_close_checkpoint()
+		$HouseHUD.set_paused(false)
 
 
 func _set_paused(paused: bool) -> void:
@@ -172,6 +213,8 @@ func _set_speed(speed: int) -> void:
 
 
 func _enter_aftermath() -> void:
+	if _checkpoint_open:
+		_close_checkpoint()
 	_pending_orders.clear()
 	$HouseHUD.show_pending(_pending_orders)
 	$HouseHUD.show_aftermath()
@@ -187,6 +230,8 @@ func _abandon_skirmish() -> void:
 func _show_results() -> void:
 	if _runtime == null or _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE or _showing_results:
 		return
+	if _checkpoint_open:
+		_close_checkpoint()
 	_showing_results = true
 	_set_paused(true)
 	_pending_orders.clear()
@@ -233,7 +278,7 @@ func _show_camera_snapshot() -> void:
 
 func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
 		contestant_id: StringName = &"") -> void:
-	if _showing_results:
+	if _showing_results or _checkpoint_open:
 		return
 	if _runtime != null and room_id != _selected_room:
 		_runtime.focus_room(room_id)

@@ -3,6 +3,7 @@
   "house_id": "preview_house",
   "timing": {
     "start_second": 28800,
+    "nightly_checkpoint_second": 7200,
     "calendar_seconds_per_tick": 48,
     "normal_tick_usec": 500000,
     "slow_divisor": 2,

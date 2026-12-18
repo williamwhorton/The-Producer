@@ -102,17 +102,25 @@ func cancel_live_trigger(trigger_id: int) -> bool:
 	return cancelled
 
 
-func advance(elapsed_usec: int) -> void:
+func advance(elapsed_usec: int, stop_tick := -1, stop_fraction := 0.0) -> bool:
 	if _paused or _advancing or elapsed_usec <= 0 or _tick_units == 0:
-		return
+		return false
 	# Paused wall time is discarded; keep any fractional progress from running.
 	_elapsed_units += elapsed_usec * _rates[_speed]
+	var reached_stop := false
+	if stop_tick >= 0:
+		var remaining := (stop_tick - _tick) * _tick_units + roundi(stop_fraction * _tick_units)
+		reached_stop = _elapsed_units >= remaining
+		# Discard wall time beyond the stop, but keep progress toward the next
+		# tick when the boundary falls between two world updates.
+		_elapsed_units = mini(_elapsed_units, remaining)
 	_advancing = true
 	while _elapsed_units >= _tick_units:
 		_elapsed_units -= _tick_units
 		_tick += 1
 		_resolve_tick()
 	_advancing = false
+	return reached_stop
 
 
 func _resolve_tick() -> void:

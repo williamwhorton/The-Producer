@@ -374,8 +374,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_DISABLED:
 		_highlight_held = false
+	if what == NOTIFICATION_DISABLED:
+		_pending_click = false
 
 
 func _unhandled_input(event: InputEvent) -> void:

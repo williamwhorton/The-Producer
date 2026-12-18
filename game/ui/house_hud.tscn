@@ -312,3 +312,46 @@ horizontal_alignment = 1
 [node name="NewSkirmish" type="Button" parent="Results/Card/Content"]
 size_flags_horizontal = 4
 text = "New skirmish"
+
+[node name="RoundCheckpoint" type="ColorRect" parent="."]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.02, 0.025, 0.035, 0.88)
+
+[node name="Center" type="CenterContainer" parent="RoundCheckpoint"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Card" type="PanelContainer" parent="RoundCheckpoint/Center"]
+custom_minimum_size = Vector2(420, 0)
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="Content" type="VBoxContainer" parent="RoundCheckpoint/Center/Card"]
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="RoundCheckpoint/Center/Card/Content"]
+theme_override_colors/font_color = Color(0.96, 0.90, 0.78, 1)
+theme_override_font_sizes/font_size = 25
+
+[node name="Date" type="Label" parent="RoundCheckpoint/Center/Card/Content"]
+
+[node name="Detail" type="Label" parent="RoundCheckpoint/Center/Card/Content"]
+autowrap_mode = 2
+
+[node name="History" type="Button" parent="RoundCheckpoint/Center/Card/Content"]
+toggle_mode = true
+text = "Attended dialogue"
+
+[node name="Records" type="RichTextLabel" parent="RoundCheckpoint/Center/Card/Content"]
+visible = false
+custom_minimum_size = Vector2(0, 160)
+selection_enabled = true
+
+[node name="Continue" type="Button" parent="RoundCheckpoint/Center/Card/Content"]
+text = "Continue to nightly preparation"
+
+[node name="Resume" type="Button" parent="RoundCheckpoint/Center/Card/Content"]
+visible = false
+text = "Resume live cameras"
