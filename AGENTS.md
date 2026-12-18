@@ -71,6 +71,7 @@
 - Treat metadata field visibility as a UI convenience rather than implied permission or a value. Never invent priority, effort, dates or approval flags to fill gaps.
 
 ## Design invariants
+- **Strategy first:** simulation serves strategic observation, deduction, planning and adaptation, not reflex timing or motion for its own sake. A typical normal-speed scenario should take at least an hour; no forced victory delay. Normal locations begin entirely unhaunted; unaided emergence is possible but exceptional. Daily rounds automatically pause at a nightly checkpoint for unlimited deliberation and limited preparation. Use [current game design](docs/game-design.md) and #173–#175 for detail; these supersede older no-separate-phase language. Real-world plausibility supports player inference, never omniscient state disclosure.
 - **Author systems, not outcomes.** No scripted live contestant narrative events; emergent cognition/behavior and evolving interactions drive outcomes. Authored initial conditions, deterministic rules and controlled QA fixtures remain permitted.
 - **The house is its own UI; present evidence, not interpretations.** Follow [approved #26 design](docs/issue-26-observation-workflow.md): world-first contextual controls, deliberate room-anchored microphone focus, actual audibility/intelligibility, no omniscient conversation indicators or automated psychological interpretations, and attended-only dialogue records (no other surveillance history). Floating behavior labels are prototype-only; private cognition stays development-only. Final character performance communicates observable behavior.
 - Contestant cognition drives reusable physical and communicative behavior; outcomes return through perception and individualized appraisal. Keep decision-making distinct from action execution, with no stimulus-specific forced psychological responses or player access to private thoughts. Follow [ADR-0007](docs/decisions/ADR-0007-contestant-cognition-and-behavior.md) in design, implementation and review; migrate incrementally, not by speculative framework or broad rewrite.
@@ -80,7 +81,7 @@
 - Contestants can investigate, avoid, defend against, banish/exorcise, and in suitable circumstances neutralize supernatural entities.
 - Each season has a new location/cast and must be viable **without inherited artifacts**.
 - Establishing a persistent haunting is the primary season objective [CONFIRMED]; mere energy accumulation does not by itself satisfy that goal.
-- The show must retain credible continuity between seasons [CONFIRMED objective]. Do not treat unexplained contestant deaths/disappearances as consequence-free.
+- Scenarios are distinct operations with their own participants, location and credible cover story; neither a television show nor a competition is required. The title is unchanged. Do not treat unexplained participant deaths/disappearances as consequence-free.
 - At least one surviving contestant is an appealing **PROPOSAL**, not an approved mandatory win rule.
 - Do not invent or silently settle a method for accounting for deceased/missing contestants, or assume death is mechanically mandatory for a haunting.
 - Horror is primary; comic relief arises organically rather than through constant parody.
