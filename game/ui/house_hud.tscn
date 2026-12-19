@@ -352,6 +352,12 @@ selection_enabled = true
 [node name="Continue" type="Button" parent="RoundCheckpoint/Center/Card/Content"]
 text = "Continue to nightly preparation"
 
+[node name="Allowance" type="Label" parent="RoundCheckpoint/Center/Card/Content"]
+visible = false
+
+[node name="Doll" type="CheckBox" parent="RoundCheckpoint/Center/Card/Content"]
+visible = false
+
 [node name="Resume" type="Button" parent="RoundCheckpoint/Center/Card/Content"]
 visible = false
-text = "Resume live cameras"
+text = "Confirm and resume"

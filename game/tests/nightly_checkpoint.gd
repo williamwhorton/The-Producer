@@ -3,6 +3,7 @@ extends SceneTree
 
 const Main = preload("res://main.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
+const House = preload("res://simulation/house_layout.gd")
 const CHECKPOINT := 7_200
 const CALENDAR := "TimeControls/Calendar"
 const PANEL := "RoundCheckpoint/Center/Card/Content/"
@@ -18,9 +19,10 @@ func _run() -> void:
 	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
 	_check_speeds(scene)
 	await _check_queues_and_next_day(scene)
+	await _check_minor_change(scene)
 	await _check_attended_dialogue(scene)
 	if _failures == 0:
-		print("PASS: exact nightly pause at all speeds, retained orders and focus, consecutive rounds and attended-only history")
+		print("PASS: exact nightly pause, zero or one persistent change, ordinary window ticks, retained orders and focus, consecutive rounds and attended-only history")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -87,12 +89,13 @@ func _check_queues_and_next_day(scene: PackedScene) -> void:
 	await _click(hud.get_node(PANEL + "Continue"))
 	_check(hud.get_node(PANEL + "Title").text == "Nightly preparation"
 			and not hud.get_node("PreparationControls").visible and not hud.get_node("TimeControls").visible,
-			"continue enters a separate preparation view without equipment or live controls")
-	await _screenshot("preparation")
+			"continue enters a separate preparation view without initial setup or live controls")
 	main._process(86_400.0)
 	await _click(hud.get_node(PANEL + "Resume"))
 	_check(main._clock.current_tick() == 0 and main._clock.tick_progress() == progress
 			and hud.get_node(CALENDAR).text == "Day 1 · 02:00" and not pause.button_pressed
+			and hud.get_node("Heading/Subtitle").text.contains("0 OF 1")
+			and runtime.can_stage_doll()
 			and main._runtime == runtime and hud.get_node("Footer/Room").text == "Mic · Parlor",
 			"resume keeps exact time, runtime and focus")
 	await _screenshot("resumed")
@@ -110,12 +113,85 @@ func _check_queues_and_next_day(scene: PackedScene) -> void:
 	main._confirm_action(&"comfortable")
 	hud.get_node("TimeControls/Speed").get_popup().index_pressed.emit(2)
 	main._process(600.0)
+	_check(main._clock.current_tick() == 75 and is_equal_approx(main._clock.tick_progress(), progress)
+			and hud.get_node(CALENDAR).text == "Day 1 · 03:00" and not pause.button_pressed
+			and hud.get_node("Heading/Subtitle").text.ends_with("LIVE CAMERAS"),
+			"75 ordinary ticks resolve the off-grid one-hour interval without a new pause")
+	await _screenshot("hour-end")
+	main._process(600.0)
 	_check(main._clock.current_tick() == 1800 and is_equal_approx(main._clock.tick_progress(), progress)
 			and hud.get_node(PANEL + "Date").text == "Day 2 · 02:00"
 			and hud.get_node(PANEL + "Title").text == "Round 2 complete",
 			"Fast stops at the next calendar day (tick %d, %s, outcome %d)" % [
 				main._clock.current_tick(), hud.get_node(CALENDAR).text, runtime.outcome()])
 	await _screenshot("next-day")
+	main.free()
+
+
+func _check_minor_change(scene: PackedScene) -> void:
+	var main := _start(scene, CHECKPOINT - 10)
+	var hud := main.get_node("HouseHUD")
+	var world := main.get_node("Dollhouse")
+	var runtime := main._runtime
+	var pause: Button = hud.get_node("TimeControls/Pause")
+	runtime._actors[&"test_a"].cell = House.DOLL_TABLE_CELL + Vector3i.BACK
+	main._select_target(&"parlor", &"room", Vector3.ZERO)
+	main._confirm_action(&"ring")
+	main._confirm_nightly_preparation(&"doll")
+	pause.button_pressed = false
+	main._process(1.0)
+	main._confirm_nightly_preparation(&"doll")
+	_check(runtime.can_stage_doll(), "neither live play nor the round-end card can stage a doll")
+	await _click(hud.get_node(PANEL + "Continue"))
+	var doll: CheckBox = hud.get_node(PANEL + "Doll")
+	_check(doll.visible and not doll.button_pressed and doll.tooltip_text.contains("Mara Ellis")
+			and hud.get_node(PANEL + "Allowance").text.ends_with("1 minor change"),
+			"only the dossier-supported placement is offered at a cost of one")
+	main._confirm_nightly_preparation(&"thermostat")
+	await _click(doll)
+	main._process(3_600.0)
+	_check(doll.button_pressed and hud.get_node(PANEL + "Date").text == "Day 1 · 02:00"
+			and main._clock.current_tick() == 0 and runtime.can_stage_doll()
+			and main._pending_orders.size() == 1,
+			"invalid action and unconfirmed selection leave time, allowance, world and queue intact")
+	await _screenshot("preparation")
+	await _click(hud.get_node(PANEL + "Resume"))
+	main._confirm_nightly_preparation(&"doll")
+	var model := world.get_node_or_null("Floor0/StagedDoll")
+	_check(model != null and not runtime.can_stage_doll() and main._pending_orders.size() == 1
+			and hud.get_node("Heading/Subtitle").text.contains("1 OF 1")
+			and runtime._actors[&"test_a"].memory.is_empty(),
+			"confirmation stages one physical prop without witnessing the act or changing live orders")
+	await _screenshot("doll-staged")
+	await _click(pause)
+	main._process(20.0)
+	_check(main._clock.current_tick() == 0 and main._pending_orders.size() == 1,
+			"manual pause works inside the hour")
+	await _click(pause)
+	main._process(0.4)
+	var mara: Dictionary = runtime._actors[&"test_a"]
+	_check(main._clock.current_tick() == 1 and main._pending_orders.is_empty()
+			and "Ring" in hud.get_node("Caption").text
+			and mara.memory.any(func(entry: Dictionary) -> bool: return entry.cue == Runtime.Cue.DOLL_SEEN)
+			and not runtime._actors[&"test_b"].get("has_seen_doll", false)
+			and runtime.attended_speech_history().is_empty(),
+			"an awake participant can perceive the prop and the pending disturbance on the first ordinary tick")
+	hud.get_node("TimeControls/Speed").get_popup().index_pressed.emit(3)
+	main._process(300.0)
+	main._process(300.0)
+	_check(model == world.get_node_or_null("Floor0/StagedDoll") and not runtime.can_stage_doll()
+			and hud.get_node(PANEL + "Date").text == "Day 2 · 02:00",
+			"the same prop survives through the next checkpoint at Very Fast")
+	await _click(hud.get_node(PANEL + "Continue"))
+	main._confirm_nightly_preparation(&"doll")
+	_check(hud.get_node("RoundCheckpoint").visible and not doll.visible
+			and hud.get_node(PANEL + "Allowance").text.contains("already on the Parlor table")
+			and main._clock.current_tick() == 1800,
+			"an unavailable repeat is rejected without consuming the new night's allowance")
+	await _screenshot("unavailable")
+	await _click(hud.get_node(PANEL + "Resume"))
+	_check(hud.get_node("Heading/Subtitle").text.contains("0 OF 1"),
+			"the unavailable choice leaves zero changes used when the player skips")
 	main.free()
 
 
@@ -156,7 +232,7 @@ func _click(button: Button) -> void:
 func _screenshot(label: String) -> void:
 	if "--screenshots" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
-		var path := "res://.godot/issue-180-%s.png" % label
+		var path := "res://.godot/issue-184-%s.png" % label
 		_check(root.get_texture().get_image().save_png(path) == OK, "saved " + path)
 
 

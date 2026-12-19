@@ -9,10 +9,12 @@ const DEFAULT_TIMING := {
 	"start_second": 28_800, "calendar_seconds_per_tick": 48, "normal_tick_usec": 500_000,
 	"slow_divisor": 2, "fast_multiplier": 2, "very_fast_multiplier": 4,
 	"nightly_checkpoint_second": 7_200, # Provisional preview time: 02:00.
+	"nightly_preparation_seconds": Calendar.SECONDS_PER_HOUR,
 }
 const TIMING_RANGES := {
 	"start_second": Vector2i(0, Calendar.SECONDS_PER_DAY - 1),
 	"nightly_checkpoint_second": Vector2i(0, Calendar.SECONDS_PER_DAY - 1),
+	"nightly_preparation_seconds": Vector2i(1, Calendar.SECONDS_PER_DAY - 1),
 	"calendar_seconds_per_tick": Vector2i(1, Calendar.SECONDS_PER_HOUR),
 	"normal_tick_usec": Vector2i(10_000, 60_000_000),
 	"slow_divisor": Vector2i(2, 16), "fast_multiplier": Vector2i(2, 16),
@@ -20,6 +22,7 @@ const TIMING_RANGES := {
 }
 const PORTRAIT_DIR := "res://scenarios/portraits/"
 const DOSSIER_TEXT_FIELDS := ["name", "sex", "occupation", "background"]
+const PORCELAIN_DOLL_FEAR_HOOK := "porcelain_doll_fear"
 const BRIEFING_FIELDS := ["title", "premise", "surveillance", "objective"]
 const MOTIVES := {
 	"keep_distance": Runtime.Motive.KEEP_DISTANCE,
@@ -105,6 +108,7 @@ static func parse(text: String) -> Dictionary:
 		return _failure("cast: expected a non-empty array")
 	var cast: Dictionary[StringName, Dictionary] = {}
 	var dossiers: Dictionary[StringName, Dictionary] = {}
+	var doll_hook_participants: Array[StringName] = []
 	var motives: Dictionary[StringName, int] = {}
 	var trusted_contacts: Dictionary[StringName, Array] = {}
 	for i in cast_rows.size():
@@ -146,6 +150,8 @@ static func parse(text: String) -> Dictionary:
 			if not result.error.is_empty():
 				return _failure("%s.dossier%s" % [field, result.error])
 			dossiers[member_id] = result.dossier
+			if member.dossier.get("known_hook") == PORCELAIN_DOLL_FEAR_HOOK:
+				doll_hook_participants.append(member_id)
 
 	for member_id: StringName in trusted_contacts:
 		for contact: StringName in trusted_contacts[member_id]:
@@ -153,6 +159,13 @@ static func parse(text: String) -> Dictionary:
 				return _failure("cast (%s).trusted_contacts: unknown cast identifier '%s'" % [member_id, contact])
 	if not briefing.is_empty() and dossiers.size() != cast.size():
 		return _failure("briefing: every participant must have a dossier")
+
+	var doll_for: StringName = &""
+	if data.has("nightly_doll_for"):
+		var target: Variant = data.nightly_doll_for
+		if not _is_id(target) or StringName(target) not in doll_hook_participants:
+			return _failure("nightly_doll_for: expected a participant with known_hook '%s'" % PORCELAIN_DOLL_FEAR_HOOK)
+		doll_for = StringName(target)
 
 	var surveillance: Variant = data.get("surveillance")
 	if not surveillance is Dictionary or not surveillance.get("camera_rooms") is Array:
@@ -175,6 +188,7 @@ static func parse(text: String) -> Dictionary:
 		"timing": configured_timing,
 		"cast": cast,
 		"dossiers": dossiers,
+		"nightly_doll_for": doll_for,
 		"motives": motives,
 		"trusted_contacts": trusted_contacts,
 		"surveillance": {"camera_rooms": camera_rooms},
@@ -210,7 +224,8 @@ static func _read_dossier(value: Variant) -> Dictionary:
 	if value.has("known_hook"):
 		if not _is_id(value.known_hook):
 			return {"error": ".known_hook: expected non-blank text or an omitted field"}
-		card.known_hook = value.known_hook
+		card.known_hook = ("Reported a fear of porcelain dolls during the intake interview."
+				if value.known_hook == PORCELAIN_DOLL_FEAR_HOOK else value.known_hook)
 	# Only pre-contest research fields cross into the card; cast rows and runtime state do not.
 	return {"error": "", "dossier": card}
 
