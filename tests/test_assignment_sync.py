@@ -345,6 +345,40 @@ class AssignmentTests(unittest.TestCase):
             self.sync()
         self.assertEqual(self.api.current_status, "Blocked")
 
+    def test_stale_ready_readback_fails_and_withdrawal_depends_on_recovery_read(self):
+        for recovery_sees_ready in (True, False):
+            with self.subTest(recovery_sees_ready=recovery_sees_ready):
+                api = FakeGitHub()
+                project = status.Project(api, OWNER, REPO, 3)
+                graphql = api.graphql
+                stale_reads = iter([True] if recovery_sees_ready else [True, True])
+
+                def delayed_status(query, variables):
+                    response = graphql(query, variables)
+                    if (query == status.ISSUE_QUERY and api.current_status == "Ready"
+                            and next(stale_reads, False)):
+                        items = response["repository"]["issue"]["projectItems"]["nodes"]
+                        items[0]["fieldValueByName"]["name"] = "Backlog"
+                    return response
+
+                with patch.object(api, "graphql", side_effect=delayed_status):
+                    with self.assertRaisesRegex(status.SyncError, r"could not verify Ready .*"
+                                                r"\(read Backlog\)$"):
+                        assignment.synchronize(api, project, 35, api.issue["body"])
+
+                self.assertEqual(api.links[35], {16, 34})
+                expected = [("STATUS", "Ready", None)]
+                if recovery_sees_ready:
+                    expected.append(("STATUS", "Blocked", None))
+                self.assertEqual([write for write in api.writes if write[0] == "STATUS"], expected)
+                self.assertEqual(project.find_item(35)[1], "Blocked" if recovery_sees_ready else "Ready")
+
+                # A later fresh command with consistent reads does not repeat metadata writes.
+                api.writes.clear()
+                assignment.synchronize(api, project, 35, api.issue["body"])
+                self.assertEqual(api.current_status, "Ready")
+                self.assertEqual(api.writes, [("STATUS", "Ready", None)] if recovery_sees_ready else [])
+
     def test_approval_gate_stores_yes_but_never_publishes_ready(self):
         self.api.issue["body"] = body(requires_human_approval=True)
         with self.assertRaisesRegex(MetadataError, "human approval is outstanding"):
