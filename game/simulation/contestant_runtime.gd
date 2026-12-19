@@ -7,6 +7,7 @@ const Scheduler = preload("res://simulation/event_scheduler.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
 const SupernaturalEmergence = preload("res://simulation/supernatural_emergence.gd")
+const DEFAULT_ANCHOR_THRESHOLD := SupernaturalEmergence.DEFAULT_ANCHOR_THRESHOLD
 
 enum Motive { UNDERSTAND_CUE, KEEP_DISTANCE }
 # These describe perceived cues, not the true cause of an event.
@@ -52,7 +53,8 @@ var _exit_id: StringName
 var _actors: Dictionary[StringName, Dictionary] = {}
 var _departed: Dictionary[StringName, Dictionary] = {}
 var _temperatures: Dictionary[StringName, Temperature] = {}
-var _creaky_cells: Dictionary[Vector3i, bool] = {}
+var _prepared_creaky_cells: Dictionary[Vector3i, bool] = {}
+var _natural_creaky_cells: Dictionary[Vector3i, bool] = {}
 var _bulbs: Dictionary[StringName, Dictionary] = {}
 var _telephone: Dictionary
 var _last_ring: Dictionary = {}
@@ -69,7 +71,8 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 		trusted_contacts: Dictionary = {}, stay_motivations: Dictionary = {},
 		exit_id: StringName = &"front", preparations: Dictionary = {},
 		observations: ObservationProjector = null, additional_reading_spots: Array[Vector3i] = [],
-		anchor_threshold: int = SupernaturalEmergence.DEFAULT_ANCHOR_THRESHOLD) -> void:
+		anchor_threshold: int = DEFAULT_ANCHOR_THRESHOLD,
+		natural_floorboards: Array[Vector3i] = []) -> void:
 	_clock = clock
 	_exit_id = exit_id
 	_observations = observations if observations != null else ObservationProjector.new([], [])
@@ -84,7 +87,9 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 	_telephone = preparations.get("telephone", {}).duplicate()
 	for cell: Variant in preparations.get("creaky_cells", []):
 		if cell is Vector3i and House.is_walkable(cell):
-			_creaky_cells[cell] = true
+			_prepared_creaky_cells[cell] = true
+	for cell: Vector3i in natural_floorboards:
+		_natural_creaky_cells[cell] = true
 	# The preview models one prepared fixture per eligible room.
 	for cell: Variant in preparations.get("bulb_cells", []):
 		if cell is Vector3i and House.is_walkable(cell):
@@ -258,6 +263,8 @@ func _room_witnesses(room: StringName) -> Array[StringName]:
 func _creak(cell: Vector3i) -> void:
 	var room := House.room_at(cell)
 	var tick := _clock.current_tick()
+	_clock._trace(&"floorboard_creak", {"cell": cell,
+		"natural": _natural_creaky_cells.has(cell), "prepared": _prepared_creaky_cells.has(cell)})
 	_observations._capture_sound({"kind": &"floorboard_creak", "cell": cell, "tick": tick}, tick)
 	perceive_event(cell, Cue.FLOORBOARD_CREAK, _room_witnesses(room))
 
@@ -494,7 +501,7 @@ func _step() -> void:
 				_finish_ordinary(id, actor, &"failed")
 				_begin(actor, &"", [])
 				actor.erase("knock_lead")
-			elif _creaky_cells.has(actor.cell):
+			elif _natural_creaky_cells.has(actor.cell) or _prepared_creaky_cells.has(actor.cell):
 				creaks.append(actor.cell)
 		else:
 			var cue: Variant = actor.pending_cue

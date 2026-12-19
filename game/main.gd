@@ -120,7 +120,8 @@ func _start_skirmish(start_paused := false) -> void:
 			timing.very_fast_multiplier, Callable(), timing.slow_divisor)
 	_runtime = ContestantRuntime.new(_scenario.cast, _clock, _scenario.motives, _scenario.trusted_contacts, {},
 			parameters.required_exit_id, _preparations.runtime_setup(), projector,
-			parameters.additional_reading_spots)
+			parameters.additional_reading_spots, ContestantRuntime.DEFAULT_ANCHOR_THRESHOLD,
+			ScenarioLoader.select_natural_floorboards(_scenario.natural_floorboards, _scenario_seed))
 	_runtime.haunting_established.connect(_enter_aftermath)
 	_dismiss_context()
 	_selected_room = &""
