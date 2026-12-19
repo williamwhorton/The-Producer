@@ -67,8 +67,11 @@ func _run() -> void:
 	main._process(18.75)
 	_check(date.text == "Day 2 · 02:00" and main._checkpoint_open,
 			"the default nightly checkpoint falls after midnight")
-	main._resume_round()
-	main._process(46.875)
+	main._open_nightly_preparation()
+	main._confirm_nightly_preparation(&"skip")
+	main._process(9.375)
+	_check(date.text == "Day 2 · 03:00", "Very Fast runs the configured nightly hour")
+	main._process(37.5)
 	_check(date.text == "Day 2 · 07:00" and light.light_color == day_color, "daylight returns the next morning")
 	main._process(9.375)
 	_check(date.text == "Day 2 · 08:00" and main._clock.current_tick() == 1800,
@@ -97,7 +100,8 @@ func _check_calibration(scene: PackedScene) -> void:
 	for second in 3600:
 		main._process(1.0)
 		if main._checkpoint_open:
-			main._resume_round()
+			main._open_nightly_preparation()
+			main._confirm_nightly_preparation(&"skip")
 	_check(main._clock.current_tick() == 7200
 			and main.get_node("HouseHUD/TimeControls/Calendar").text == "Day 2 · 08:00"
 			and main._runtime.outcome() == Runtime.Outcome.ACTIVE,
@@ -106,6 +110,7 @@ func _check_calibration(scene: PackedScene) -> void:
 
 	for malformed: Variant in [null, {"start_second": 86400}, {"nightly_checkpoint_second": -1},
 			{"nightly_checkpoint_second": 86400}, {"normal_tick_usec": 0},
+			{"nightly_preparation_seconds": 0}, {"nightly_preparation_seconds": 86400},
 			{"calendar_seconds_per_tick": 0.5}, {"slow_divisor": 1},
 			{"fast_multiplier": 4, "very_fast_multiplier": 4}, {"unknown": 1}]:
 		source.timing = malformed

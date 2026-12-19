@@ -39,6 +39,7 @@ const OBSTACLES := {
 	&"reading_chair": {"room": &"reading_room", "bounds": Rect2i(0, -2, 1, 1)},
 	&"reading_bookcase": {"room": &"reading_room", "bounds": Rect2i(-1, -3, 1, 1)},
 }
+const DOLL_TABLE_CELL := Vector3i(-3, GROUND, -1) # Center of the Parlor table.
 const _DIRECTIONS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 
 

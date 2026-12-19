@@ -44,6 +44,8 @@ var _showing_results := false
 var _next_checkpoint_second: int
 var _round_number := 1
 var _checkpoint_open := false
+var _nightly_preparation_open := false
+var _preparation_end_second := 0
 
 
 func _ready() -> void:
@@ -87,7 +89,8 @@ func _ready() -> void:
 	$HouseHUD.abandon_confirmed.connect(_abandon_skirmish)
 	$HouseHUD.results_requested.connect(_show_results)
 	$HouseHUD.new_skirmish_requested.connect(_new_skirmish)
-	$HouseHUD.round_resumed.connect(_resume_round)
+	$HouseHUD.nightly_preparation_requested.connect(_open_nightly_preparation)
+	$HouseHUD.nightly_preparation_confirmed.connect(_confirm_nightly_preparation)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
 	$HouseHUD.show_preparation(_participant_names, _scenario.briefing, _scenario_seed)
@@ -118,8 +121,10 @@ func _start_skirmish(start_paused := false) -> void:
 	_next_checkpoint_second = _calendar.first_checkpoint_after_start(timing.nightly_checkpoint_second)
 	_clock = Scheduler.new(_scenario_seed, timing.normal_tick_usec, timing.fast_multiplier,
 			timing.very_fast_multiplier, Callable(), timing.slow_divisor)
+	var setup := _preparations.runtime_setup()
+	setup["nightly_doll_for"] = _scenario.nightly_doll_for
 	_runtime = ContestantRuntime.new(_scenario.cast, _clock, _scenario.motives, _scenario.trusted_contacts, {},
-			parameters.required_exit_id, _preparations.runtime_setup(), projector,
+			parameters.required_exit_id, setup, projector,
 			parameters.additional_reading_spots)
 	_runtime.haunting_established.connect(_enter_aftermath)
 	_dismiss_context()
@@ -139,11 +144,13 @@ func _process(delta: float) -> void:
 		return
 	var previous_tick := _clock.current_tick()
 	var elapsed := roundi(delta * 1_000_000.0)
-	var reached_checkpoint := false
+	var resolving_preparation := _preparation_end_second > 0
+	var reached_boundary := false
 	if _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE:
-		var stop := _calendar.tick_at_second(_next_checkpoint_second)
+		var stop := _calendar.tick_at_second(
+				_preparation_end_second if resolving_preparation else _next_checkpoint_second)
 		var stop_tick := floori(stop)
-		reached_checkpoint = _clock.advance(elapsed, stop_tick, stop - stop_tick)
+		reached_boundary = _clock.advance(elapsed, stop_tick, stop - stop_tick)
 	else:
 		_clock.advance(elapsed)
 	if _clock.current_tick() != previous_tick:
@@ -172,8 +179,18 @@ func _process(delta: float) -> void:
 		$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
 	# Resolve the entire boundary tick first: victory takes precedence over the
 	# round view, and orders and observations are handled as on any live tick.
-	if reached_checkpoint and _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE:
-		_open_checkpoint()
+	if reached_boundary and _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE:
+		if resolving_preparation:
+			_show_calendar_boundary(_preparation_end_second)
+			_preparation_end_second = 0
+			$HouseHUD.finish_nightly_window()
+		else:
+			_open_checkpoint()
+
+
+func _show_calendar_boundary(second: int) -> void:
+	$HouseHUD.show_calendar(_calendar.label_at_second(second))
+	$Dollhouse.show_daylight(_calendar.daylight_at_second(second))
 
 
 func _open_checkpoint() -> void:
@@ -181,24 +198,44 @@ func _open_checkpoint() -> void:
 	_checkpoint_open = true
 	_dismiss_context()
 	$Dollhouse.process_mode = Node.PROCESS_MODE_DISABLED
-	var date := _calendar.label_at_second(_next_checkpoint_second)
-	$HouseHUD.show_calendar(date)
-	$Dollhouse.show_daylight(_calendar.daylight_at_second(_next_checkpoint_second))
-	$HouseHUD.show_round_end(_round_number, date)
+	_show_calendar_boundary(_next_checkpoint_second)
+	$HouseHUD.show_round_end(_round_number, _calendar.label_at_second(_next_checkpoint_second))
+	_preparation_end_second = _next_checkpoint_second + _scenario.timing.nightly_preparation_seconds
 	_next_checkpoint_second += Calendar.SECONDS_PER_DAY
 	_round_number += 1
 
 
 func _close_checkpoint() -> void:
 	_checkpoint_open = false
+	_nightly_preparation_open = false
 	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
 	$HouseHUD.hide_round_end()
 
 
-func _resume_round() -> void:
-	if _checkpoint_open:
-		_close_checkpoint()
-		$HouseHUD.set_paused(false)
+func _open_nightly_preparation() -> void:
+	if not _checkpoint_open or _nightly_preparation_open:
+		return
+	_nightly_preparation_open = true
+	var doll_for: StringName = _scenario.nightly_doll_for
+	$HouseHUD.show_nightly_preparation(_calendar.label_at_second(_preparation_end_second),
+			_runtime.can_stage_doll(), _participant_names.get(doll_for, ""))
+
+
+func _confirm_nightly_preparation(choice: StringName) -> void:
+	if not _nightly_preparation_open or _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
+		return
+	match choice:
+		&"doll":
+			if not _runtime.stage_doll():
+				return
+			$Dollhouse.show_staged_doll(House.DOLL_TABLE_CELL)
+		&"skip":
+			pass
+		_:
+			return
+	_close_checkpoint()
+	$HouseHUD.start_nightly_window(choice == &"doll")
+	$HouseHUD.set_paused(false)
 
 
 func _set_paused(paused: bool) -> void:
@@ -213,6 +250,7 @@ func _set_speed(speed: int) -> void:
 
 
 func _enter_aftermath() -> void:
+	_preparation_end_second = 0
 	if _checkpoint_open:
 		_close_checkpoint()
 	_pending_orders.clear()
@@ -232,6 +270,7 @@ func _show_results() -> void:
 		return
 	if _checkpoint_open:
 		_close_checkpoint()
+	_preparation_end_second = 0
 	_showing_results = true
 	_set_paused(true)
 	_pending_orders.clear()
@@ -386,7 +425,7 @@ func _show_preparation_target() -> void:
 
 
 func _confirm_action(action: StringName) -> void:
-	if not _context_open or not _offered_actions.has(action):
+	if _checkpoint_open or not _context_open or not _offered_actions.has(action):
 		return
 	if _runtime == null:
 		_preparations.set_prepared(action, _selected_room,

@@ -30,6 +30,8 @@ func _test_authored_scenarios() -> void:
 			"scenario identifiers come from the files")
 	_check(first.house_id == "preview_house" and second.house_id == first.house_id,
 			"both fixtures select the same house")
+	_check(first.nightly_doll_for == &"test_a" and second.nightly_doll_for == &"",
+			"the authored doll is linked to the known hook; older scenarios have no doll")
 	_check(first.cast == {
 		&"test_a": {"room_id": &"parlor", "start_cell": Vector3i(-3, 0, 2)},
 		&"test_b": {"room_id": &"study", "start_cell": Vector3i(1, 0, 1)},
@@ -103,8 +105,17 @@ func _test_dossiers() -> void:
 	for field: String in authored.keys():
 		var incomplete := original.duplicate(true)
 		incomplete.cast[0].dossier.erase(field)
-		if field != "known_hook":
+		if field == "known_hook":
+			_expect_error(Loader.parse(JSON.stringify(incomplete)), "nightly_doll_for")
+			incomplete.erase("nightly_doll_for")
+			_check(Loader.parse(JSON.stringify(incomplete)).error.is_empty(),
+					"a scenario without a doll does not require anyone to have a hook")
+		else:
 			_expect_error(Loader.parse(JSON.stringify(incomplete)), "cast[0] (test_a).dossier." + field)
+	for invalid: Variant in ["test_b", "unknown", []]:
+		var changed := original.duplicate(true)
+		changed.nightly_doll_for = invalid
+		_expect_error(Loader.parse(JSON.stringify(changed)), "nightly_doll_for")
 	for invalid: Array in [
 		["age", 34.5], ["age", 0], ["age", "34"], ["occupation", []], ["background", " "],
 		["portrait", "res://scenarios/portraits/missing.svg"],
