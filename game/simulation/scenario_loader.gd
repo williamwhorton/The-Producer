@@ -22,6 +22,7 @@ const TIMING_RANGES := {
 }
 const PORTRAIT_DIR := "res://scenarios/portraits/"
 const DOSSIER_TEXT_FIELDS := ["name", "sex", "occupation", "background"]
+const PORCELAIN_DOLL_FEAR_HOOK := "porcelain_doll_fear"
 const BRIEFING_FIELDS := ["title", "premise", "surveillance", "objective"]
 const MOTIVES := {
 	"keep_distance": Runtime.Motive.KEEP_DISTANCE,
@@ -107,6 +108,7 @@ static func parse(text: String) -> Dictionary:
 		return _failure("cast: expected a non-empty array")
 	var cast: Dictionary[StringName, Dictionary] = {}
 	var dossiers: Dictionary[StringName, Dictionary] = {}
+	var doll_hook_participants: Array[StringName] = []
 	var motives: Dictionary[StringName, int] = {}
 	var trusted_contacts: Dictionary[StringName, Array] = {}
 	for i in cast_rows.size():
@@ -148,6 +150,8 @@ static func parse(text: String) -> Dictionary:
 			if not result.error.is_empty():
 				return _failure("%s.dossier%s" % [field, result.error])
 			dossiers[member_id] = result.dossier
+			if member.dossier.get("known_hook") == PORCELAIN_DOLL_FEAR_HOOK:
+				doll_hook_participants.append(member_id)
 
 	for member_id: StringName in trusted_contacts:
 		for contact: StringName in trusted_contacts[member_id]:
@@ -159,8 +163,8 @@ static func parse(text: String) -> Dictionary:
 	var doll_for: StringName = &""
 	if data.has("nightly_doll_for"):
 		var target: Variant = data.nightly_doll_for
-		if not _is_id(target) or not dossiers.get(StringName(target), {}).has("known_hook"):
-			return _failure("nightly_doll_for: expected a participant with a documented hook")
+		if not _is_id(target) or StringName(target) not in doll_hook_participants:
+			return _failure("nightly_doll_for: expected a participant with known_hook '%s'" % PORCELAIN_DOLL_FEAR_HOOK)
 		doll_for = StringName(target)
 
 	var surveillance: Variant = data.get("surveillance")
@@ -220,7 +224,8 @@ static func _read_dossier(value: Variant) -> Dictionary:
 	if value.has("known_hook"):
 		if not _is_id(value.known_hook):
 			return {"error": ".known_hook: expected non-blank text or an omitted field"}
-		card.known_hook = value.known_hook
+		card.known_hook = ("Reported a fear of porcelain dolls during the intake interview."
+				if value.known_hook == PORCELAIN_DOLL_FEAR_HOOK else value.known_hook)
 	# Only pre-contest research fields cross into the card; cast rows and runtime state do not.
 	return {"error": "", "dossier": card}
 

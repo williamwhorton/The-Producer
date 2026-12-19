@@ -98,7 +98,8 @@ func _test_dossiers() -> void:
 		return
 	var dossiers: Dictionary = result.scenario.dossiers
 	_check(dossiers.size() == 2 and dossiers[&"test_a"].age == 34
-			and dossiers[&"test_a"].has("known_hook") and not dossiers[&"test_b"].has("known_hook")
+			and dossiers[&"test_a"].known_hook == "Reported a fear of porcelain dolls during the intake interview."
+			and not dossiers[&"test_b"].has("known_hook")
 			and dossiers[&"test_a"].portrait is Texture2D and dossiers[&"test_b"].portrait is Texture2D,
 			"both cards have portraits; only one has a documented hook")
 	var authored: Dictionary = original.cast[0].dossier
@@ -116,6 +117,14 @@ func _test_dossiers() -> void:
 		var changed := original.duplicate(true)
 		changed.nightly_doll_for = invalid
 		_expect_error(Loader.parse(JSON.stringify(changed)), "nightly_doll_for")
+	var unrelated := original.duplicate(true)
+	unrelated.cast[0].dossier.known_hook = "Avoids thunderstorms"
+	_expect_error(Loader.parse(JSON.stringify(unrelated)), "nightly_doll_for")
+	unrelated.erase("nightly_doll_for")
+	var unrelated_result := Loader.parse(JSON.stringify(unrelated))
+	_check(unrelated_result.error.is_empty()
+			and unrelated_result.scenario.dossiers[&"test_a"].known_hook == "Avoids thunderstorms",
+			"unrelated hook text is valid dossier research without the doll")
 	for invalid: Array in [
 		["age", 34.5], ["age", 0], ["age", "34"], ["occupation", []], ["background", " "],
 		["portrait", "res://scenarios/portraits/missing.svg"],

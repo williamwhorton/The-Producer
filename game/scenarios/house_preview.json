@@ -26,7 +26,7 @@
         "name": "Mara Ellis", "age": 34, "sex": "Female", "occupation": "Bookshop clerk",
         "portrait": "res://scenarios/portraits/test_a.svg",
         "background": "Met Daniel while organizing the library book sale. Joined the study to help cover the cost of a bookkeeping course.",
-        "known_hook": "Reported a fear of porcelain dolls in her intake interview."
+        "known_hook": "porcelain_doll_fear"
       }
     },
     {

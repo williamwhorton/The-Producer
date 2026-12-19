@@ -263,7 +263,10 @@ manual playback state alone.
 An optional `cast[].dossier` object supplies `name`, `age` (whole years),
 `sex`, `occupation`, `background`, and a `portrait` texture under
 `res://scenarios/portraits/`. Add `known_hook` only when the intake research
-documents one. If a scenario supplies a `briefing` (`title`, `premise`,
+documents one. The reserved value `porcelain_doll_fear` displays as a documented
+fear of porcelain dolls and is required on the participant named by
+`nightly_doll_for`. Other hook text is displayed as written and does not qualify
+for the doll placement. If a scenario supplies a `briefing` (`title`, `premise`,
 `surveillance`, `objective`), every participant needs a dossier. Older test
 fixtures can omit both. Malformed supplied cards fail scenario validation.
 Optional `cast[].motive` (`keep_distance` or `understand_cue`) and
