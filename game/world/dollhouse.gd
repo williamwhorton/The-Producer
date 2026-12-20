@@ -138,6 +138,21 @@ func show_available_fixtures(available: Dictionary) -> void:
 	_available_fixtures = available
 
 
+func show_staged_doll(cell: Vector3i) -> void:
+	var doll := Node3D.new()
+	doll.name = "StagedDoll"
+	_floor_views[cell.y].add_child(doll)
+	doll.position = _cell_center(cell) + Vector3.UP * 0.445 # Tabletop.
+	for part: Array in [
+		[0.13, Vector3(0.27, 0.26, 0.20), Color("#8e4e64")],
+		[0.36, Vector3(0.19, 0.20, 0.17), Color("#f0d8c4")],
+	]:
+		var visual := _mesh_box(doll, Vector3.UP * part[0], part[1], part[2])
+		var material: StandardMaterial3D = visual.mesh.material
+		_room_materials[&"parlor"][material] = part[2]
+		material.albedo_color = _room_lit_color(&"parlor", part[2])
+
+
 func clear_room_selection() -> void:
 	_select_room(NO_ROOM)
 

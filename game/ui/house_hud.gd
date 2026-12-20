@@ -13,7 +13,8 @@ signal skirmish_started(start_paused: bool)
 signal abandon_confirmed
 signal results_requested
 signal new_skirmish_requested
-signal round_resumed
+signal nightly_preparation_requested
+signal nightly_preparation_confirmed(choice: StringName)
 signal effect_audio_muted(muted: bool)
 signal flashes_reduced(reduced: bool)
 
@@ -39,6 +40,7 @@ var _participant_names: Dictionary[StringName, String]
 @onready var _pending: OptionButton = $OrdersPanel/List/Pending
 @onready var _cancel: Button = $OrdersPanel/List/Cancel
 @onready var _context: VBoxContainer = $Interventions
+@onready var _round: VBoxContainer = $RoundCheckpoint/Center/Card/Content
 
 
 func _ready() -> void:
@@ -60,8 +62,8 @@ func _ready() -> void:
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
 	$TimeControls/Results.pressed.connect(results_requested.emit)
 	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
-	$RoundCheckpoint/Center/Card/Content/Continue.pressed.connect(_show_nightly_preparation)
-	$RoundCheckpoint/Center/Card/Content/Resume.pressed.connect(round_resumed.emit)
+	_round.get_node("Continue").pressed.connect(nightly_preparation_requested.emit)
+	_round.get_node("Resume").pressed.connect(_confirm_nightly_preparation)
 	$RoundCheckpoint/Center/Card/Content/History.toggled.connect(_toggle_round_history)
 	$EffectOptions.add_check_item("Mute effect audio")
 	$EffectOptions.add_check_item("Reduce flashes")
@@ -143,26 +145,50 @@ func show_round_end(round_number: int, date: String) -> void:
 	$Floor.hide()
 	$Footer.hide()
 	$Caption.hide()
-	var content := $RoundCheckpoint/Center/Card/Content
-	content.get_node("Title").text = "Round %d complete" % round_number
-	content.get_node("Date").text = date
-	content.get_node("Detail").text = "The house is paused. Take as long as you need."
-	content.get_node("History").show()
-	content.get_node("Continue").show()
-	content.get_node("Resume").hide()
+	_round.get_node("Title").text = "Round %d complete" % round_number
+	_round.get_node("Date").text = date
+	_round.get_node("Detail").text = "The house is paused. Take as long as you need."
+	_round.get_node("History").show()
+	_round.get_node("Continue").show()
+	_round.get_node("Resume").hide()
+	_round.get_node("Allowance").hide()
+	_round.get_node("Doll").hide()
 	$RoundCheckpoint.show()
-	content.get_node("Continue").grab_focus()
+	_round.get_node("Continue").grab_focus()
 
 
-func _show_nightly_preparation() -> void:
-	var content := $RoundCheckpoint/Center/Card/Content
-	content.get_node("History").button_pressed = false
-	content.get_node("History").hide()
-	content.get_node("Title").text = "Nightly preparation"
-	content.get_node("Detail").text = "Equipment changes aren’t available yet. Resume from the paused time."
-	content.get_node("Continue").hide()
-	content.get_node("Resume").show()
-	content.get_node("Resume").grab_focus()
+func show_nightly_preparation(end_label: String, can_place_doll: bool, participant_name: String) -> void:
+	_round.get_node("History").button_pressed = false
+	_round.get_node("History").hide()
+	_round.get_node("Title").text = "Nightly preparation"
+	_round.get_node("Detail").text = "Take as long as you need. After confirmation, the house runs normally through %s." % end_label
+	_round.get_node("Continue").hide()
+	var allowance: Label = _round.get_node("Allowance")
+	allowance.text = "Nightly allowance: 1 minor change"
+	if not can_place_doll:
+		allowance.text += ("\nNo minor change available." if participant_name.is_empty()
+				else "\nThe doll is already on the Parlor table.")
+	allowance.show()
+	var doll: CheckBox = _round.get_node("Doll")
+	doll.button_pressed = false
+	doll.text = "Place porcelain doll on Parlor table (1 change)"
+	doll.tooltip_text = "%s’s dossier documents a fear of porcelain dolls." % participant_name
+	doll.visible = can_place_doll
+	_round.get_node("Resume").show()
+	_round.get_node("Resume").grab_focus()
+
+
+func _confirm_nightly_preparation() -> void:
+	var doll: CheckBox = _round.get_node("Doll")
+	nightly_preparation_confirmed.emit(&"doll" if doll.visible and doll.button_pressed else &"skip")
+
+
+func start_nightly_window(used_change: bool) -> void:
+	$Heading/Subtitle.text = "NIGHTLY WINDOW  /  %d OF 1 CHANGE USED" % int(used_change)
+
+
+func finish_nightly_window() -> void:
+	$Heading/Subtitle.text = "STUDY IN PROGRESS  /  LIVE CAMERAS"
 
 
 func _toggle_round_history(open: bool) -> void:
