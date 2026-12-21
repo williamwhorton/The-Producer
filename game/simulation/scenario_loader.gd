@@ -57,6 +57,13 @@ static func parse(text: String) -> Dictionary:
 	if not stair_error.is_empty():
 		return _failure(stair_error)
 
+	var natural_floorboards := {}
+	if data.has("natural_floorboards"):
+		var floorboards := _read_natural_floorboards(data.natural_floorboards)
+		if not floorboards.error.is_empty():
+			return _failure("natural_floorboards" + floorboards.error)
+		natural_floorboards = floorboards.config
+
 	var timing: Variant = data.get("timing", {})
 	if not timing is Dictionary:
 		return _failure("timing: expected an object")
@@ -185,6 +192,7 @@ static func parse(text: String) -> Dictionary:
 		"id": id,
 		"house_id": house_id,
 		"briefing": briefing,
+		"natural_floorboards": natural_floorboards,
 		"timing": configured_timing,
 		"cast": cast,
 		"dossiers": dossiers,
@@ -197,6 +205,48 @@ static func parse(text: String) -> Dictionary:
 			"additional_reading_spots": reading_spots,
 		},
 	}}
+
+
+static func _read_natural_floorboards(value: Variant) -> Dictionary:
+	if not value is Dictionary or not value.get("candidates") is Array:
+		return {"error": ".candidates: expected an array of cells"}
+	var candidates: Array[Vector3i] = []
+	for row: Variant in value.candidates:
+		var cell: Variant = _read_cell(row)
+		if cell == null or not HouseLayout.is_walkable(cell) \
+				or HouseLayout.room_at(cell) not in HouseLayout.TIMBER_FLOOR_ROOMS:
+			return {"error": ".candidates: expected a walkable timber cell, got %s" % str(row)}
+		if cell in candidates:
+			return {"error": ".candidates: duplicate cell %s" % str(cell)}
+		candidates.append(cell)
+
+	var limits: Variant = value.get("count_range")
+	if not limits is Array or limits.size() != 2:
+		return {"error": ".count_range: expected [minimum, maximum]"}
+	for limit: Variant in limits:
+		if not limit is float or limit != floorf(limit) or limit < 0 or limit > candidates.size():
+			return {"error": ".count_range: counts must be whole numbers within the candidate count"}
+	if limits[0] > limits[1]:
+		return {"error": ".count_range: minimum must not exceed maximum"}
+	return {"error": "", "config": {"candidates": candidates,
+		"min_count": int(limits[0]), "max_count": int(limits[1])}}
+
+
+static func select_natural_floorboards(config: Dictionary, scenario_seed: int) -> Array[Vector3i]:
+	var selected: Array[Vector3i] = []
+	if config.is_empty():
+		return selected
+	# Placement has its own random stream; adding candidates cannot advance the
+	# scheduler's draws for ordinary activities or emergence.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = scenario_seed
+	var count := rng.randi_range(config.min_count, config.max_count)
+	var remaining: Array[Vector3i] = config.candidates.duplicate()
+	for index in count:
+		var candidate_index := rng.randi_range(0, remaining.size() - 1)
+		selected.append(remaining[candidate_index])
+		remaining.remove_at(candidate_index)
+	return selected
 
 
 static func _read_dossier(value: Variant) -> Dictionary:

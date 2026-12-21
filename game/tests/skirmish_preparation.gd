@@ -124,7 +124,7 @@ func _check_bulb_loadout() -> void:
 	await _apply(&"pop_bulb")
 	_main._process(STEP)
 	_check(_world.get_node("BulbFlash").visible and _world.get_node("PopCue").visible
-			and _caption.text == "Sharp pop" and not _world.get_node("RingCue").visible
+			and "Sharp pop" in _caption.text.split("\n") and not _world.get_node("RingCue").visible
 			and _world._dimmed_rooms == [STUDY] and _actions().is_empty(),
 			"the selected Study bulb flashes, pops, dims only Study, and is spent")
 	await _screenshot("bulb-live")

@@ -306,7 +306,7 @@ provisional appraisal adds no stress, pending reaction, or acute emergence input
 
 House audio projects the cue only where authorized. The original two-room
 regression fixture uses the eligible Parlor cell at `(-2, 0, 0)`, near the doorway.
-In the normal preview, the player must prepare the patch first. Some ordinary routes
+In the normal preview, the player must prepare that patch first. Some ordinary routes
 step on it; others reach their destination without touching it. With seed 21
 and no orders, crossings in the first 40 ticks occur at ticks 5, 10, 23, 24 and
 29. With the Parlor mic selected, the preview captions `Creak` without
@@ -315,6 +315,26 @@ marking a specific floorboard. Run the live-scene regression with
 and the deterministic hearing and appraisal fixture with
 `godot --headless --path game --script res://tests/creaky_floorboards.gd`.
 P1 floorboards, P4 popping bulb and P5 overnight placement remain separate slices.
+
+## Natural floorboards (#212)
+
+The optional scenario `natural_floorboards` object holds `candidates` as
+`[column, floor, row]` cells and an inclusive `count_range`. Candidates must
+be distinct and walkable, in rooms the layout identifies as timber. Rowan
+House provisionally draws one to three boards without replacement from four
+Study candidates, including the existing preparation site as a possible
+overlap. This puts the example on ordinary routes; frequent crossings can
+make creaks repeat. The count and uniform draw are fixture choices, with
+no global quota or final distribution. An omitted object means no natural
+boards. The scenario seed and unchanged candidate order reproduce placement
+on the pinned Godot version without advancing the simulation's random draws.
+
+A successful step onto a natural board uses the same hearing, appraisal and
+room-local audio path as a prepared board. If both apply to the step, one
+creak is emitted and the development trace records both contributors. Natural
+boards are separate from installations and do not generate psychic input.
+The briefing mentions timber in the Study; the live cue gives no exact board,
+source classification, visual marker or history.
 
 ## Private supernatural emergence (#36)
 

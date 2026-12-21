@@ -11,6 +11,7 @@ const ROOMS := {
 	&"bathroom": {"floor": GROUND, "bounds": Rect2i(-3, -5, 3, 3)},
 	&"reading_room": {"floor": UPPER, "bounds": Rect2i(-1, -5, 3, 6)},
 }
+const TIMBER_FLOOR_ROOMS := [&"parlor", &"study"]
 const DOORS := [
 	[Vector3i(-1, GROUND, 0), Vector3i(0, GROUND, 0)],
 	[Vector3i(0, GROUND, -2), Vector3i(0, GROUND, -3)],
