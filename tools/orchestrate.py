@@ -37,15 +37,21 @@ class Blocked(RuntimeError):
     """A fail-closed, human-actionable workflow blocker."""
 
 
-def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40, strip_output: bool = True) -> str:
+def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40, strip_output: bool = True,
+            nul_delimited: bool = False) -> str:
     try:
-        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
+        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=not nul_delimited,
                                 timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Blocked(f"Command unavailable or timed out: {argv[0]} ({exc})") from exc
     if result.returncode:
         excerpt = (result.stderr or result.stdout).strip()[-900:]
+        if nul_delimited:
+            excerpt = os.fsdecode(excerpt)
         raise Blocked(f"{argv[0]} failed (exit {result.returncode}): {excerpt}")
+    if nul_delimited:
+        # Preserve filename bytes and embedded line endings in Git's -z output.
+        return os.fsdecode(result.stdout)
     return result.stdout.strip() if strip_output else result.stdout
 
 
@@ -615,8 +621,9 @@ def cleanup_worktrees(repo: Path, *, issue: int | None = None,
                         "--untracked-files=all"], repo):
                 raise RetainWorktree("uncommitted or untracked files exist")
             ignored = run_cmd(["git", "-C", str(path), "status", "--porcelain",
-                               "--ignored", "--untracked-files=all"], repo)
-            extras = [line[3:] for line in ignored.splitlines() if line.startswith("!! ")]
+                               "-z", "--ignored", "--untracked-files=all"], repo,
+                              nul_delimited=True)
+            extras = [entry[3:] for entry in ignored.split("\0") if entry.startswith("!! ")]
             cache_dirs = godot_ignored_cache_dirs(path, extras)
             head = run_cmd(["git", "-C", str(path), "rev-parse", "HEAD"], repo)
             branch = record.get("branch", "").removeprefix("refs/heads/")

@@ -461,6 +461,10 @@ class ReviewOnlyTests(unittest.TestCase):
         def agent(argv, cwd, logfile, timeout):
             logfile.write_text("Fixture review transcript\n")
             self.assertTrue((cwd / mod.review_check.LAUNCHER).is_file())
+            log = (cwd / mod.review_check.STAGING /
+                   "data/godot/app_userdata/The Producer/logs/reviewer.log")
+            log.parent.mkdir(parents=True)
+            log.write_text("Generated Godot log\n")
             if isinstance(result, BaseException):
                 raise result
             return result
@@ -863,7 +867,7 @@ class CleanupTests(unittest.TestCase):
             if "rev-parse" in argv:
                 return "a" * 40
             if "status" in argv and "--ignored" in argv:
-                return "!! spikes/issue-4-3d/.godot/editor-cache.bin"
+                return "!! spikes/issue-4-3d/.godot/editor-cache.bin\0"
             return ""
         with patch.object(mod, "registered_worktrees", return_value=[self.record]), \
              patch.object(mod, "worktree_in_use", return_value=False), \
@@ -882,7 +886,7 @@ class CleanupTests(unittest.TestCase):
             if "rev-parse" in argv:
                 return "a" * 40
             if "status" in argv and "--ignored" in argv:
-                return "!! spikes/issue-4-3d/.godot/editor-cache.bin"
+                return "!! spikes/issue-4-3d/.godot/editor-cache.bin\0"
             return ""
         with patch.object(mod, "registered_worktrees", return_value=[self.record]), \
              patch.object(mod, "worktree_in_use", return_value=False), \

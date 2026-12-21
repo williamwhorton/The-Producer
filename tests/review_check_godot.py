@@ -8,12 +8,13 @@ import subprocess
 import tarfile
 
 from test_review_check import ReviewFixture
-from tools import review_check
+from tools import orchestrate, review_check
 
 
 class GodotReviewChecks(ReviewFixture):
     def setUp(self):
         super().setUp()
+        self.review = self.root / f"{self.repo.name}-review-223-fixture"
         source = Path(__file__).resolve().parents[1]
         # Snapshot the real, committed game without registering a fixture in the live repo.
         archive = subprocess.check_output(["git", "archive", "HEAD", "game"], cwd=source)
@@ -67,6 +68,14 @@ class GodotReviewChecks(ReviewFixture):
         self.assertTrue((logs / "reviewer.log").is_file())
         print("Confined import, portrait regression and user://logs verified; outside sentinels unchanged.",
               flush=True)
+        state = self.root / f".{self.repo.name}-agent-runs/issue-223/state.json"
+        state.parent.mkdir(parents=True)
+        orchestrate.write_state(state, issue=223, review_worktree=str(self.review), head_sha=self.sha)
+        self.assertEqual(orchestrate.cleanup_worktrees(self.repo, issue=223), (1, []))
+        self.assertFalse(self.review.exists())
+        self.assertTrue(baseline.is_dir())
+        self.assertTrue(state.is_file())
+        self.assertEqual(self.sentinel_contents(), self.before)
 
     def test_rendered_menu_when_display_available(self):
         display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
