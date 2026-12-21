@@ -16,7 +16,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var scene := preload("res://main.tscn")
 	_check_speeds(scene)
 	await _check_queues_and_next_day(scene)
 	await _check_minor_change(scene)

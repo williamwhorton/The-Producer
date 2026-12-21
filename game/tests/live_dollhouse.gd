@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+	if change_scene_to_file("res://main.tscn") != OK:
 		push_error("Cannot load the configured main scene")
 		quit(1)
 		return

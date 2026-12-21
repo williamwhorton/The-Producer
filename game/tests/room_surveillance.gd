@@ -23,7 +23,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var scene := preload("res://main.tscn")
 	if scene == null:
 		quit(1)
 		return

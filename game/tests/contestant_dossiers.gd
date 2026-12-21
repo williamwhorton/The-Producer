@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var scene := preload("res://main.tscn")
 	var main: Main = scene.instantiate()
 	root.add_child(main)
 	main.set_process(false)

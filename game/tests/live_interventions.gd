@@ -53,7 +53,7 @@ func _run() -> void:
 
 
 func _load_preview() -> void:
-	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var scene := preload("res://main.tscn")
 	if scene == null:
 		push_error("Cannot load the configured main scene")
 		quit(1)

@@ -21,7 +21,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_inspect = "--inspect-effects" in OS.get_cmdline_user_args() \
 			and DisplayServer.get_name() != "headless"
-	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+	if change_scene_to_file("res://main.tscn") != OK:
 		quit(1)
 		return
 	await scene_changed

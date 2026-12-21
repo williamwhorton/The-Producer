@@ -1,0 +1,71 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://ui/main_menu.gd" id="1_menu"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
+content_margin_left = 32.0
+content_margin_top = 24.0
+content_margin_right = 32.0
+content_margin_bottom = 24.0
+bg_color = Color(0.09, 0.11, 0.14, 1)
+
+[node name="MainMenu" type="CenterContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_menu")
+
+[node name="Card" type="PanelContainer" parent="."]
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="Menu" type="VBoxContainer" parent="Card"]
+custom_minimum_size = Vector2(300, 0)
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Card/Menu"]
+theme_override_font_sizes/font_size = 36
+horizontal_alignment = 1
+
+[node name="NewGame" type="Button" parent="Card/Menu"]
+custom_minimum_size = Vector2(0, 36)
+text = "New Game"
+
+[node name="LoadGame" type="Button" parent="Card/Menu"]
+custom_minimum_size = Vector2(0, 36)
+disabled = true
+focus_mode = 0
+text = "Load Game (unavailable)"
+
+[node name="OpenSettings" type="Button" parent="Card/Menu"]
+custom_minimum_size = Vector2(0, 36)
+text = "Settings"
+
+[node name="Exit" type="Button" parent="Card/Menu"]
+custom_minimum_size = Vector2(0, 36)
+text = "Exit"
+
+[node name="Settings" type="VBoxContainer" parent="Card"]
+visible = false
+custom_minimum_size = Vector2(300, 0)
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Card/Settings"]
+theme_override_font_sizes/font_size = 28
+text = "Settings"
+horizontal_alignment = 1
+
+[node name="Scope" type="Label" parent="Card/Settings"]
+text = "Effects only · This session"
+horizontal_alignment = 1
+
+[node name="Mute" type="CheckBox" parent="Card/Settings"]
+text = "Mute effect audio"
+
+[node name="ReduceFlashes" type="CheckBox" parent="Card/Settings"]
+text = "Reduce flashes"
+
+[node name="Back" type="Button" parent="Card/Settings"]
+custom_minimum_size = Vector2(0, 36)
+text = "Back"
