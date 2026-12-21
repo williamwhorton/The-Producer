@@ -510,6 +510,29 @@ class ReviewOnlyTests(unittest.TestCase):
         self.assertIn("pwd -P", text)
         self.assertIn("printf", text)
 
+    def test_review_prompt_requires_godot_import_only_for_runtime_or_gui(self):
+        text = mod.review_prompt(15, self.pr, self.repo)
+        preflight = text.index("git status --short --branch")
+        initialization = text.index("`godot --headless --path game --editor --import --quit`")
+        output_check = text.index("ERROR: and SCRIPT ERROR: even on exit 0")
+        focused_checks = text.index("independently run the relevant focused and regression")
+        self.assertLess(preflight, initialization)
+        self.assertLess(initialization, output_check)
+        self.assertLess(output_check, focused_checks)
+        self.assertIn("as one shell invocation", text)
+        self.assertIn("Skip import for reviews that do not need Godot runtime or GUI checks", text)
+        self.assertIn("Recheck tracked cleanliness and exact HEAD", text)
+
+    def test_review_prompt_preserves_read_only_boundary_and_blocked_verdict(self):
+        text = mod.review_prompt(15, self.pr, self.repo)
+        self.assertIn("Do not edit tracked source, tests, configuration or project instructions", text)
+        self.assertIn("commit, push, mutate PRs/issues, or make changes outside", text)
+        self.assertIn("ignored .godot imports/cache and bounded test outputs inside that worktree", text)
+        self.assertIn("Do not request broader shell or external-directory permissions", text)
+        self.assertIn("On import error, tracked changes, permission denial", text)
+        self.assertIn("preserve evidence, stop affected verification without automatic retry", text)
+        self.assertIn("UNABLE_TO_VERIFY unless a confirmed implementation defect warrants REQUEST_CHANGES", text)
+
 
 class HumanCorrectionTests(unittest.TestCase):
     def setUp(self):
