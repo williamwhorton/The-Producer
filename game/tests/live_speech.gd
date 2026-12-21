@@ -25,7 +25,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var scene := preload("res://main.tscn")
 	var attended := await _preview_exchange(scene, false)
 	var partial := await _preview_exchange(scene, true)
 	_check(attended == partial, "producer attention changes capture, not delivery")

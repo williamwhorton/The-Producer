@@ -18,7 +18,10 @@ godot --headless --path game --editor --import --quit
 godot --path game
 ```
 
-1. The window opens to **The Rowan House Study** briefing. Read the cover
+1. The window opens to **The Producer** title screen. **Load Game** is disabled.
+   **Settings** offers the same effect mute and reduced-flash options as **F6**;
+   they apply until you exit the game. Choose **New Game** to open **The Rowan
+   House Study** briefing. Read the cover
    story and private production objective, open **Participant dossiers** for
    Mara Ellis and Daniel Shaw, then choose **Continue to preparation**.
    The Parlor and Study are in front, with a provisional Bedroom (bed and wardrobe) and
@@ -48,7 +51,7 @@ godot --path game
    background or press **Esc** to dismiss the menu without changing focus.
    Navigation and selection also work while paused.
 
-Ordinary launches and **New skirmish** draw a new seed. The briefing and
+**New Game** and **New skirmish** draw a new seed. The briefing and
 results show the run's seed. For reproduction, launch with
 `godot --path game -- --scenario-seed=21` and repeat the same orders at the
 same ticks. The override also applies to **New skirmish** in that launch.
@@ -56,12 +59,13 @@ On seed 21 with no equipment and no orders, Mara picks up a book at tick 54
 and reads in the Bedroom at tick 60.
 The Bathroom has no ordinary activity of its own in this prototype.
 
-`res://main.tscn` is the configured entry point. The import command prepares the
-local dossier portraits. No asset downloads, plugins, or runtime services are needed.
+For QA, bypass the title screen with `godot --path game res://main.tscn`.
+The import command prepares the local dossier portraits. No asset downloads,
+plugins, or runtime services are needed.
 
 ### Skirmish preparation (#149)
 
-Every launch starts with no preparations installed. Once in preparation, pan,
+Every new skirmish starts with no preparations installed. Once in preparation, pan,
 zoom, and switch floors at your leisure. **Participant dossiers** opens the same
 authored research cards available from participant markers after starting.
 
@@ -81,7 +85,8 @@ timer or financial budget. **Start skirmish** commits the choices and starts
 normal play at tick zero. **Start paused** commits the same choices and waits
 for **Resume**. Tune the room mic intentionally after starting.
 Preparations cannot be added or removed during play. After results, **New
-skirmish** returns to the briefing and a fresh setup.
+skirmish** returns to the briefing and a fresh setup. Choose **Main Menu**
+on results to return to the title screen.
 
 ### Skirmish outcome (#51)
 
@@ -90,14 +95,15 @@ in observation-only mode, with the same focus, history and playback controls.
 **View results** is available immediately. Before victory, **Abandon…** asks for
 confirmation and shows a distinct abandoned result if confirmed.
 
-To reproduce victory in the configured main scene, use seed 21:
+To reproduce victory, use seed 21:
 
 ```sh
 godot --path game -- --scenario-seed=21
 ```
 
-1. Prepare **Creaky floorboards**, **Remote thermostat** and **Popping bulb** in
-   both the Parlor and Study, plus the **Disconnected phone ringer** in the Parlor.
+1. Choose **New Game**, continue from the briefing, then prepare **Creaky
+   floorboards**, **Remote thermostat** and **Popping bulb** in both the Parlor
+   and Study, plus the **Disconnected phone ringer** in the Parlor.
 2. Choose **Start paused** to hold at **Day 1 · 08:00** (tick 0). Using **Confirm for resume** for
    each action, queue **Set hot** in Parlor then Study, **Ring disconnected
    phone** and **Pop prepared bulb** in Parlor, then **Pop prepared bulb** in Study.
@@ -229,7 +235,7 @@ This saves the overview, room selections and seed-21 reading frame to
 ### Static navigation preview (#29)
 
 ```sh
-godot --path game -- --show-navigation
+godot --path game res://main.tscn -- --show-navigation
 ```
 
 Follow the cyan line from near the front of the parlor. It turns through the

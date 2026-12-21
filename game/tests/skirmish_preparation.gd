@@ -32,7 +32,7 @@ func _run() -> void:
 
 
 func _load_skirmish() -> void:
-	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var scene := preload("res://main.tscn")
 	_main = scene.instantiate()
 	root.add_child(_main)
 	_main.set_process(false)

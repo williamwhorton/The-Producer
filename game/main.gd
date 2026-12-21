@@ -89,10 +89,13 @@ func _ready() -> void:
 	$HouseHUD.abandon_confirmed.connect(_abandon_skirmish)
 	$HouseHUD.results_requested.connect(_show_results)
 	$HouseHUD.new_skirmish_requested.connect(_new_skirmish)
+	$HouseHUD.main_menu_requested.connect(_return_to_main_menu)
 	$HouseHUD.nightly_preparation_requested.connect(_open_nightly_preparation)
 	$HouseHUD.nightly_preparation_confirmed.connect(_confirm_nightly_preparation)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
+	$Dollhouse.set_effect_audio_muted($HouseHUD.mute_effect_audio)
+	$Dollhouse.set_flashes_reduced($HouseHUD.reduce_flashes)
 	$HouseHUD.show_preparation(_participant_names, _scenario.briefing, _scenario_seed)
 
 
@@ -288,6 +291,13 @@ func _new_skirmish() -> void:
 		var error := get_tree().reload_current_scene()
 		if error != OK:
 			push_error("Cannot restart skirmish: " + error_string(error))
+
+
+func _return_to_main_menu() -> void:
+	if _showing_results:
+		var error := get_tree().change_scene_to_file("res://ui/main_menu.tscn")
+		if error != OK:
+			push_error("Cannot return to the main menu: " + error_string(error))
 
 
 func _show_floor(floor: int) -> void:

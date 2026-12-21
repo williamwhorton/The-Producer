@@ -12,7 +12,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var scene_path: String = ProjectSettings.get_setting("application/run/main_scene")
+	var scene_path := "res://main.tscn"
 	if change_scene_to_file(scene_path) != OK:
 		quit(1)
 		return

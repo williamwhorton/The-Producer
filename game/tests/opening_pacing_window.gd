@@ -19,7 +19,7 @@ func _run() -> void:
 			printerr("Usage: -- [--scenario-seed=21] [--screenshots]")
 			quit(1)
 			return
-	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	change_scene_to_file("res://main.tscn")
 	await scene_changed
 	_main = current_scene
 	_main.set_process(false)

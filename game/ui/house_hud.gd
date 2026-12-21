@@ -13,6 +13,7 @@ signal skirmish_started(start_paused: bool)
 signal abandon_confirmed
 signal results_requested
 signal new_skirmish_requested
+signal main_menu_requested
 signal nightly_preparation_requested
 signal nightly_preparation_confirmed(choice: StringName)
 signal effect_audio_muted(muted: bool)
@@ -29,6 +30,10 @@ const SOUND_TEXT := {
 	&"sharp_pop": "Sharp pop",
 	&"indistinct_speech": "Indistinct speech",
 }
+
+# The title screen and F6 share these effect preferences until the game exits.
+static var mute_effect_audio := false
+static var reduce_flashes := false
 
 var _captions: Dictionary[StringName, Dictionary] = {}
 var _participant_names: Dictionary[StringName, String]
@@ -62,11 +67,14 @@ func _ready() -> void:
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
 	$TimeControls/Results.pressed.connect(results_requested.emit)
 	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
+	$Results/Card/Content/MainMenu.pressed.connect(main_menu_requested.emit)
 	_round.get_node("Continue").pressed.connect(nightly_preparation_requested.emit)
 	_round.get_node("Resume").pressed.connect(_confirm_nightly_preparation)
 	$RoundCheckpoint/Center/Card/Content/History.toggled.connect(_toggle_round_history)
 	$EffectOptions.add_check_item("Mute effect audio")
 	$EffectOptions.add_check_item("Reduce flashes")
+	$EffectOptions.set_item_checked(0, mute_effect_audio)
+	$EffectOptions.set_item_checked(1, reduce_flashes)
 	$EffectOptions.index_pressed.connect(_toggle_effect_option)
 	var cast_menu: PopupMenu = $PreparationControls/Cast.get_popup()
 	cast_menu.index_pressed.connect(func(index: int) -> void:
@@ -247,8 +255,12 @@ func _toggle_effect_option(index: int) -> void:
 	var checked := not options.is_item_checked(index)
 	options.set_item_checked(index, checked)
 	match index:
-		0: effect_audio_muted.emit(checked)
-		1: flashes_reduced.emit(checked)
+		0:
+			mute_effect_audio = checked
+			effect_audio_muted.emit(checked)
+		1:
+			reduce_flashes = checked
+			flashes_reduced.emit(checked)
 
 
 func show_calendar(text: String) -> void:

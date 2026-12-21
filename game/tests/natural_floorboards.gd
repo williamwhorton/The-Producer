@@ -37,7 +37,7 @@ func _run() -> void:
 	_check_placement(result.scenario.natural_floorboards)
 	if headless:
 		_check_footsteps()
-	if change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) != OK:
+	if change_scene_to_file("res://main.tscn") != OK:
 		quit(1)
 		return
 	await scene_changed
