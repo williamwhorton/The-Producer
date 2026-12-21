@@ -146,6 +146,7 @@ class PilotTests(unittest.TestCase):
         with (patch.object(pilot.runner, "preflight", return_value={"title": "Prototype"}),
               patch.object(pilot.runner, "run_cmd", return_value="a" * 40),
               patch.object(pilot.runner, "verify_checkout"),
+              patch.object(pilot.runner, "prepare_review_checks"),
               patch.object(pilot.runner, "pr_details", side_effect=pr),
               patch.object(pilot.runner, "run_agent",
                            side_effect=["Implemented", f"REVIEW_VERDICT: {verdict}"]) as agent,
@@ -335,6 +336,7 @@ class PilotTests(unittest.TestCase):
                   patch.object(pilot.runner, "registered_worktrees", side_effect=trees),
                   patch.object(pilot.runner, "worktree_in_use", return_value=False),
                   patch.object(pilot.runner, "verify_checkout"),
+                  patch.object(pilot.runner, "prepare_review_checks"),
                   patch.object(pilot.runner, "pr_details", return_value=pr),
                   patch.object(pilot.runner, "run_agent", agent)):
                 return orchestrate(args, **callbacks)

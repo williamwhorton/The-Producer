@@ -1,6 +1,5 @@
 import argparse
 from contextlib import redirect_stderr
-import importlib.util
 import io
 import json
 import os
@@ -11,10 +10,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-MODULE = Path(__file__).resolve().parents[1] / 'tools' / 'orchestrate.py'
-spec = importlib.util.spec_from_file_location('orchestrate', MODULE)
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
+from tools import orchestrate as mod
 
 
 def sample_pr(sha='a' * 40):
@@ -230,11 +226,14 @@ class FlowTests(unittest.TestCase):
             return {**sample_pr(), 'headRefName': branch}
         def agent(argv, cwd, logfile, timeout):
             calls.append(('agent', argv, cwd))
+            if 'producer-reviewer' in argv:
+                stage.assert_called_once_with(self.repo, cwd, sha)
             return 'REVIEW_VERDICT: APPROVE' if 'producer-reviewer' in argv else 'Developer done'
         with patch.object(mod, 'preflight', return_value=self.issue), \
              patch.object(mod, 'run_cmd', side_effect=cmd), \
-             patch.object(mod, 'pr_details', side_effect=pr), \
-             patch.object(mod, 'verify_checkout') as verify, \
+              patch.object(mod, 'pr_details', side_effect=pr), \
+              patch.object(mod, 'verify_checkout') as verify, \
+              patch.object(mod, 'prepare_review_checks') as stage, \
              patch.object(mod, 'run_agent', side_effect=agent):
             self.assertEqual(mod.orchestrate(self.args), 0)
             self.assertEqual(verify.call_count, 3)
@@ -268,7 +267,8 @@ class FlowTests(unittest.TestCase):
         with patch.object(mod, 'preflight', return_value=self.issue), \
              patch.object(mod, 'run_cmd', side_effect=cmd), \
              patch.object(mod, 'pr_details', side_effect=pr), \
-             patch.object(mod, 'verify_checkout'), \
+              patch.object(mod, 'verify_checkout'), \
+              patch.object(mod, 'prepare_review_checks'), \
              patch.object(mod, 'run_agent', side_effect=agent):
             with self.assertRaisesRegex(mod.Blocked, 'still requests changes'):
                 mod.orchestrate(self.args)
@@ -313,6 +313,7 @@ class FlowTests(unittest.TestCase):
               patch.object(mod, 'run_cmd', return_value=sha),
               patch.object(mod, 'verify_checkout'),
               patch.object(mod, 'pr_details', return_value=sample_pr()),
+              patch.object(mod, 'prepare_review_checks'),
               patch.object(mod, 'run_agent', side_effect=['Implemented', 'REVIEW_VERDICT: APPROVE']) as agent,
               patch.object(mod, 'cleanup_worktrees') as cleanup):
             with self.assertRaisesRegex(mod.Blocked, 'In Review not verified'):
@@ -358,7 +359,8 @@ class ReviewOnlyTests(unittest.TestCase):
              patch.object(mod, "json_cmd", return_value=self.overview), \
              patch.object(mod, "pr_details", return_value=self.pr), \
              patch.object(mod, "run_cmd", side_effect=git), \
-             patch.object(mod, "verify_checkout") as verify, \
+              patch.object(mod, "verify_checkout") as verify, \
+              patch.object(mod, "prepare_review_checks") as stage, \
              patch.object(mod, "run_agent", side_effect=agent), \
              patch.object(mod, "cleanup_worktrees", return_value=(1, [])) as cleanup:
             self.assertEqual(mod.review_existing_pr(self.args), 0)
@@ -367,6 +369,7 @@ class ReviewOnlyTests(unittest.TestCase):
         command, checkout, transcript = agent_calls[0]
         self.assertIn("producer-reviewer", command)
         self.assertNotIn("build", command)
+        stage.assert_called_once_with(self.repo, checkout, self.sha)
         self.assertEqual(verify.call_args.kwargs["expected_sha"], self.sha)
         self.assertIn(["git", "worktree", "add", "--detach", str(checkout), self.sha], git_calls)
         self.assertNotIn("git worktree add -b", " ".join(" ".join(a) for a in git_calls))
@@ -393,7 +396,8 @@ class ReviewOnlyTests(unittest.TestCase):
              patch.object(mod, "json_cmd", return_value=self.overview), \
              patch.object(mod, "pr_details", return_value=self.pr), \
              patch.object(mod, "run_cmd", return_value=self.sha), \
-             patch.object(mod, "verify_checkout"), \
+              patch.object(mod, "verify_checkout"), \
+              patch.object(mod, "prepare_review_checks"), \
              patch.object(mod, "run_agent",
                           return_value="REVIEW_VERDICT: UNABLE_TO_VERIFY"), \
              patch.object(mod, "cleanup_worktrees", return_value=(0, [])):
@@ -424,7 +428,8 @@ class ReviewOnlyTests(unittest.TestCase):
 
         git("init", "--initial-branch=main")
         (repo / "tracked.txt").write_text("baseline\n")
-        git("add", "tracked.txt")
+        (repo / ".gitignore").write_text(".godot/\n")
+        git("add", "tracked.txt", ".gitignore")
         git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
             "commit", "-m", "Baseline")
         sha = git("rev-parse", "HEAD")
@@ -455,6 +460,7 @@ class ReviewOnlyTests(unittest.TestCase):
 
         def agent(argv, cwd, logfile, timeout):
             logfile.write_text("Fixture review transcript\n")
+            self.assertTrue((cwd / mod.review_check.LAUNCHER).is_file())
             if isinstance(result, BaseException):
                 raise result
             return result
@@ -513,7 +519,7 @@ class ReviewOnlyTests(unittest.TestCase):
     def test_review_prompt_requires_godot_import_only_for_runtime_or_gui(self):
         text = mod.review_prompt(15, self.pr, self.repo)
         preflight = text.index("git status --short --branch")
-        initialization = text.index("`godot --headless --path game --editor --import --quit`")
+        initialization = text.index(f"`{mod.review_check.COMMAND} import`")
         output_check = text.index("ERROR: and SCRIPT ERROR: even on exit 0")
         focused_checks = text.index("independently run the relevant focused and regression")
         self.assertLess(preflight, initialization)
@@ -550,7 +556,8 @@ class HumanCorrectionTests(unittest.TestCase):
         self.git("config", "user.name", "Correction test")
         self.git("config", "user.email", "correction@example.test")
         (self.repo / "scene.txt").write_text("main\n")
-        self.git("add", "scene.txt")
+        (self.repo / ".gitignore").write_text(".godot/\n")
+        self.git("add", "scene.txt", ".gitignore")
         self.git("commit", "-qm", "Main")
         self.main_sha = self.git("rev-parse", "HEAD")
         self.git("switch", "-qc", self.branch)

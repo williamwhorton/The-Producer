@@ -23,6 +23,11 @@ import subprocess
 import sys
 import threading
 
+if __package__:
+    from . import review_check
+else:
+    import review_check
+
 REPOSITORY = "williamwhorton/The-Producer"
 BASE_BRANCH = "main"
 VERDICTS = ("APPROVE", "REQUEST_CHANGES", "UNABLE_TO_VERIFY")
@@ -322,13 +327,16 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "disposable review worktree. Authorized verification may generate ignored "
             ".godot imports/cache and bounded test outputs inside that worktree. "
             "Do not request broader shell or external-directory permissions. "
-            "After the individual worktree and exact-HEAD checks, if Godot runtime "
-            "or GUI checks are needed in this fresh checkout, first run "
-            "`godot --headless --path game --editor --import --quit` as one shell "
-            "invocation. Check exit status and Godot output for errors (including "
+            "Use only the host-staged test launcher after the individual worktree and "
+            f"exact-HEAD checks: `{review_check.COMMAND} python` for Python tests. "
+            "If Godot runtime or GUI checks are needed in this fresh checkout, first run "
+            f"`{review_check.COMMAND} import` as one shell invocation. "
+            "Check exit status and Godot output for errors (including "
             "ERROR: and SCRIPT ERROR: even on exit 0). Confirm the tracked tree "
             "is clean, then independently run the relevant focused and regression "
-            "checks and GUI walkthrough as appropriate. Recheck tracked cleanliness "
+            f"checks with `{review_check.COMMAND} godot TEST_NAME` (a tracked "
+            f"game/tests/*.gd basename without .gd) or `{review_check.COMMAND} menu-gui` "
+            "on an available display. Recheck tracked cleanliness "
             "and exact HEAD after verification. Skip import for reviews that do not "
             "need Godot runtime or GUI checks. On import error, tracked changes, "
             "permission denial, or another essential blocker, preserve evidence, "
@@ -340,6 +348,13 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "Conclude with exactly one final line: REVIEW_VERDICT: APPROVE, "
             "REVIEW_VERDICT: REQUEST_CHANGES, or REVIEW_VERDICT: UNABLE_TO_VERIFY. "
             "Provide evidence before the verdict line.")
+
+
+def prepare_review_checks(repo: Path, review: Path, sha: str) -> None:
+    try:
+        review_check.prepare(repo, review, sha)
+    except (review_check.ReviewCheckError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise Blocked(f"Cannot stage confined Reviewer checks: {exc}") from exc
 
 
 def developer_prompt(issue: int, branch: str, worktree: Path) -> str:
@@ -701,6 +716,7 @@ def run_independent_review(repo: Path, review: Path, state_dir: Path, issue: int
     write_state(state_dir / "state.json", phase="reviewing", review_worktree=str(review),
                 review_worktrees=[{"path": str(review), "sha": sha}], review_attempt=0)
     verify_checkout(review, expected_sha=sha)
+    prepare_review_checks(repo, review, sha)
     prompt = review_prompt(issue, pr, review)
     if human_findings:
         prompt += (
@@ -1002,6 +1018,7 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
                         review_worktrees=history, review_attempt=attempt,
                         head_sha=actual_sha)
             verify_checkout(review, expected_sha=actual_sha)
+            prepare_review_checks(repo, review, actual_sha)
             review_text = run_agent(["opencode", "run", "--standalone", "--agent",
                                      "producer-reviewer", "--model", model,
                                      review_prompt(issue, pr, review)], review,

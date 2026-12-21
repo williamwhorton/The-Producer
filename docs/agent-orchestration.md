@@ -30,7 +30,7 @@ python3 tools/orchestrate.py --cleanup-worktrees
 
 The cleanup command requires neither an issue number nor a model and starts **no AI agents**. It examines registered sibling worktrees matching the project's agent/issue/review naming conventions, not arbitrary directories. It removes a candidate only if:
 - No running Linux process has its working directory inside the worktree.
-- There are no uncommitted/untracked files, and ignored files are limited to disposable Godot `.godot/` caches (including caches nested under `spikes/*/`). These generated cache directories are removed **only after** commit preservation is verified; all other ignored files are retained.
+- There are no uncommitted/untracked files, and ignored files are limited to disposable `.godot/` directories: editor caches (including under `spikes/*/`) and the Reviewer's `.godot/reviewer/` launcher and test output. These generated directories are removed **only after** commit preservation is verified; all other ignored files are retained.
 - The worktree's HEAD is proved preserved in the matching GitHub PR (legacy issue worktrees must have a **merged** PR), or a fresh agent branch has no commits beyond `origin/main`.
 - A detached review checkout has its expected commit recorded in runner state; for older runs that did not record every Reviewer commit, its commit must be verified as an ancestor of the head of a **merged PR that closes the same issue**, using the original issue's recorded PR URL.
 
@@ -47,17 +47,28 @@ No issue branch checkout or separate Godot worktree is needed.
 
 ## Reviewer test initialization
 
-The independent Reviewer works in the assigned disposable checkout at the exact review SHA. Read-only prohibits editing tracked source, tests, configuration or project instructions; commits, pushes, PR/issue mutations; and changes outside the assigned checkout. Generated ignored Godot `.godot` asset imports/cache and bounded test outputs inside it are incidental effects of authorized verification. Use the existing permissions; if a check cannot keep its outputs in the checkout, report the limitation rather than writing elsewhere.
+The independent Reviewer works in the assigned disposable checkout at the exact review SHA. Read-only prohibits editing tracked source, tests, configuration or project instructions; commits, pushes, PR/issue mutations; and changes outside the assigned checkout. Godot can write to Linux XDG user data, config and cache even in headless mode. The host runner stages a copy of `tools/review_check.py` from its own checkout after verifying the detached review HEAD, and records the canonical review path, Git identity and SHA in `.godot/reviewer/`. The Reviewer never stages the launcher or substitutes the copy from the reviewed PR.
 
 1. Verify the assigned worktree and PR SHA using separate shell invocations for `pwd`, `git rev-parse --show-toplevel`, `git rev-parse HEAD`, `git branch --show-current`, and `git status --short --branch`. Expect the assigned root, the exact SHA, a detached HEAD, and no changed files.
-2. If Godot runtime or GUI checks are needed in a fresh checkout, run this as one shell invocation from the verified root, using the [pinned Godot version](../game/README.md). Docs/Python-only reviews that do not need the runtime skip import.
+2. If Godot runtime or GUI checks are needed in a fresh checkout, run this as one shell invocation from the verified root, using the [pinned Godot version](../game/README.md). Docs/Python-only reviews skip import.
 
    ```sh
-   godot --headless --path game --editor --import --quit
+   python3 -I -B .godot/reviewer/review_check.py import
    ```
 
-3. Check the exit status and the Godot output, including `ERROR:` and `SCRIPT ERROR:` even if Godot exits 0. Check `git status --short --branch` for tracked changes. After a clean import, independently run the relevant focused and regression checks and GUI walkthrough as appropriate. Recheck tracked cleanliness and `git rev-parse HEAD` after verification.
-4. On an import error, tracked changes, permission denial or another essential blocker, preserve the output and stop the affected verification without automatic retry. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`. Include commands, observed results, and unverified checks in the review.
+3. Check the exit status and the Godot output, including `ERROR:` and `SCRIPT ERROR:` even if Godot exits 0. After a clean import, independently run the relevant checks. Each line below is a separate shell invocation. The `godot` operation accepts exactly one basename for a tracked `game/tests/*.gd` script, without extension; no custom flags, paths or shell commands. `menu-gui` runs the same menu regression graphically on an existing display and captures `game/.godot/issue-205-*.png`. `python` runs standard unittest discovery in `tests/`. Recheck `git status --short --branch` and `git rev-parse HEAD` after verification.
+
+   ```sh
+   python3 -I -B .godot/reviewer/review_check.py godot main_menu
+   python3 -I -B .godot/reviewer/review_check.py menu-gui
+   python3 -I -B .godot/reviewer/review_check.py python
+   ```
+
+4. On an import error, tracked changes, missing or stale staging, permission denial or another essential blocker, preserve the output and stop the affected verification without automatic retry. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`. Include commands, observed results, and unverified checks in the review. If verification requires a Godot spike project or a test mode outside the supported operations, hand it back to the host for a supervised check.
+
+The narrow Reviewer allowances replace the bare Godot, unittest and `py_compile` commands; Build permissions are unchanged. The launcher rechecks checkout identity and local output paths, rejects redirected output trees and portable Godot self-contained mode, and sets private HOME, XDG data/config/cache/state and temp paths for the test subprocess only. Godot runtime `user://logs` goes under the private data path. Python suppresses bytecode generation. Changes are confined for supported tests that honor these paths; this is **not a filesystem sandbox**. Inspect the relevant test and project code before execution: explicit absolute paths, subprocesses that ignore the environment, concurrent file changes and OS/driver services are outside this guarantee. An existing display can use the host display socket/authentication, and the launcher does not start a display server. OpenCode itself still uses its normal auth, configuration, logs and session storage; shell transcripts and runner state remain normal infrastructure.
+
+For a separately supervised manual review (including initial adoption of a launcher change when the old runner is still active), the host first inspects the proposed launcher and permission diff and specifically authorizes that source for this one review. From the inspected runner checkout, stage to a **fresh linked detached checkout of the exact PR head in the same repository** with `python3 -I -B tools/review_check.py prepare "$REVIEW" "$SHA"` (canonical absolute checkout path and full SHA). Then start the fresh read-only Reviewer there with the verified provider/model and instructions above. A runner that predates staging cannot demonstrate the new commands by itself; retain any blocked transcript.
 
 ## Re-review an existing PR without re-running development
 
