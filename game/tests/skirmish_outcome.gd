@@ -6,6 +6,7 @@ const Runtime = preload("res://simulation/contestant_runtime.gd")
 const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
 const BRIEFING := "Briefing/Center/Card/Content/"
+const NIGHTLY := "RoundCheckpoint/Center/Card/Content/"
 const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.5, 0, 0)}
 
 var _main: Main
@@ -45,6 +46,18 @@ func _run() -> void:
 			"victory on the exact nightly checkpoint tick offers results immediately")
 	await _check_victory_results()
 	await _new_skirmish()
+	await _check_victory_during_preparation_hour()
+	await _check_victory_results()
+	await _new_skirmish()
+	_check(_main.get_node("Dollhouse/Floor0").get_node_or_null("StagedDoll") == null,
+			"restarting after victory clears the staged prop")
+	await _enter_preparation()
+	_main._scenario.timing.nightly_checkpoint_second = 8 * 3600 + 48
+	await _click_control("PreparationControls/Start")
+	_main._process(STEP)
+	await _click_control(NIGHTLY + "Continue")
+	_check(_hud.get_node(NIGHTLY + "Doll").visible and _main._runtime.can_stage_doll(),
+			"the first night of a new skirmish offers the doll again")
 	if _failures == 0:
 		print("PASS: authored briefing and dossiers; seed 21 wins at tick 37 with five orders, remains active at tick 80 without equipment; aftermath, abandonment and clean restart")
 	quit(0 if _failures == 0 else 1)
@@ -253,6 +266,29 @@ func _check_aftermath() -> void:
 			and not _hud.get_node("Caption").text.contains("Haunting"),
 			"no automatic record or extra surveillance evidence from the outcome")
 	await _check_victory_results()
+
+
+func _check_victory_during_preparation_hour() -> void:
+	_main._scenario.timing.start_second = 23 * 3600
+	_main._scenario.timing.nightly_checkpoint_second = 23 * 3600 + 12 * 48
+	await _prepare_and_start("two-orders-window")
+	_victory_ticks.clear()
+	_main._runtime.haunting_established.connect(func() -> void:
+		_victory_ticks.append(_main._clock.current_tick()))
+	_main._process(STEP * 50)
+	_check(_main._clock.current_tick() == 12 and _hud.get_node("RoundCheckpoint").visible,
+			"the established victory route can reach the checkpoint before winning")
+	await _click_control(NIGHTLY + "Continue")
+	await _click_control(NIGHTLY + "Doll")
+	await _click_control(NIGHTLY + "Resume")
+	_hud.get_node("TimeControls/Speed").get_popup().index_pressed.emit(3)
+	_main._process(STEP * 6.25)
+	_check(_victory_ticks == [37] and _main._runtime.outcome() == Runtime.Outcome.VICTORY
+			and _main._preparation_end_second == 0
+			and "VICTORY" in _hud.get_node("Heading/Subtitle").text
+			and _hud.get_node("TimeControls/Results").visible
+			and not _hud.get_node("RoundCheckpoint").visible,
+			"actual residency ends preparation immediately, before the one-hour window expires")
 
 
 func _check_victory_results() -> void:

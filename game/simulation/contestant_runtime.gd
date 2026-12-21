@@ -11,7 +11,7 @@ const DEFAULT_ANCHOR_THRESHOLD := SupernaturalEmergence.DEFAULT_ANCHOR_THRESHOLD
 
 enum Motive { UNDERSTAND_CUE, KEEP_DISTANCE }
 # These describe perceived cues, not the true cause of an event.
-enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING, UNEXPLAINED_KNOCK, FLOORBOARD_CREAK, BULB_POP }
+enum Cue { STARTLE, ANOMALOUS_EVIDENCE, STAGING_EVIDENCE, CHRONIC_PRESSURE, RELIEF, TELEPHONE_RING, UNEXPLAINED_KNOCK, FLOORBOARD_CREAK, BULB_POP, DOLL_SEEN }
 enum Temperature { COMFORTABLE, HOT, COLD }
 enum RingAppraisal { UNEXPLAINED, ANOMALOUS, STAGED }
 enum Bulb { UNPREPARED, READY, SPENT, REPLACED }
@@ -65,6 +65,8 @@ var _next_knock_tick := 0
 var _ward_until_tick := 0
 var _speech_actions: Dictionary[StringName, Dictionary] = {}
 var _outcome := Outcome.ACTIVE
+var _doll_hook: StringName
+var _doll_staged := false
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -85,6 +87,7 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 		if House.ROOMS.has(room):
 			_temperatures[room] = Temperature.COMFORTABLE
 	_telephone = preparations.get("telephone", {}).duplicate()
+	_doll_hook = preparations.get("nightly_doll_for", &"")
 	for cell: Variant in preparations.get("creaky_cells", []):
 		if cell is Vector3i and House.is_walkable(cell):
 			_prepared_creaky_cells[cell] = true
@@ -116,6 +119,7 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 			"synthetic_pressure": _NATURAL_BASELINE,
 			"ring_familiarity": 0,
 			"creak_familiar": false,
+			"doll_is_personal": id == _doll_hook,
 			"ring_appraisal": cast[id].get("ring_appraisal", RingAppraisal.UNEXPLAINED),
 			"supernatural_belief": 0,
 			"staging_suspicion": 0,
@@ -184,6 +188,18 @@ func telephone_room() -> StringName:
 
 func bulb_status(room: StringName) -> Bulb:
 	return _bulbs[room].state if _bulbs.has(room) else Bulb.UNPREPARED
+
+
+func can_stage_doll() -> bool:
+	return _outcome == Outcome.ACTIVE and _doll_hook != &"" and not _doll_staged
+
+
+func stage_doll() -> bool:
+	if not can_stage_doll():
+		return false
+	# Placement changes the environment only. Discovery is resolved on live ticks.
+	_doll_staged = true
+	return true
 
 
 func queue_temperature(room: StringName, setting: Temperature) -> int:
@@ -444,6 +460,10 @@ func _remember(actor: Dictionary, cell: Vector3i, cue: Cue, reported_by: StringN
 			if not actor.creak_familiar:
 				_raise_fear(actor, 1)
 				actor.creak_familiar = true
+		Cue.DOLL_SEEN:
+			# Personal relevance can cause unease without prescribing behavior or belief.
+			if actor.doll_is_personal:
+				_raise_fear(actor, 1)
 
 
 func _startle(actor: Dictionary, cell: Vector3i, spike: int, cue: Cue) -> void:
@@ -513,6 +533,10 @@ func _step() -> void:
 					"stay_motivation": actor.stay_motivation})
 		if actor.activity == &"leave" and actor.route.is_empty():
 			departures.append(id)
+		if _doll_staged and not actor.get("has_seen_doll", false) \
+				and actor.cell == House.DOLL_TABLE_CELL + Vector3i.BACK:
+			actor["has_seen_doll"] = true
+			perceive_event(actor.cell, Cue.DOLL_SEEN, [id])
 	# Resolve footsteps after movement, while a departing contestant is still
 	# on the interior threshold. Hearing does not depend on cast iteration order.
 	for cell: Vector3i in creaks:

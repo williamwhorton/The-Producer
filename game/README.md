@@ -263,7 +263,10 @@ manual playback state alone.
 An optional `cast[].dossier` object supplies `name`, `age` (whole years),
 `sex`, `occupation`, `background`, and a `portrait` texture under
 `res://scenarios/portraits/`. Add `known_hook` only when the intake research
-documents one. If a scenario supplies a `briefing` (`title`, `premise`,
+documents one. The reserved value `porcelain_doll_fear` displays as a documented
+fear of porcelain dolls and is required on the participant named by
+`nightly_doll_for`. Other hook text is displayed as written and does not qualify
+for the doll placement. If a scenario supplies a `briefing` (`title`, `premise`,
 `surveillance`, `objective`), every participant needs a dossier. Older test
 fixtures can omit both. Malformed supplied cards fail scenario validation.
 Optional `cast[].motive` (`keep_distance` or `understand_cue`) and
@@ -329,7 +332,7 @@ The rendered test writes `game/.godot/issue-178-day.png` and
 time. Expect warmer daylight at Day 1 · 08:00 and a cooler but readable
 house at Day 1 · 23:59.
 
-### Nightly rounds (#180)
+### Nightly rounds and preparation (#180, #184)
 
 An active skirmish pauses at the next configured nightly checkpoint. The
 default 08:00 start reaches **Round 1 complete** at **Day 2 · 02:00** (about
@@ -337,13 +340,19 @@ default 08:00 start reaches **Round 1 complete** at **Day 2 · 02:00** (about
 calendar day later. The round view shows the day/time and round number, with
 optional access to the same attended dialogue as live **History**.
 
-Choose **Continue to nightly preparation**, then **Resume live cameras**.
-Both screens can stay open indefinitely with the world frozen. The preparation
-screen is a placeholder; equipment edits, slots, costs and the in-world
-preparation interval remain deferred to #173/#175/#184. The selected speed,
-microphone, queued orders and ongoing simulation persist. If a checkpoint
-falls between world ticks, the partial tick is preserved and pending orders
-resolve at the next tick after resuming.
+Choose **Continue to nightly preparation**. Both screens can stay open
+indefinitely with the world frozen. Rowan House offers one provisional minor
+change per night: place a porcelain doll on the Parlor table, based on Mara's
+dossier. Leave the choice unchecked to skip. Confirming a placement leaves the
+doll on the table for the rest of the skirmish. Participants can notice it
+when they pass directly in front of it; placement itself is unseen.
+
+**Confirm and resume** returns to the live cameras. The normal simulation runs
+through the configured one-hour window (02:00–03:00 in Rowan House), then
+continues without another pause. The selected speed, microphone, queued orders
+and ongoing simulation persist. If a boundary falls between world ticks, the
+partial tick is preserved; pending orders resolve at the first ordinary tick
+after resuming. Victory still takes effect as soon as the scenario earns it.
 
 ```sh
 godot --headless --path game --script res://tests/nightly_checkpoint.gd --quit-after 1200
@@ -351,7 +360,8 @@ godot --path game --audio-driver Dummy --single-window --script res://tests/nigh
 ```
 
 The rendered fixture saves the round end, attended dialogue, preparation,
-resumed cameras and next-day views as `game/.godot/issue-180-*.png`.
+staged doll, hour end, next checkpoint and unavailable repeat placement as
+`game/.godot/issue-184-*.png`.
 
 ## Boundaries
 
