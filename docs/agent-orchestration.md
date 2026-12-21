@@ -13,7 +13,7 @@ Authoritative issue body/parent fixtures, PR diffs, tests, screenshots, status c
 
 The project-level `opencode.jsonc` uses ordered OpenCode V2 rules to preapprove routine inspect/test commands, plus normal Build agent commit, `agent/*` feature-branch push and PR creation. Exceptional commands still require approval, and dangerous operations such as force pushes, destructive resets and PR merges are explicitly denied for Build. The Reviewer profile has its own read-only shell allowances/denials. Do not use `--auto`, install an API permission broker, or broaden to unconditional shell execution.
 
-After pulling the config, inspect the **effective** permissions locally using `opencode debug agent build` and `opencode debug agent producer-reviewer`. Local/global policy, saved approvals and MCP-specific permission requests may influence the actual result. Noninteractive OpenCode runs still cannot solicit permission decisions through the runner. This is intentionally a scoped reduction in prompt frequency, **not** a full solution to every permission request.
+After pulling the config, inspect the **effective** Build and Reviewer rules locally using `opencode debug agents --standalone` (OpenCode 2.6.6; 2.4.1 used `opencode debug agent NAME`). Local/global policy, saved approvals and MCP-specific permission requests may influence the actual result. Noninteractive OpenCode runs still cannot solicit permission decisions through the runner. This is intentionally a scoped reduction in prompt frequency, **not** a full solution to every permission request.
 
 ## Automatic worktree cleanup and local Godot testing
 
@@ -44,6 +44,20 @@ godot --path "$PWD/spikes/issue-4-3d"
 ```
 
 No issue branch checkout or separate Godot worktree is needed.
+
+## Reviewer test initialization
+
+The independent Reviewer works in the assigned disposable checkout at the exact review SHA. Read-only prohibits editing tracked source, tests, configuration or project instructions; commits, pushes, PR/issue mutations; and changes outside the assigned checkout. Generated ignored Godot `.godot` asset imports/cache and bounded test outputs inside it are incidental effects of authorized verification. Use the existing permissions; if a check cannot keep its outputs in the checkout, report the limitation rather than writing elsewhere.
+
+1. Verify the assigned worktree and PR SHA using separate shell invocations for `pwd`, `git rev-parse --show-toplevel`, `git rev-parse HEAD`, `git branch --show-current`, and `git status --short --branch`. Expect the assigned root, the exact SHA, a detached HEAD, and no changed files.
+2. If Godot runtime or GUI checks are needed in a fresh checkout, run this as one shell invocation from the verified root, using the [pinned Godot version](../game/README.md). Docs/Python-only reviews that do not need the runtime skip import.
+
+   ```sh
+   godot --headless --path game --editor --import --quit
+   ```
+
+3. Check the exit status and the Godot output, including `ERROR:` and `SCRIPT ERROR:` even if Godot exits 0. Check `git status --short --branch` for tracked changes. After a clean import, independently run the relevant focused and regression checks and GUI walkthrough as appropriate. Recheck tracked cleanliness and `git rev-parse HEAD` after verification.
+4. On an import error, tracked changes, permission denial or another essential blocker, preserve the output and stop the affected verification without automatic retry. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`. Include commands, observed results, and unverified checks in the review.
 
 ## Re-review an existing PR without re-running development
 
@@ -270,7 +284,7 @@ A small Python script or similarly simple executable, invoked intentionally by t
 1. Validate repo/issue/approval, `gh` auth and `opencode` binary/agents/provider. Check clean worktrees and avoid reusing an active issue branch without explicit consent.
 2. Dispatch a **new, isolated** development session through `opencode run --agent build` in the issue worktree. Use the working ChatGPT-connected model; select it explicitly with `--model` only after verifying its exact CLI ID. Do not assume an interactive TUI's model choice transfers to every subprocess.
 3. Capture exit status and logs; verify a real PR and its linked issue, commit, changed files and concrete test evidence. Never interpret a convincing final paragraph as success without artifacts.
-4. Create a **fresh read-only Reviewer** session using `opencode run --agent producer-reviewer` in a separate disposable checkout at the PR head, with effective permissions verified. Some tests create cache files: keep those confined to the disposable checkout. Do not reuse the Developer's conversation/session.
+4. Create a **fresh read-only Reviewer** session using `opencode run --agent producer-reviewer` in a separate disposable checkout at the PR head, with effective permissions verified. Follow [Reviewer test initialization](#reviewer-test-initialization). Do not reuse the Developer's conversation/session.
 5. On confirmed review blockers, hand findings to a new/continued Developer session in the development worktree; then rerun validation and fresh review, with **one bounded correction cycle** initially. On ambiguity, failed tools, timeouts, or repeated defects, stop and escalate.
 6. Return the PR URL, issue, head SHA, validation commands/results, review verdict, evidence and pending Creative Director acceptance. Do not merge, close issues manually, or delete worktrees automatically.
 

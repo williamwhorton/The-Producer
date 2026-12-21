@@ -33,6 +33,7 @@
 - **OpenCode runs in the Creative Director's terminal, not a Flatpak sandbox.** The installed CLI version, authentication, and supported flags must be verified locally before any runner is implemented.
 - Until a runner is implemented and verified, handoffs use separate manually started OpenCode sessions. Do not state that the Lead automatically dispatched, monitored, or independently reviewed work unless there is actual session/execution evidence.
 - When orchestration is introduced, preserve the verified standard Build primary agent for development. Reviewer must have a fresh context and effective read-only permissions, preferably a separate disposable review checkout. Share issue IDs, PR URLs, commits, test evidence, and review findings through durable artifacts, not by treating developer assertions as proof.
+- Reviewer read-only verification permits generated, ignored Godot `.godot` imports/cache and bounded test outputs only inside the assigned disposable review worktree. Do not edit tracked source, tests, configuration or project instructions, commit, push, mutate PRs/issues, or make changes outside that worktree. Follow the [Reviewer initialization procedure](docs/agent-orchestration.md#reviewer-test-initialization) after verifying the worktree and exact HEAD.
 - Orchestration must not bypass permission prompts, incur unapproved charges, select unapproved backlog work, silently delete worktrees, or merge PRs. Escalate missing permissions, failed verification and decisions to the Creative Director.
 
 ## Mandatory workflow
