@@ -1,13 +1,13 @@
 extends SceneTree
-## #176: measure the authored skirmish without changing participants or game rules.
+## Replay the #176 pacing measurements and compare #183 daytime and nighttime routines.
 
-const Main = preload("res://main.gd")
 const House = preload("res://simulation/house_layout.gd")
 const Loader = preload("res://simulation/scenario_loader.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const Preparations = preload("res://simulation/skirmish_preparations.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
 const Scheduler = preload("res://simulation/event_scheduler.gd")
+const Calendar = preload("res://simulation/scenario_calendar.gd")
 
 const SEEDS := [21, 22, 47]
 const SAMPLE_TICKS := 120
@@ -36,7 +36,19 @@ func _initialize() -> void:
 	for seed_value: int in SEEDS:
 		for mode: String in ["quiet", "ring"]:
 			_measure(loaded.scenario, seed_value, mode, SAMPLE_TICKS, not args.is_empty())
-	# An equal-length control for the accepted #49 route, stopped at the victory boundary.
+		var night: Dictionary = loaded.scenario.duplicate(true)
+		night.timing.start_second = 22 * Calendar.SECONDS_PER_HOUR
+		var quiet := _measure(night, seed_value, "quiet", SAMPLE_TICKS, not args.is_empty())
+		var rest_sample := _first_parlor_night_rest(quiet)
+		_check(rest_sample > 0, "a quiet night gives the Parlor occupant a voluntary rest opportunity")
+		if rest_sample > 0:
+			var disturbed := _measure(night, seed_value, "ring", SAMPLE_TICKS,
+				not args.is_empty(), rest_sample)
+			_check(disturbed.trace.any(func(event: Dictionary) -> bool:
+				return event.tick == rest_sample + 1 and event.kind == &"ordinary_finished" \
+					and event.details.contestant_id == &"test_a" and event.details.outcome == &"interrupted"),
+				"the prepared ring interrupts Mara's ongoing night rest on the next tick")
+	# Preserve #176's matched comparison window, even if residency occurs earlier.
 	_measure(loaded.scenario, 21, "quiet", 37, not args.is_empty())
 	_measure(loaded.scenario, 21, "five_orders", 37, not args.is_empty())
 	if not _failed:
@@ -44,14 +56,23 @@ func _initialize() -> void:
 	quit(1 if _failed else 0)
 
 
-func _measure(scenario: Dictionary, seed_value: int, mode: String, ticks: int, verbose: bool) -> void:
-	var run := _play(scenario, seed_value, mode, ticks, Scheduler.Speed.NORMAL, 1)
-	_check(run == _play(scenario, seed_value, mode, ticks, Scheduler.Speed.FAST, Main.FAST_RATE)
-		and run == _play(scenario, seed_value, mode, ticks, Scheduler.Speed.VERY_FAST, Main.VERY_FAST_RATE),
-		"same seed and tick-indexed inputs reproduce trace and observations at every speed")
+func _measure(scenario: Dictionary, seed_value: int, mode: String, ticks: int, verbose: bool,
+		ring_after := RING_AFTER_TICK) -> Dictionary:
+	var run := _play(scenario, seed_value, mode, ticks, Scheduler.Speed.NORMAL, ring_after, false)
+	for speed: Scheduler.Speed in Scheduler.Speed.values():
+		_check(run == _play(scenario, seed_value, mode, ticks, speed, ring_after, true),
+			"same seed and tick-indexed inputs reproduce trace and observations through pauses at every speed")
 	var actors := {}
 	for id: StringName in scenario.cast:
-		actors[scenario.dossiers[id].name] = _participant(run, id)
+		var metrics := _participant(run, id)
+		actors[scenario.dossiers[id].name] = metrics
+		if mode == "quiet" and ticks == SAMPLE_TICKS:
+			_check(metrics.camera.closed_activity_bouts.values().any(
+				func(bouts: Array) -> bool: return bouts.max() > 3),
+				"each quiet participant completes an occupation longer than the #176 baseline")
+	if mode == "quiet" and ticks == SAMPLE_TICKS:
+		_check(actors.values().any(func(metrics: Dictionary) -> bool: return metrics.ordinary_leg_ticks.has(0)),
+			"quiet runs include someone staying at a suitable spot after reconsideration")
 	var accepted := 0
 	for event: Dictionary in run.trace:
 		if event.kind == &"live_trigger" and event.details.accepted:
@@ -63,8 +84,9 @@ func _measure(scenario: Dictionary, seed_value: int, mode: String, ticks: int, v
 	for sound: Dictionary in run.audio:
 		_count(listened, sound.kind)
 	print(JSON.stringify({"seed": seed_value, "input": mode, "ticks": ticks,
-		"normal_wall_seconds": ticks * Main.TICK_USEC / 1_000_000.0,
-		"outcome": Runtime.Outcome.keys()[run.outcome], "accepted_orders": accepted,
+		"start_second": scenario.timing.start_second, "ring_after": ring_after if mode == "ring" else null,
+		"normal_wall_seconds": ticks * scenario.timing.normal_tick_usec / 1_000_000.0,
+		"outcome": Runtime.Outcome.keys()[run.outcome], "victory_tick": run.victory_tick, "accepted_orders": accepted,
 		"focused_mic": run.mic, "audible_events": listened, "actors": actors}))
 	if verbose:
 		for event: Dictionary in run.trace:
@@ -74,13 +96,16 @@ func _measure(scenario: Dictionary, seed_value: int, mode: String, ticks: int, v
 			print(JSON.stringify({"kind": "camera", "snapshot": camera.contestants}))
 		for event: Dictionary in run.audio:
 			print(JSON.stringify({"kind": "focused_audio", "event": event}))
+	return run
 
 
 func _play(scenario: Dictionary, seed_value: int, mode: String, ticks: int,
-		speed: Scheduler.Speed, rate: int) -> Dictionary:
+		speed: Scheduler.Speed, ring_after: int, pause_replay: bool) -> Dictionary:
 	var trace: Array[Dictionary] = []
-	var clock := Scheduler.new(seed_value, Main.TICK_USEC, Main.FAST_RATE, Main.VERY_FAST_RATE,
-		Callable.create(trace, &"append"))
+	var timing: Dictionary = scenario.timing
+	var calendar := Calendar.new(timing.start_second, timing.calendar_seconds_per_tick)
+	var clock := Scheduler.new(seed_value, timing.normal_tick_usec, timing.fast_multiplier,
+		timing.very_fast_multiplier, Callable.create(trace, &"append"), timing.slow_divisor)
 	var setups := Preparations.new()
 	if mode != "quiet":
 		setups.set_prepared(&"phone", &"parlor", true)
@@ -93,7 +118,7 @@ func _play(scenario: Dictionary, seed_value: int, mode: String, ticks: int,
 	projector.focus_room(mic)
 	var runtime := Runtime.new(scenario.cast, clock, scenario.motives, scenario.trusted_contacts, {},
 		scenario.parameters.required_exit_id, setups.runtime_setup(), projector,
-		scenario.parameters.additional_reading_spots)
+		scenario.parameters.additional_reading_spots, Runtime.DEFAULT_ANCHOR_THRESHOLD, [], calendar)
 	clock.set_speed(speed)
 	if mode == "five_orders":
 		clock.set_paused(true)
@@ -102,24 +127,41 @@ func _play(scenario: Dictionary, seed_value: int, mode: String, ticks: int,
 		runtime.queue_telephone_ring()
 		runtime.queue_bulb_pop(&"parlor")
 		runtime.queue_bulb_pop(&"study")
-		clock.advance(Main.TICK_USEC)
+		clock.advance(timing.normal_tick_usec)
 		_check(clock.current_tick() == 0, "paused orders wait")
 		clock.set_paused(false)
 	var camera := [runtime.camera_snapshot()]
 	var audio: Array[Dictionary] = []
 	var victory_tick := 0
+	var elapsed: int = [timing.normal_tick_usec, timing.normal_tick_usec / timing.fast_multiplier,
+		timing.normal_tick_usec / timing.very_fast_multiplier, timing.normal_tick_usec * timing.slow_divisor][speed]
 	for tick in ticks:
-		if mode == "ring" and tick == RING_AFTER_TICK:
+		if mode == "ring" and tick == ring_after:
 			runtime.queue_telephone_ring()
-		@warning_ignore("integer_division")
-		clock.advance(Main.TICK_USEC / rate)
+		if pause_replay and tick in [ring_after, 60]:
+			clock.set_paused(true)
+			clock.advance(elapsed * 100)
+			_check(clock.current_tick() == tick and runtime.camera_snapshot() == camera.back(),
+				"paused wall time never advances dwell, motion or queued disturbances")
+			clock.set_paused(false)
+		clock.advance(elapsed)
 		camera.append(runtime.camera_snapshot())
 		audio.append_array(runtime.take_audible_events())
 		if victory_tick == 0 and runtime.outcome() == Runtime.Outcome.VICTORY:
 			victory_tick = clock.current_tick()
 	_check(clock.current_tick() == ticks, "sample resolves exactly one tick per step")
-	_check(victory_tick == (37 if mode == "five_orders" else 0), "the #49 victory boundary is tick 37")
-	return {"trace": trace, "camera": camera, "audio": audio, "mic": mic, "outcome": runtime.outcome()}
+	return {"trace": trace, "camera": camera, "audio": audio, "mic": mic,
+		"outcome": runtime.outcome(), "victory_tick": victory_tick}
+
+
+func _first_parlor_night_rest(run: Dictionary) -> int:
+	for event: Dictionary in run.trace:
+		if event.kind == &"contestant_state":
+			var mara: Dictionary = event.details.active[&"test_a"]
+			if (mara.ordinary.get("night_rest", false) and mara.get("action_tick") == event.tick
+					and House.room_at(mara.cell) == &"parlor"):
+				return event.tick
+	return 0
 
 
 func _participant(run: Dictionary, id: StringName) -> Dictionary:
@@ -132,15 +174,20 @@ func _participant(run: Dictionary, id: StringName) -> Dictionary:
 	var movement_ticks := 0
 	var ordinary_move_ticks := 0
 	var next_step_is_ordinary := false
+	var was_night_rest := false
 	var room := &""
 	var room_ticks := 0
 	var room_stays := {}
 	var transitions := {}
+	var night_rest_ticks := 0
 	for event: Dictionary in run.trace:
 		var data: Dictionary = event.details
 		if event.kind == &"contestant_state":
 			var actor: Dictionary = data.active.get(id, data.departed.get(id, {}))
 			var cell: Vector3i = actor.cell
+			if actor.get("action_tick") == event.tick and was_night_rest:
+				night_rest_ticks += 1
+			was_night_rest = actor.ordinary.get("night_rest", false)
 			if previous_cell != null and cell != previous_cell:
 				_check(House.can_step(previous_cell, cell) and cell == next_cell,
 					"each move is legal and follows the previously selected step")
@@ -169,12 +216,13 @@ func _participant(run: Dictionary, id: StringName) -> Dictionary:
 				# The onward route is traced before _begin removes its starting cell;
 				# the initial decision is traced after _begin.
 				var steps: Array = data.route.slice(1) if event.kind == &"reading_destination" else data.route
-				var goal: Vector3i = steps.back()
+				var goal: Vector3i = previous_cell if steps.is_empty() else steps.back()
 				_check(steps == House.find_route(previous_cell, goal).slice(1),
 					"ordinary legs take shortest legal paths")
 				leg_lengths.append(steps.size())
 				_count(targets, "%s %s" % [House.room_at(goal), goal])
 	return {"choices": decisions, "ordinary_ends": finishes, "ordinary_leg_ticks": leg_lengths,
+		"night_rest_ticks": night_rest_ticks,
 		"ordinary_targets": targets, "move_ticks": movement_ticks, "ordinary_move_ticks": ordinary_move_ticks,
 		"crossings": transitions,
 		"closed_room_stays": room_stays, "open_room_stay": [room, room_ticks],

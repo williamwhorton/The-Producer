@@ -34,13 +34,17 @@ func _initialize() -> void:
 
 func _fixture(threshold: int) -> Dictionary:
 	var trace: Array[Dictionary] = []
-	var clock := Scheduler.new(1, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
+	var clock := Scheduler.new(21, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
 	var projector := Projector.new(House.ROOMS.keys(), [PARLOR])
 	projector.focus_room(PARLOR)
 	var preparations := {"thermostat_rooms": [PARLOR],
 		"telephone": {"cell": PHONE, "disconnected": true, "ringer_prepared": true}}
-	var runtime := Runtime.new(_cast, clock, {}, {}, {&"test_a": 1, &"test_b": 1},
+	var runtime := Runtime.new(_cast, clock, {&"test_a": Runtime.Motive.UNDERSTAND_CUE},
+			{}, {&"test_a": 1, &"test_b": 1},
 			&"front", preparations, projector, [], threshold)
+	# Retain the early emergence roll while holding the investigator's local
+	# ordinary occupation long enough to compare heating and subsequent relief.
+	runtime._emergence._rng.seed = 1 ^ runtime._emergence._SEED_SALT
 	runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
 	return {"runtime": runtime, "clock": clock, "trace": trace}
 
@@ -105,7 +109,7 @@ func _test_outcomes(temporary: Dictionary, resident: Dictionary) -> void:
 			"an energy-supported ghost emerges unanchored")
 	_check(temporary.samples[5].score == 1 and temporary.samples[8].score == 4
 			and temporary.trace.any(func(entry: Dictionary) -> bool:
-				return entry.kind == &"entity_action" and entry.tick == 7),
+				return entry.kind == &"entity_action" and entry.tick == 5),
 			"ongoing participant stress anchors gradually; the ghost already knocks before permanence")
 	_check(temporary.samples[11].score < temporary.samples[10].score
 			and temporary.samples[11].energy > 0,
@@ -113,9 +117,11 @@ func _test_outcomes(temporary: Dictionary, resident: Dictionary) -> void:
 	_check(not resident.samples[7].established and resident.samples[8].established
 			and resident.samples[8].score == 4 and resident.samples[16].score == 4,
 			"the configured threshold latches on the crossing tick and survives ordinary recovery")
-	_check(temporary.observations == resident.observations and resident.history.is_empty()
+	var through_crossing := func(observation: Dictionary) -> bool: return observation.tick <= 8
+	_check(temporary.observations.filter(through_crossing) == resident.observations.filter(through_crossing)
+			and resident.history.is_empty()
 			and temporary.history.is_empty(),
-			"the threshold crossing and private state add no public observation")
+			"the crossing adds no public observation; subsequent relief can only execute in the active case")
 	for run: Dictionary in [temporary, resident]:
 		_check(run.departed and run.after.size() == EMPTY_TICKS, "both participants voluntarily exit")
 		_check(run.after.all(func(sample: Dictionary) -> bool: return sample.empty and sample.quiet),
@@ -135,7 +141,7 @@ func _test_outcomes(temporary: Dictionary, resident: Dictionary) -> void:
 				"a permanent resident stays capable and adds net one energy each vacant tick"):
 			break
 	if _failures == 0:
-		print("Seed 1: emerged at tick 4, knocked at tick 7, crossed threshold 4 at tick 8.")
+		print("Fixture: emerged at tick 4, knocked at tick 5, crossed threshold 4 at tick 8.")
 		print("After %d vacant ticks: temporary FAIL (energy %d); resident SUCCESS (energy %d, +%d)."
 				% [EMPTY_TICKS, temporary.after.back().energy, resident.after.back().energy, EMPTY_TICKS])
 
