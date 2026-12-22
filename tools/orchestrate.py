@@ -23,6 +23,11 @@ import subprocess
 import sys
 import threading
 
+if __package__:
+    from . import review_check
+else:
+    import review_check
+
 REPOSITORY = "williamwhorton/The-Producer"
 BASE_BRANCH = "main"
 VERDICTS = ("APPROVE", "REQUEST_CHANGES", "UNABLE_TO_VERIFY")
@@ -32,15 +37,21 @@ class Blocked(RuntimeError):
     """A fail-closed, human-actionable workflow blocker."""
 
 
-def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40, strip_output: bool = True) -> str:
+def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40, strip_output: bool = True,
+            nul_delimited: bool = False) -> str:
     try:
-        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
+        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=not nul_delimited,
                                 timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Blocked(f"Command unavailable or timed out: {argv[0]} ({exc})") from exc
     if result.returncode:
         excerpt = (result.stderr or result.stdout).strip()[-900:]
+        if nul_delimited:
+            excerpt = os.fsdecode(excerpt)
         raise Blocked(f"{argv[0]} failed (exit {result.returncode}): {excerpt}")
+    if nul_delimited:
+        # Preserve filename bytes and embedded line endings in Git's -z output.
+        return os.fsdecode(result.stdout)
     return result.stdout.strip() if strip_output else result.stdout
 
 
@@ -322,13 +333,16 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "disposable review worktree. Authorized verification may generate ignored "
             ".godot imports/cache and bounded test outputs inside that worktree. "
             "Do not request broader shell or external-directory permissions. "
-            "After the individual worktree and exact-HEAD checks, if Godot runtime "
-            "or GUI checks are needed in this fresh checkout, first run "
-            "`godot --headless --path game --editor --import --quit` as one shell "
-            "invocation. Check exit status and Godot output for errors (including "
+            "Use only the host-staged test launcher after the individual worktree and "
+            f"exact-HEAD checks: `{review_check.COMMAND} python` for Python tests. "
+            "If Godot runtime or GUI checks are needed in this fresh checkout, first run "
+            f"`{review_check.COMMAND} import` as one shell invocation. "
+            "Check exit status and Godot output for errors (including "
             "ERROR: and SCRIPT ERROR: even on exit 0). Confirm the tracked tree "
             "is clean, then independently run the relevant focused and regression "
-            "checks and GUI walkthrough as appropriate. Recheck tracked cleanliness "
+            f"checks with `{review_check.COMMAND} godot TEST_NAME` (a tracked "
+            f"game/tests/*.gd basename without .gd) or `{review_check.COMMAND} menu-gui` "
+            "on an available display. Recheck tracked cleanliness "
             "and exact HEAD after verification. Skip import for reviews that do not "
             "need Godot runtime or GUI checks. On import error, tracked changes, "
             "permission denial, or another essential blocker, preserve evidence, "
@@ -340,6 +354,13 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "Conclude with exactly one final line: REVIEW_VERDICT: APPROVE, "
             "REVIEW_VERDICT: REQUEST_CHANGES, or REVIEW_VERDICT: UNABLE_TO_VERIFY. "
             "Provide evidence before the verdict line.")
+
+
+def prepare_review_checks(repo: Path, review: Path, sha: str) -> None:
+    try:
+        review_check.prepare(repo, review, sha)
+    except (review_check.ReviewCheckError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise Blocked(f"Cannot stage confined Reviewer checks: {exc}") from exc
 
 
 def developer_prompt(issue: int, branch: str, worktree: Path) -> str:
@@ -600,8 +621,9 @@ def cleanup_worktrees(repo: Path, *, issue: int | None = None,
                         "--untracked-files=all"], repo):
                 raise RetainWorktree("uncommitted or untracked files exist")
             ignored = run_cmd(["git", "-C", str(path), "status", "--porcelain",
-                               "--ignored", "--untracked-files=all"], repo)
-            extras = [line[3:] for line in ignored.splitlines() if line.startswith("!! ")]
+                               "-z", "--ignored", "--untracked-files=all"], repo,
+                              nul_delimited=True)
+            extras = [entry[3:] for entry in ignored.split("\0") if entry.startswith("!! ")]
             cache_dirs = godot_ignored_cache_dirs(path, extras)
             head = run_cmd(["git", "-C", str(path), "rev-parse", "HEAD"], repo)
             branch = record.get("branch", "").removeprefix("refs/heads/")
@@ -701,6 +723,7 @@ def run_independent_review(repo: Path, review: Path, state_dir: Path, issue: int
     write_state(state_dir / "state.json", phase="reviewing", review_worktree=str(review),
                 review_worktrees=[{"path": str(review), "sha": sha}], review_attempt=0)
     verify_checkout(review, expected_sha=sha)
+    prepare_review_checks(repo, review, sha)
     prompt = review_prompt(issue, pr, review)
     if human_findings:
         prompt += (
@@ -1002,6 +1025,7 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
                         review_worktrees=history, review_attempt=attempt,
                         head_sha=actual_sha)
             verify_checkout(review, expected_sha=actual_sha)
+            prepare_review_checks(repo, review, actual_sha)
             review_text = run_agent(["opencode", "run", "--standalone", "--agent",
                                      "producer-reviewer", "--model", model,
                                      review_prompt(issue, pr, review)], review,

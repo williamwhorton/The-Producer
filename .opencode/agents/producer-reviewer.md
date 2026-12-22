@@ -58,17 +58,30 @@ permissions:
   - action: shell
     resource: "gh pr diff *"
     effect: allow
+  # Override inherited Build allowances for commands with unconfined output.
   - action: shell
     resource: "godot --headless *"
-    effect: allow
+    effect: deny
   - action: shell
     resource: "godot --path *"
-    effect: allow
+    effect: deny
   - action: shell
     resource: "python3 -m unittest *"
-    effect: allow
+    effect: deny
   - action: shell
     resource: "python3 -m py_compile *"
+    effect: deny
+  - action: shell
+    resource: "python3 -I -B .godot/reviewer/review_check.py import"
+    effect: allow
+  - action: shell
+    resource: "python3 -I -B .godot/reviewer/review_check.py godot *"
+    effect: allow
+  - action: shell
+    resource: "python3 -I -B .godot/reviewer/review_check.py menu-gui"
+    effect: allow
+  - action: shell
+    resource: "python3 -I -B .godot/reviewer/review_check.py python"
     effect: allow
   # Reviewer cannot create commits, push, mutate PRs or merge.
   - action: shell
@@ -115,7 +128,7 @@ Verify the PR has a **Human Testing** section with actual reproducible acceptanc
 
 Start in a **fresh session** without the Developer's conversational context. Read `AGENTS.md`, the approved issue, relevant requirements, ADRs, and the **actual diff/code**, not just the Developer's summary. If available and permitted, run the relevant tests and report their exact outputs.
 
-**Godot runtime/GUI verification:** In a fresh review checkout, after the individual worktree and exact-HEAD checks, run `godot --headless --path game --editor --import --quit` as one shell invocation before any Godot runtime or GUI check. Check the exit status and Godot output for errors (including `ERROR:` and `SCRIPT ERROR:` even on exit 0). Check that the tracked tree remains clean, then independently run the relevant focused and regression checks and GUI walkthrough as appropriate. Verify the tracked tree and exact SHA again after verification. Skip import for reviews that do not need Godot runtime or GUI checks.
+**Test subprocesses:** After the individual worktree and exact-HEAD checks, use the host-staged launcher. Run `python3 -I -B .godot/reviewer/review_check.py python` for Python tests. In a fresh checkout requiring Godot runtime or GUI verification, first run `python3 -I -B .godot/reviewer/review_check.py import`. Check the exit status and Godot output for errors (including `ERROR:` and `SCRIPT ERROR:` even on exit 0), and check that the tracked tree remains clean. Then run `python3 -I -B .godot/reviewer/review_check.py godot TEST_NAME` (the basename of a tracked `game/tests/*.gd` test, without `.gd`) or `python3 -I -B .godot/reviewer/review_check.py menu-gui` on an available display. Verify the tracked tree and exact SHA again after verification. Skip import when Godot runtime and GUI checks are unnecessary. Use one command per call; never use bare Godot or Python test commands. See the residual limits in [Reviewer test initialization](../../docs/agent-orchestration.md#reviewer-test-initialization).
 
 If import errors, tracked changes, permission denial, or another essential blocker prevents verification, preserve the evidence and stop the affected checks without automatic retry or a claimed pass. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`.
 
