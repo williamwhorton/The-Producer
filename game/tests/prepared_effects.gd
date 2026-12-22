@@ -224,11 +224,12 @@ func _run(scenario: Dictionary, setting: Runtime.Temperature, fast: bool) -> Arr
 	var clock := _clock()
 	var runtime := Runtime.new(cast, clock, MOTIVES, {}, {SKEPTIC: 9},
 			scenario.parameters.required_exit_id, PREPARATIONS)
-	# Keep the non-witness in the Study for both controlled ring exposures.
-	var non_witness: Dictionary = runtime._actors[B]
-	non_witness.activity = &"rest"
-	non_witness.ordinary = {"phase": Runtime.OrdinaryPhase.SUSTAIN, "target": non_witness.cell,
-		"remaining": 6, "holds_book": false}
+	# Hold initial exposure constant through the first ring. Cue-driven
+	# interruption and appraisal still run normally for both witnesses.
+	for actor: Dictionary in runtime._actors.values():
+		actor.activity = &"rest"
+		actor.ordinary = {"phase": Runtime.OrdinaryPhase.SUSTAIN, "target": actor.cell,
+			"remaining": 6, "holds_book": false}
 	var start: Vector3i = scenario.parameters.navigation_example_start
 	var exit_id: StringName = scenario.parameters.required_exit_id
 	var preview_before := Preview.floor_plan(true, start, exit_id)

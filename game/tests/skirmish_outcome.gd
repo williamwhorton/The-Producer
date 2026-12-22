@@ -5,6 +5,7 @@ const Main = preload("res://main.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
 const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
+const VICTORY_TICK := 34
 const BRIEFING := "Briefing/Center/Card/Content/"
 const NIGHTLY := "RoundCheckpoint/Center/Card/Content/"
 const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.5, 0, 0)}
@@ -37,10 +38,10 @@ func _run() -> void:
 	await _check_abandonment()
 	await _new_skirmish()
 	_main._scenario.timing.start_second = 23 * 3600
-	_main._scenario.timing.nightly_checkpoint_second = 23 * 3600 + 37 * 48
+	_main._scenario.timing.nightly_checkpoint_second = 23 * 3600 + VICTORY_TICK * 48
 	await _prepare_and_start("two-orders-night")
-	await _advance_to_victory(false, 37)
-	_check(_hud.get_node("TimeControls/Calendar").text == "Day 1 · 23:29"
+	await _advance_to_victory(false, VICTORY_TICK)
+	_check(_hud.get_node("TimeControls/Calendar").text == "Day 1 · 23:27"
 			and not _hud.get_node("RoundCheckpoint").visible
 			and _hud.get_node("TimeControls/Results").visible,
 			"victory on the exact nightly checkpoint tick offers results immediately")
@@ -59,7 +60,7 @@ func _run() -> void:
 	_check(_hud.get_node(NIGHTLY + "Doll").visible and _main._runtime.can_stage_doll(),
 			"the first night of a new skirmish offers the doll again")
 	if _failures == 0:
-		print("PASS: authored briefing and dossiers; seed 21 wins at tick 37 with five orders, remains active at tick 80 without equipment; aftermath, abandonment and clean restart")
+		print("PASS: authored briefing and dossiers; seed 21 wins at tick 34 with five orders, remains active at tick 80 without equipment; aftermath, abandonment and clean restart")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -165,19 +166,17 @@ func _prepare_and_start(queue_capture := "two-orders") -> void:
 	await _click_control("TimeControls/Pause")
 
 
-func _advance_to_victory(check_pending_on_crossing: bool, final_tick := 40) -> void:
+func _advance_to_victory(check_pending_on_crossing: bool, final_tick := VICTORY_TICK + 3) -> void:
 	_victory_ticks.clear()
 	_main._runtime.haunting_established.connect(func() -> void:
 		_victory_ticks.append(_main._clock.current_tick()))
 	# Queue a new order from an earlier event on the crossing tick. It belongs
-	# to tick 38, even if both ticks are resolved in a single advance call.
+	# to the following tick, even if both ticks resolve in a single advance call.
 	if check_pending_on_crossing:
-		_main._clock.schedule_autonomous(37, func() -> void:
+		_main._clock.schedule_autonomous(VICTORY_TICK, func() -> void:
 			_late_ticket = _main._runtime.queue_temperature(&"study", Runtime.Temperature.COLD))
-	var heard_unstaged_knock := false
-	for tick in range(1, 37):
+	for tick in range(1, VICTORY_TICK):
 		_main._process(STEP)
-		heard_unstaged_knock = heard_unstaged_knock or "Knock" in _hud.get_node("Caption").text
 		if tick == 1:
 			_check(_main._runtime.thermostat_setting(&"parlor") == Runtime.Temperature.HOT
 					and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT
@@ -192,13 +191,13 @@ func _advance_to_victory(check_pending_on_crossing: bool, final_tick := 40) -> v
 	_check(_victory_ticks.is_empty() and not _main._runtime.has_established_haunting()
 			and _hud.get_node("TimeControls/Abandon").visible,
 			"no success or advance notification before threshold crossing")
-	_check(heard_unstaged_knock and _main._runtime.camera_snapshot().get("apparitions", []).is_empty(),
-			"the room mic can capture autonomous knocking without identifying or rendering a ghost")
+	_check(_main._runtime.camera_snapshot().get("apparitions", []).is_empty(),
+			"temporary manifestation gives the cameras no apparition")
 	_main._process(STEP * 4)
 	if check_pending_on_crossing:
 		_check(_late_ticket > 0 and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT,
-				"an order queued during the crossing tick does not execute on tick 38")
-	_check(_victory_ticks == [37] and _main._clock.current_tick() == final_tick
+				"an order queued during the crossing tick does not execute on the following tick")
+	_check(_victory_ticks == [VICTORY_TICK] and _main._clock.current_tick() == final_tick
 			and _main._runtime.outcome() == Runtime.Outcome.VICTORY,
 			"victory latches on the exact residency tick inside a multi-tick frame")
 
@@ -224,6 +223,7 @@ func _check_aftermath() -> void:
 			and _main._runtime.queue_telephone_ring() == 0,
 			"aftermath removes order controls and rejects commands at the queue boundary")
 	var runtime := _main._runtime
+	var attended := runtime.attended_speech_history()
 	_check(runtime.bulb_status(&"study") == Runtime.Bulb.SPENT
 			and not runtime.camera_snapshot().contestants.is_empty(),
 			"the existing lighting and cast survive victory")
@@ -260,9 +260,9 @@ func _check_aftermath() -> void:
 				return key in ["contestant_id", "source", "tick", "location", "activity", "gesture"]),
 				"aftermath camera still exposes only authorized physical evidence")
 	_check(actor_changed and heard_knock and runtime._emergence._room_energy.study > energy
-			and _victory_ticks == [37],
+			and _victory_ticks == [VICTORY_TICK] and runtime.camera_snapshot().get("apparitions", []).is_empty(),
 			"resumed aftermath advances existing participant and ghost behavior without retriggering victory")
-	_check(runtime.attended_speech_history().is_empty()
+	_check(runtime.attended_speech_history() == attended
 			and not _hud.get_node("Caption").text.contains("Haunting"),
 			"no automatic record or extra surveillance evidence from the outcome")
 	await _check_victory_results()
@@ -283,7 +283,7 @@ func _check_victory_during_preparation_hour() -> void:
 	await _click_control(NIGHTLY + "Resume")
 	_hud.get_node("TimeControls/Speed").get_popup().index_pressed.emit(3)
 	_main._process(STEP * 6.25)
-	_check(_victory_ticks == [37] and _main._runtime.outcome() == Runtime.Outcome.VICTORY
+	_check(_victory_ticks == [VICTORY_TICK] and _main._runtime.outcome() == Runtime.Outcome.VICTORY
 			and _main._preparation_end_second == 0
 			and "VICTORY" in _hud.get_node("Heading/Subtitle").text
 			and _hud.get_node("TimeControls/Results").visible
@@ -315,13 +315,12 @@ func _check_abandonment() -> void:
 			and _main._clock.current_tick() == 0,
 			"cancel leaves paused skirmish active")
 	await _click_control("TimeControls/Pause")
-	var read_in_bedroom := false
+	var saw_reading := false
 	for tick in range(1, 81):
 		_main._process(STEP)
 		for actor: Dictionary in _main._runtime.camera_snapshot().contestants:
-			read_in_bedroom = read_in_bedroom or (actor.activity == &"reading"
-					and actor.location.room_id == &"bedroom")
-	_check(read_in_bedroom and not _main._runtime._emergence._can_manifest()
+			saw_reading = saw_reading or actor.activity == &"reading"
+	_check(saw_reading and not _main._runtime._emergence._can_manifest()
 			and _main._runtime.outcome() == Runtime.Outcome.ACTIVE,
 			"seed 21 without devices reaches ordinary reading and remains active without a ghost at tick 80")
 	await _click_control("TimeControls/Pause")

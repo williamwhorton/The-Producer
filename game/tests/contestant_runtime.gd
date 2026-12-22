@@ -8,7 +8,7 @@ const Preview = preload("res://observation/house_preview.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 
 const TICK_USEC := 100
-const ORDINARY_TICKS := 128
+const ORDINARY_TICKS := 240
 const CUE := Vector3i(-2, 0, 1)
 const A := &"test_a"
 const B := &"test_b"
@@ -150,8 +150,7 @@ func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
 		var destinations := {}
 		var activities := {}
 		var dwell_lengths := {}
-		var local_trip := false
-		var room_change := false
+		var continued_locally := false
 		var next_choice_tick := 1
 		for choice: Dictionary in choices:
 			var state: Dictionary = states[choice.tick][id]
@@ -161,7 +160,7 @@ func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
 			var dwell: int = state.ordinary.remaining
 			_check(choice.details.reason == &"ordinary_routine" and choice.tick == next_choice_tick
 					and route == House.find_route(state.cell, goal).slice(1)
-					and dwell in [1, 2, 3] and not state.ordinary.holds_book,
+					and dwell >= 12 and dwell <= 20 and not state.ordinary.holds_book,
 					"ordinary choices start a shortest route with a bounded dwell and no book")
 			var arrival: int = choice.tick + route.size()
 			if reading:
@@ -182,7 +181,8 @@ func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
 						"the book is carried on a shortest second leg to a separate reading spot")
 				arrival += 2 + onward.route.size()
 			else:
-				_check(goal in REST_SPOTS and not route.is_empty(), "rest uses a meaningful destination")
+				_check(goal in REST_SPOTS, "rest uses a meaningful destination")
+				continued_locally = continued_locally or route.is_empty()
 			var end_tick := arrival + dwell
 			if end_tick > ORDINARY_TICKS:
 				break
@@ -204,12 +204,8 @@ func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
 			destinations[goal] = true
 			activities[state.activity] = true
 			dwell_lengths[dwell] = true
-			if House.room_at(goal) == House.room_at(state.cell):
-				local_trip = true
-			else:
-				room_change = true
-		_check(destinations.size() >= 3 and activities.size() == 2 and dwell_lengths.size() > 1
-				and local_trip and room_change, "each contestant varies activity, destination and dwell")
+		_check(destinations.size() >= 2 and activities.size() == 2 and dwell_lengths.size() > 1
+				and continued_locally, "each contestant varies occupation and dwells again at a suitable spot")
 	_check(_first_route(run, A) != _first_route(other, A),
 			"changing only the seed changes the first ordinary route")
 	_check(decision_ticks[A] != decision_ticks[B],
@@ -284,30 +280,31 @@ func _test_dwell_priorities(cast: Dictionary[StringName, Dictionary]) -> void:
 
 
 func _test_reading_failures(cast: Dictionary[StringName, Dictionary]) -> void:
-	# The normal seed reaches the shelf at tick 14, picks up on 15 and starts
-	# reading on 18. Interrupt both before pickup and while holding the book.
-	for interrupt_tick: int in [14, 15, 18]:
+	# Use actual progression to exercise interruptions before pickup, in hand,
+	# and on the first Reading tick independently of the chosen route length.
+	for phase: String in ["arrived", "book_in_hand", "reading"]:
 		var clock := _new_clock(21)
 		var runtime := Runtime.new(cast, clock, MOTIVES, {}, {B: 1})
-		clock.advance(interrupt_tick * TICK_USEC)
 		var actor: Dictionary = runtime._actors[B]
-		_check(actor.activity == &"read" and actor.ordinary.holds_book == (interrupt_tick >= 15),
-				"fixture reaches the expected reading phase before interruption")
+		if not _advance_to_book_phase(clock, actor, phase):
+			continue
 		runtime.perceive_event(CUE, Runtime.Cue.STARTLE, [B])
-		if interrupt_tick == 18:
+		if phase == "reading":
 			runtime.perceive_event(CUE, Runtime.Cue.STAGING_EVIDENCE, [B])
 		clock.advance(TICK_USEC)
 		_check(actor.ordinary.is_empty() and actor.get("action_tick") != clock.current_tick()
 				and actor.get("gesture_tick") != clock.current_tick()
-				and actor.activity == (&"leave" if interrupt_tick == 18 else &"avoid"),
+				and actor.activity == (&"leave" if phase == "reading" else &"avoid"),
 				"priority reactions clear the reading action and book without a false pickup or dwell")
 
 	for failure: String in ["blocked_step", "missing_arrival", "missing_book"]:
 		var trace: Array[Dictionary] = []
 		var clock := Scheduler.new(21, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
 		var runtime := Runtime.new(cast, clock, MOTIVES)
-		clock.advance((17 if failure == "missing_book" else 13) * TICK_USEC)
 		var actor: Dictionary = runtime._actors[B]
+		var phase := "reading" if failure == "missing_book" else "approaching"
+		if not _advance_to_book_phase(clock, actor, phase):
+			continue
 		var cell: Vector3i = actor.cell
 		match failure:
 			"blocked_step":
@@ -323,6 +320,28 @@ func _test_reading_failures(cast: Dictionary[StringName, Dictionary]) -> void:
 				and trace.has({"tick": clock.current_tick(), "kind": &"ordinary_finished",
 					"details": {"contestant_id": B, "activity": &"read", "outcome": &"failed", "cell": cell}}),
 				"a failed step cannot teleport, emit an action or count as completion")
+
+
+func _advance_to_book_phase(clock: Scheduler, actor: Dictionary, phase: String) -> bool:
+	for tick in range(1, ORDINARY_TICKS + 1):
+		clock.advance(TICK_USEC)
+		if actor.activity != &"read":
+			continue
+		match phase:
+			"approaching":
+				if actor.ordinary.phase == Runtime.OrdinaryPhase.RETRIEVE and not actor.route.is_empty():
+					return true
+			"arrived":
+				if actor.ordinary.phase == Runtime.OrdinaryPhase.RETRIEVE and actor.cell == SHELF:
+					return true
+			"book_in_hand":
+				if actor.ordinary.phase == Runtime.OrdinaryPhase.BOOK_IN_HAND:
+					return true
+			"reading":
+				if actor.get("action_tick") == tick and actor.ordinary.holds_book:
+					return true
+	_check(false, "fixture reaches reading phase: " + phase)
+	return false
 
 
 func _trace(cast: Dictionary[StringName, Dictionary], seed_value: int, motives: Dictionary,

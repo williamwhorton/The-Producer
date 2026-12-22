@@ -113,7 +113,7 @@ func _check_bulb_loadout() -> void:
 	_main._confirm_action(&"thermostat")
 	_check(_main._pending_orders.is_empty(), "unprepared and setup-only actions cannot be ordered")
 	var creak := false
-	for i in 30:
+	for i in 120:
 		_main._process(STEP)
 		if "Creak" in _caption.text:
 			creak = true

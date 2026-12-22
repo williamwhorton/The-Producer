@@ -21,6 +21,7 @@ func _run() -> void:
 	await _check_queues_and_next_day(scene)
 	await _check_minor_change(scene)
 	await _check_attended_dialogue(scene)
+	await _check_occupation_continuity(scene)
 	if _failures == 0:
 		print("PASS: exact nightly pause, zero or one persistent change, ordinary window ticks, retained orders and focus, consecutive rounds and attended-only history")
 	quit(0 if _failures == 0 else 1)
@@ -196,17 +197,17 @@ func _check_minor_change(scene: PackedScene) -> void:
 
 
 func _check_attended_dialogue(scene: PackedScene) -> void:
-	var main := _start(scene, CHECKPOINT - 18 * 48)
+	var main := _start(scene, CHECKPOINT - 10 * 48)
 	var hud := main.get_node("HouseHUD")
 	main._select_target(&"parlor", &"room", Vector3.ZERO)
 	main._confirm_action(&"ring")
 	hud.get_node("TimeControls/Pause").button_pressed = false
-	main._process(8.5)
+	main._process(4.5)
 	_check(main._runtime.attended_speech_history().is_empty(),
 			"Parlor hears the ring but misses the first spoken fragment in Study")
 	main._select_target(&"study", &"room", Vector3.ZERO)
 	main._process(3.0)
-	_check(hud.get_node("RoundCheckpoint").visible and main._clock.current_tick() == 18,
+	_check(hud.get_node("RoundCheckpoint").visible and main._clock.current_tick() == 10,
 			"the checkpoint includes authorized observations from its final tick")
 	await _screenshot("round-end")
 	await _click(hud.get_node(PANEL + "History"))
@@ -214,6 +215,47 @@ func _check_attended_dialogue(scene: PackedScene) -> void:
 	_check(records.visible and records.text == "Day 1 · 02:00 · Room mic\nStudy: It was in the Parlor.",
 			"only the attended fragment appears, without the missed words, ring log or hidden cause")
 	await _screenshot("attended-dialogue")
+	main.free()
+
+
+func _check_occupation_continuity(scene: PackedScene) -> void:
+	var main := _start(scene, CHECKPOINT - 54 * 48)
+	var hud := main.get_node("HouseHUD")
+	var runtime := main._runtime
+	var mara: Dictionary = runtime._actors[&"test_a"]
+	# Darkness alone does not force rest at the first decision.
+	hud.get_node("TimeControls/Pause").button_pressed = false
+	main._process(0.5)
+	_check(not mara.ordinary.get("night_rest", false), "a fresh participant follows an ordinary routine after dark")
+	for tick in range(2, 54):
+		main._process(0.5)
+	var remaining: int = mara.ordinary.get("remaining", 0)
+	_check(mara.ordinary.get("night_rest", false) and mara.get("action_tick") == 53 and remaining > 1,
+			"quiet, tired Mara is visibly resting before the nightly checkpoint")
+	await _screenshot("rest-before-checkpoint", "183")
+	runtime.perceive_event(mara.cell, Runtime.Cue.FLOORBOARD_CREAK, [&"test_a"])
+	main._process(10.0)
+	_check(main._clock.current_tick() == 54 and hud.get_node("RoundCheckpoint").visible
+			and mara.ordinary.get("remaining") == remaining - 1 and mara.get("action_tick") == 54,
+			"an ambient creak does not interrupt rest on the boundary tick")
+	var frozen := runtime._actors.duplicate(true)
+	main._process(400.0)
+	await _click(hud.get_node(PANEL + "Continue"))
+	main._process(400.0)
+	_check(runtime._actors == frozen and main._clock.current_tick() == 54,
+			"deliberation and selecting nighttime preparation preserve the entire in-progress routine")
+	await _click(hud.get_node(PANEL + "Resume"))
+	main._process(0.5)
+	_check(mara.ordinary.get("remaining") == remaining - 2 and mara.get("action_tick") == 55,
+			"rest continues from exactly the same progress after the checkpoint")
+	await _screenshot("rest-after-checkpoint", "183")
+	main._select_target(&"parlor", &"room", Vector3.ZERO)
+	main._confirm_action(&"ring")
+	main._process(0.5)
+	_check(mara.activity == &"avoid" and mara.ordinary.is_empty() and mara.get("action_tick") == 55,
+			"a witnessed ring after resumption supersedes rest at the next decision")
+	main._process(0.5)
+	await _screenshot("rest-interrupted", "183")
 	main.free()
 
 
@@ -229,10 +271,10 @@ func _click(button: Button) -> void:
 	await process_frame
 
 
-func _screenshot(label: String) -> void:
+func _screenshot(label: String, issue := "184") -> void:
 	if "--screenshots" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
-		var path := "res://.godot/issue-184-%s.png" % label
+		var path := "res://.godot/issue-%s-%s.png" % [issue, label]
 		_check(root.get_texture().get_image().save_png(path) == OK, "saved " + path)
 
 

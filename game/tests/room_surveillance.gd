@@ -116,7 +116,7 @@ func _run() -> void:
 	# The ordinary autonomous route is allowed to cross into the other room;
 	# mic focus is a remembered room, never bound to a contestant reference.
 	var crossed := false
-	for i in range(36):
+	for i in range(120):
 		_main._process(STEP)
 		for marker: Dictionary in _main._runtime.camera_snapshot().contestants:
 			if marker.contestant_id == &"test_a" and marker.location.room_id == STUDY:

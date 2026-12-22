@@ -4,6 +4,7 @@ extends RefCounted
 signal haunting_established
 
 const Scheduler = preload("res://simulation/event_scheduler.gd")
+const Calendar = preload("res://simulation/scenario_calendar.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
 const SupernaturalEmergence = preload("res://simulation/supernatural_emergence.gd")
@@ -28,7 +29,13 @@ const _REFUGES := {
 	&"bedroom": Vector3i(-3, 0, 0), &"bathroom": Vector3i(-3, 0, 0),
 	&"reading_room": Vector3i(-3, 0, 0),
 }
-const _MAX_ORDINARY_DWELL := 3
+# Provisional routine lengths in executed activity ticks, independent of travel,
+# calendar compression and the selected playback speed.
+const _DAY_DWELL := Vector2i(12, 20)
+const _NIGHT_DWELL := Vector2i(36, 56)
+const _REST_PRESSURE_LIMIT := 60
+const _NIGHT_REST_PRESSURE := 48
+const _BEDSIDE := Vector3i(2, 0, -4)
 const _LEAD_OFFSETS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 
 # Prototype values only: no final memory capacity, psychology scale, or balance.
@@ -49,6 +56,7 @@ const _KNOCK_INTERVAL := 4
 const _WARD_TICKS := 8
 
 var _clock: Scheduler
+var _calendar: Calendar
 var _exit_id: StringName
 var _actors: Dictionary[StringName, Dictionary] = {}
 var _departed: Dictionary[StringName, Dictionary] = {}
@@ -74,8 +82,9 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 		exit_id: StringName = &"front", preparations: Dictionary = {},
 		observations: ObservationProjector = null, additional_reading_spots: Array[Vector3i] = [],
 		anchor_threshold: int = DEFAULT_ANCHOR_THRESHOLD,
-		natural_floorboards: Array[Vector3i] = []) -> void:
+		natural_floorboards: Array[Vector3i] = [], calendar: Calendar = null) -> void:
 	_clock = clock
+	_calendar = calendar
 	_exit_id = exit_id
 	_observations = observations if observations != null else ObservationProjector.new([], [])
 	for spot: Vector3i in additional_reading_spots:
@@ -107,6 +116,8 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 			"trusted_contacts": trusted_contacts.get(id, []).duplicate(),
 			"pending_cue": null,
 			"ordinary": {},
+			"last_occupation": &"",
+			"rest_pressure": 0,
 			"activity": &"",
 			"route": [] as Array[Vector3i],
 			"memory": [],
@@ -506,9 +517,11 @@ func _step() -> void:
 	var believers_by_room: Dictionary[StringName, int] = {}
 	var creaks: Array[Vector3i] = []
 	var departures: Array[StringName] = []
+	var is_night := _calendar != null and _calendar.daylight_at_tick(_clock.current_tick()) == 0.0
 	for id: StringName in _actors:
 		var actor: Dictionary = _actors[id]
 		_update_condition(actor)
+		actor.rest_pressure = mini(actor.rest_pressure + 1, _REST_PRESSURE_LIMIT)
 		# Same pre-movement occupancy as thermal exposure. Archived contestants
 		# supply neither pressure nor belief on later ticks.
 		var room := House.room_at(actor.cell)
@@ -525,7 +538,7 @@ func _step() -> void:
 				creaks.append(actor.cell)
 		else:
 			var cue: Variant = actor.pending_cue
-			var reason := _choose(id, actor)
+			var reason := _choose(id, actor, is_night)
 			if reason != &"":
 				_clock._trace(&"decision", {"contestant_id": id, "activity": actor.activity,
 					"reason": reason, "cue": cue, "route": actor.route, "motive": actor.motive,
@@ -579,7 +592,7 @@ func _move_one_cell(actor: Dictionary) -> bool:
 	return true
 
 
-func _choose(id: StringName, actor: Dictionary) -> StringName:
+func _choose(id: StringName, actor: Dictionary, is_night: bool) -> StringName:
 	var start: Vector3i = actor.cell
 	# Distrust can outweigh the reason to stay. Chronic pressure can tip a
 	# close choice, but a startle alone still only prompts a cue reaction.
@@ -627,54 +640,77 @@ func _choose(id: StringName, actor: Dictionary) -> StringName:
 	if _choose_speech(id, House.room_at(start)):
 		return &"share_evidence"
 
+	# A stationary participant can show discomfort during a long rest as well
+	# as at a break. Avoid repeating the same gesture on every dwell tick.
+	if actor.thermal_load == _THERMAL_LIMIT and actor.thermal_baseline == _THERMAL_LIMIT:
+		var setting: Temperature = _temperatures[House.room_at(start)]
+		var gesture := &"fans_self" if setting == Temperature.HOT else &"rubs_arms"
+		if actor.ordinary.is_empty() or (actor.activity == &"rest" and actor.get("visible_gesture") != gesture):
+			_show_gesture(actor, gesture)
 	# As with cue reactions, finish the current travel leg before reconsidering.
 	# A pending priority action can supersede retrieval, the next leg, or a dwell.
 	if not actor.ordinary.is_empty():
-		if actor.ordinary.phase == OrdinaryPhase.BOOK_IN_HAND:
+		if actor.ordinary.get("night_rest", false) and actor.stress > 0:
+			_finish_ordinary(id, actor, &"interrupted")
+		elif actor.ordinary.phase == OrdinaryPhase.BOOK_IN_HAND:
 			_choose_reading_destination(id, actor)
 		else:
 			_perform_ordinary(id, actor)
 		return &""
-	# A contestant at an ordinary activity break can visibly respond to
-	# sustained discomfort. Passing through a room or choosing a more urgent
-	# activity need not produce a gesture.
-	if actor.thermal_load == _THERMAL_LIMIT and actor.thermal_baseline == _THERMAL_LIMIT:
-		var setting: Temperature = _temperatures[House.room_at(start)]
-		_show_gesture(actor, &"fans_self" if setting == Temperature.HOT else &"rubs_arms")
-	return &"ordinary_routine" if _choose_ordinary(actor) else &""
+	return &"ordinary_routine" if _choose_ordinary(actor, is_night) else &""
 
 
 func _routes_to(start: Vector3i, spots: Array) -> Array[Array]:
 	var routes: Array[Array] = []
 	for goal: Vector3i in spots:
-		if goal == start:
-			continue
 		var route := House.find_route(start, goal)
 		if not route.is_empty():
 			routes.append(route)
 	return routes
 
 
-func _choose_ordinary(actor: Dictionary) -> bool:
+func _choose_ordinary(actor: Dictionary, is_night: bool) -> bool:
 	var start: Vector3i = actor.cell
-	var rest_routes := _routes_to(start, _REST_SPOTS)
-	var shelf_route := House.find_route(start, _BOOKSHELF_ACCESS)
-	var can_read := not shelf_route.is_empty() and not _routes_to(_BOOKSHELF_ACCESS, _reading_spots).is_empty()
-	# Weight reading comparably to the rest choices when both legs are viable.
-	var choices := rest_routes.size() + (_reading_spots.size() if can_read else 0)
-	if choices == 0:
+	var route: Array[Vector3i] = []
+	var night_rest: bool = is_night and actor.rest_pressure >= _NIGHT_REST_PRESSURE \
+			and actor.fear == 0 and actor.stress == 0
+	if night_rest:
+		var comfortable_spots := (_REST_SPOTS + [_BEDSIDE]).filter(func(spot: Vector3i) -> bool:
+			return _temperatures.get(House.room_at(spot), Temperature.COMFORTABLE) == Temperature.COMFORTABLE)
+		route = _nearest_rest_route(start, comfortable_spots)
+		night_rest = not route.is_empty()
+	var reading := false
+	if not night_rest:
+		# A completed book occupation makes another shelf trip less useful than
+		# taking a break. An interrupted one remains an available choice.
+		var shelf_route := House.find_route(start, _BOOKSHELF_ACCESS)
+		var rest_route := _nearest_rest_route(start, _REST_SPOTS)
+		if not shelf_route.is_empty() and (rest_route.is_empty() or (
+				actor.last_occupation != &"read" and _clock.draw_int(0, 2) == 0)):
+			reading = true
+			route = shelf_route
+		else:
+			route = rest_route
+	if route.is_empty():
 		return false
-	var choice := _clock.draw_int(0, choices - 1)
-	var reading := choice >= rest_routes.size()
-	var route: Array[Vector3i] = shelf_route if reading else rest_routes[choice]
+	var dwell := _NIGHT_DWELL if night_rest else _DAY_DWELL
 	actor.ordinary = {
 		"target": route.back(),
 		"phase": OrdinaryPhase.RETRIEVE if reading else OrdinaryPhase.SUSTAIN,
-		"remaining": _clock.draw_int(1, _MAX_ORDINARY_DWELL),
+		"remaining": _clock.draw_int(dwell.x, dwell.y),
 		"holds_book": false,
+		"night_rest": night_rest,
 	}
 	_begin(actor, &"read" if reading else &"rest", route)
 	return true
+
+
+func _nearest_rest_route(start: Vector3i, spots: Array) -> Array[Vector3i]:
+	var best: Array[Vector3i] = []
+	for route: Array[Vector3i] in _routes_to(start, spots):
+		if best.is_empty() or route.size() < best.size():
+			best = route
+	return best
 
 
 func _choose_reading_destination(id: StringName, actor: Dictionary) -> void:
@@ -682,7 +718,12 @@ func _choose_reading_destination(id: StringName, actor: Dictionary) -> void:
 	if routes.is_empty():
 		_finish_ordinary(id, actor, &"failed")
 		return
-	var route: Array[Vector3i] = routes[_clock.draw_int(0, routes.size() - 1)]
+	# Favor staying near the shelf, while leaving a quiet reading destination
+	# elsewhere in the house viable. The participant is already carrying a book.
+	var local := routes.filter(func(route: Array) -> bool:
+		return House.room_at(route.back()) == House.room_at(actor.cell))
+	var choices := routes + local + local
+	var route: Array[Vector3i] = choices[_clock.draw_int(0, choices.size() - 1)]
 	actor.ordinary.target = route.back()
 	actor.ordinary.phase = OrdinaryPhase.SUSTAIN
 	_clock._trace(&"reading_destination", {"contestant_id": id, "route": route})
@@ -707,6 +748,8 @@ func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 		return
 	actor["visible_action"] = &"reading" if actor.activity == &"read" else &"resting"
 	actor["action_tick"] = _clock.current_tick()
+	if action.get("night_rest", false):
+		actor.rest_pressure = maxi(0, actor.rest_pressure - 3)
 	action.remaining -= 1
 	if action.remaining == 0:
 		_finish_ordinary(id, actor, &"completed")
@@ -717,6 +760,8 @@ func _finish_ordinary(id: StringName, actor: Dictionary, outcome: StringName) ->
 		return
 	_clock._trace(&"ordinary_finished", {"contestant_id": id, "activity": actor.activity,
 		"outcome": outcome, "cell": actor.cell})
+	if outcome == &"completed":
+		actor.last_occupation = actor.activity
 	# A fetched book is set down where the activity ends. This slice does not
 	# track loose props or deplete the shelf's supply.
 	actor.ordinary = {}

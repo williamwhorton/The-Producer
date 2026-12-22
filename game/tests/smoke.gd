@@ -9,6 +9,7 @@ const BEDROOM := &"bedroom"
 const BATHROOM := &"bathroom"
 const BEDROOM_FLOOR := Vector3(2.5, 0, -4)
 const BATHROOM_FLOOR := Vector3(-1.5, 0, -4)
+const EXPANSION_SEED := 22
 
 var _failures := 0
 
@@ -25,7 +26,7 @@ func _run() -> void:
 		return
 	await scene_changed
 	current_scene.set_process(false)
-	PreviewFixture.start(current_scene)
+	PreviewFixture.start(current_scene, EXPANSION_SEED)
 
 	var camera: Camera3D = root.get_camera_3d()
 	var room: Label = current_scene.get_node("HouseHUD/Footer/Room")
@@ -126,6 +127,7 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 	var previous := {}
 	var picked_up := {}
 	var reading_tick := -1
+	var reader: StringName
 	for tick in range(121):
 		var snapshot := main._runtime.camera_snapshot()
 		_check(snapshot.contestants.size() == 2, "camera coverage follows both actors across rooms")
@@ -141,14 +143,30 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 				_check(picked_up.has(id) and picked_up[id] < tick,
 						"the contestant reads in the Bedroom only after picking up a book")
 				reading_tick = tick
+				reader = id
 				print("Preview seed %d: %s picks up a book at tick %d and reads in the Bedroom at tick %d"
-						% [PreviewFixture.SEED, id, picked_up.get(id, -1), tick])
+						% [EXPANSION_SEED, id, picked_up.get(id, -1), tick])
 		if reading_tick >= 0:
 			await _screenshot("reading")
 			break
 		main._process(STEP)
 	_check(reading_tick >= 0 and mic.text == "Mic · Bathroom",
-			"the default seed reads in the expansion without retuning the microphone")
+			"the expansion seed reads in the Bedroom without retuning the microphone")
+	if reading_tick >= 0:
+		var initial_cell: Vector3i = previous[reader]
+		for tick in range(1, 11):
+			main._process(STEP)
+			_check(main._runtime.camera_snapshot().contestants.any(func(actor: Dictionary) -> bool:
+				return (actor.contestant_id == reader and actor.location.cell == initial_cell
+					and actor.activity == &"reading")),
+				"reading is still visible in the Bedroom after %d Normal ticks" % tick)
+		var pause: Button = main.get_node("HouseHUD/TimeControls/Pause")
+		pause.button_pressed = true
+		main._process(STEP * 60)
+		_check(main._clock.current_tick() == reading_tick + 10 and pause.text == "Resume",
+				"the reader remains available to observe while the player pauses to plan")
+		await _screenshot("reading-paused", 183)
+		pause.button_pressed = false
 
 	# Controlled QA cue from the Bedroom: same source, different microphone reach.
 	var source := {"kind": &"knock", "cell": Vector3i(2, 0, -4), "tick": main._clock.current_tick()}

@@ -11,8 +11,8 @@ const PREPARATIONS := {
 }
 
 
-static func start(main: Main) -> void:
-	main._scenario_seed = SEED
+static func start(main: Main, seed_value := SEED) -> void:
+	main._scenario_seed = seed_value
 	for effect: StringName in [&"floorboards", &"thermostat", &"phone", &"bulb"]:
 		main._preparations.set_prepared(effect, &"parlor", true)
 	if main._preparations.runtime_setup() != PREPARATIONS:
