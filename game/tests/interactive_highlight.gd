@@ -36,9 +36,9 @@ func _run() -> void:
 	await _key(KEY_H, true, true)
 	_check(bulb.material_overlay != null and phone.material_overlay != null,
 			"toggle survives release and key repeat; both sites are selectable in prep")
+	await _click_button(hud.get_node("PreparationControls/Bulb"))
 	await _click(world.screen_anchor(bulb.global_position))
-	await _click_button(confirm)
-	_check(main._preparations.is_prepared(&"bulb", &"parlor"), "normal fixture selection prepares the bulb")
+	_check(main._preparations.is_prepared(&"bulb", &"parlor"), "select then click prepares the fixture")
 	await _click_button(hud.get_node("PreparationControls/Start"))
 	_check(bulb.material_overlay != null and phone.material_overlay == null
 			and mic.text == "Mic off" and not context.visible and not main._paused,

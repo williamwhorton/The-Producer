@@ -74,7 +74,7 @@ var _ward_until_tick := 0
 var _speech_actions: Dictionary[StringName, Dictionary] = {}
 var _outcome := Outcome.ACTIVE
 var _doll_hook: StringName
-var _doll_staged := false
+var _doll_placement: Dictionary = {}
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -202,15 +202,23 @@ func bulb_status(room: StringName) -> Bulb:
 
 
 func can_stage_doll() -> bool:
-	return _outcome == Outcome.ACTIVE and _doll_hook != &"" and not _doll_staged
+	return _outcome == Outcome.ACTIVE and _doll_hook != &"" and _doll_placement.is_empty()
 
 
-func stage_doll() -> bool:
-	if not can_stage_doll():
+func stage_doll(placement: Dictionary) -> bool:
+	if not can_stage_doll() or placement.is_empty() \
+			or not House.supports_portable(placement.cell, placement.on_furniture):
 		return false
 	# Placement changes the environment only. Discovery is resolved on live ticks.
-	_doll_staged = true
+	_doll_placement = placement.duplicate()
 	return true
+
+
+func _near_doll(witness: Vector3i) -> bool:
+	var source: Vector3i = _doll_placement.cell
+	var offset := (source - witness).abs()
+	return offset.y == 0 and offset.x + offset.z <= 1 \
+			and House.room_at(witness) == House.room_at(source)
 
 
 func queue_temperature(room: StringName, setting: Temperature) -> int:
@@ -337,7 +345,9 @@ func present_disturbance(cell: Vector3i) -> bool:
 # recipients or producer surveillance coverage. No player-facing command
 # supplies witnesses or cue appraisals.
 func perceive_event(cell: Vector3i, cue: Cue, witnesses: Array[StringName]) -> bool:
-	if not House.is_walkable(cell) or cue not in Cue.values():
+	# A doll on top of furniture has a source cell that actors cannot stand in.
+	if (not House.is_walkable(cell) and not (
+			cue == Cue.DOLL_SEEN and House.supports_portable(cell, true))) or cue not in Cue.values():
 		return false
 	for id: StringName in witnesses:
 		if not _actors.has(id):
@@ -546,10 +556,10 @@ func _step() -> void:
 					"stay_motivation": actor.stay_motivation})
 		if actor.activity == &"leave" and actor.route.is_empty():
 			departures.append(id)
-		if _doll_staged and not actor.get("has_seen_doll", false) \
-				and actor.cell == House.DOLL_TABLE_CELL + Vector3i.BACK:
+		if not _doll_placement.is_empty() and not actor.get("has_seen_doll", false) \
+				and _near_doll(actor.cell):
 			actor["has_seen_doll"] = true
-			perceive_event(actor.cell, Cue.DOLL_SEEN, [id])
+			perceive_event(_doll_placement.cell, Cue.DOLL_SEEN, [id])
 	# Resolve footsteps after movement, while a departing contestant is still
 	# on the interior threshold. Hearing does not depend on cast iteration order.
 	for cell: Vector3i in creaks:

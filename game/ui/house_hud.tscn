@@ -77,7 +77,7 @@ text = "Continue to preparation"
 visible = false
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -440.0
+offset_left = -600.0
 offset_top = 28.0
 offset_right = -28.0
 alignment = 2
@@ -85,6 +85,10 @@ mouse_filter = 2
 
 [node name="Cast" type="MenuButton" parent="PreparationControls"]
 text = "Participant dossiers"
+
+[node name="Bulb" type="Button" parent="PreparationControls"]
+visible = false
+text = "Prepare popping bulb"
 
 [node name="Start" type="Button" parent="PreparationControls"]
 text = "Start skirmish"
@@ -356,12 +360,36 @@ selection_enabled = true
 [node name="Continue" type="Button" parent="RoundCheckpoint/Center/Card/Content"]
 text = "Continue to nightly preparation"
 
-[node name="Allowance" type="Label" parent="RoundCheckpoint/Center/Card/Content"]
+[node name="NightlyPreparation" type="PanelContainer" parent="."]
 visible = false
+offset_left = 28.0
+offset_right = 250.0
+offset_top = 105.0
+theme_override_styles/panel = SubResource("StyleBox_panel")
 
-[node name="Doll" type="CheckBox" parent="RoundCheckpoint/Center/Card/Content"]
-visible = false
+[node name="Content" type="VBoxContainer" parent="NightlyPreparation"]
+theme_override_constants/separation = 5
 
-[node name="Resume" type="Button" parent="RoundCheckpoint/Center/Card/Content"]
-visible = false
+[node name="Title" type="Label" parent="NightlyPreparation/Content"]
+text = "Nightly preparation"
+theme_override_font_sizes/font_size = 20
+
+[node name="Date" type="Label" parent="NightlyPreparation/Content"]
+autowrap_mode = 2
+
+[node name="Allowance" type="Label" parent="NightlyPreparation/Content"]
+text = "Nightly allowance: 1 minor change"
+autowrap_mode = 2
+
+[node name="Doll" type="Button" parent="NightlyPreparation/Content"]
+text = "Drag porcelain doll"
+focus_mode = 0
+
+[node name="Status" type="Label" parent="NightlyPreparation/Content"]
+autowrap_mode = 2
+
+[node name="Cancel" type="Button" parent="NightlyPreparation/Content"]
+text = "Clear proposed placement"
+
+[node name="Resume" type="Button" parent="NightlyPreparation/Content"]
 text = "Confirm and resume"

@@ -8,6 +8,7 @@ const STEP := Main.TICK_USEC / 1_000_000.0
 const VICTORY_TICK := 34
 const BRIEFING := "Briefing/Center/Card/Content/"
 const NIGHTLY := "RoundCheckpoint/Center/Card/Content/"
+const PREP := "NightlyPreparation/Content/"
 const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.5, 0, 0)}
 
 var _main: Main
@@ -57,7 +58,7 @@ func _run() -> void:
 	await _click_control("PreparationControls/Start")
 	_main._process(STEP)
 	await _click_control(NIGHTLY + "Continue")
-	_check(_hud.get_node(NIGHTLY + "Doll").visible and _main._runtime.can_stage_doll(),
+	_check(_hud.get_node(PREP + "Doll").visible and _main._runtime.can_stage_doll(),
 			"the first night of a new skirmish offers the doll again")
 	if _failures == 0:
 		print("PASS: authored briefing and dossiers; seed 21 wins at tick 34 with five orders, remains active at tick 80 without equipment; aftermath, abandonment and clean restart")
@@ -120,10 +121,13 @@ func _prepare_and_start(queue_capture := "two-orders") -> void:
 	await _enter_preparation()
 	for room: StringName in FLOOR_POINTS:
 		await _pick_room(room)
-		for action: StringName in [&"thermostat", &"floorboards", &"bulb"]:
+		for action: StringName in [&"thermostat", &"floorboards"]:
 			await _choose_action(action)
 		if room == &"parlor":
 			await _choose_action(&"phone")
+		await _click_control("PreparationControls/Bulb")
+		var bulb := Vector3(-2.5 if room == &"parlor" else 3.5, 0.96, 1.0)
+		await _click(root.get_camera_3d().unproject_position(bulb))
 	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
 		_check(false, "Start paused did not create the runtime")
@@ -279,8 +283,18 @@ func _check_victory_during_preparation_hour() -> void:
 	_check(_main._clock.current_tick() == 12 and _hud.get_node("RoundCheckpoint").visible,
 			"the established victory route can reach the checkpoint before winning")
 	await _click_control(NIGHTLY + "Continue")
-	await _click_control(NIGHTLY + "Doll")
-	await _click_control(NIGHTLY + "Resume")
+	var doll: Button = _hud.get_node(PREP + "Doll")
+	_mouse_button(doll.get_global_rect().get_center(), true)
+	var tabletop := root.get_camera_3d().unproject_position(Vector3(-2.5, 0.445, -1))
+	var motion := InputEventMouseMotion.new()
+	motion.position = tabletop
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion, true)
+	_mouse_button(tabletop, false)
+	await physics_frame
+	await physics_frame
+	_check(not _main._doll_proposal.is_empty(), "tabletop drop is proposed before the victory-window test")
+	await _click_control(PREP + "Resume")
 	_hud.get_node("TimeControls/Speed").get_popup().index_pressed.emit(3)
 	_main._process(STEP * 6.25)
 	_check(_victory_ticks == [VICTORY_TICK] and _main._runtime.outcome() == Runtime.Outcome.VICTORY

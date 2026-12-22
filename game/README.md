@@ -102,8 +102,10 @@ godot --path game -- --scenario-seed=21
 ```
 
 1. Choose **New Game**, continue from the briefing, then prepare **Creaky
-   floorboards**, **Remote thermostat** and **Popping bulb** in both the Parlor
-   and Study, plus the **Disconnected phone ringer** in the Parlor.
+   floorboards** and **Remote thermostat** in the Parlor and Study, plus the
+   **Disconnected phone ringer** in the Parlor. For each room's bulb, select
+   **Prepare popping bulb** and click the highlighted physical bulb. Repeat on
+   the same bulb to remove its preparation, or press Esc to leave targeting.
 2. Choose **Start paused** to hold at **Day 1 · 08:00** (tick 0). Using **Confirm for resume** for
    each action, queue **Set hot** in Parlor then Study, **Ring disconnected
    phone** and **Pop prepared bulb** in Parlor, then **Pop prepared bulb** in Study.
@@ -338,22 +340,32 @@ The rendered test writes `game/.godot/issue-178-day.png` and
 time. Expect warmer daylight at Day 1 · 08:00 and a cooler but readable
 house at Day 1 · 23:59.
 
-### Nightly rounds and preparation (#180, #184)
+### Nightly rounds and preparation (#180, #184, #218)
 
 An active skirmish pauses at the next configured nightly checkpoint. The
 default 08:00 start reaches **Round 1 complete** at **Day 2 · 02:00** (about
-11¼ active minutes on Normal or 5⅝ on Fast). Each subsequent round ends one
+11¼ active minutes on Normal, 5⅝ on Fast, or about 2 minutes 49 seconds on
+Very Fast). Each subsequent round ends one
 calendar day later. The round view shows the day/time and round number, with
 optional access to the same attended dialogue as live **History**.
 
 Choose **Continue to nightly preparation**. Both screens can stay open
 indefinitely with the world frozen. Rowan House offers one provisional minor
-change per night: place a porcelain doll on the Parlor table, based on Mara's
-dossier. Leave the choice unchecked to skip. Confirming a placement leaves the
-doll on the table for the rest of the skirmish. Participants can notice it
-when they pass directly in front of it; placement itself is unseen.
+change per night, and Mara's dossier makes a porcelain doll available for
+nightly placement. Hold **Drag porcelain doll** and release over a green
+preview. The doll snaps to open floor grid cells, the Parlor table or the
+Study desk. Walls, stairs, unsupported furniture, and occupied space block
+placement. Right-drag pans and scrolling zooms; use the floor selector before
+dragging, or **1 / 2** while holding the doll.
 
-**Confirm and resume** returns to the live cameras. The normal simulation runs
+Drag again to reposition the proposal, or press Esc or **Clear proposed
+placement** to discard it. Invalid or pending drops spend nothing.
+**Stage doll and resume** stages one doll for the rest of the skirmish;
+**Resume without a change** spends no slot. Participants can notice the result
+when they reach the same or a neighboring cell in that room. The placement
+itself is unseen; discovery and reactions are conditional.
+
+The normal simulation runs
 through the configured one-hour window (02:00–03:00 in Rowan House), then
 continues without another pause. The selected speed, microphone, queued orders
 and ongoing simulation persist. If a boundary falls between world ticks, the
@@ -365,9 +377,9 @@ godot --headless --path game --script res://tests/nightly_checkpoint.gd --quit-a
 godot --path game --audio-driver Dummy --single-window --script res://tests/nightly_checkpoint.gd --quit-after 1200 -- --screenshots
 ```
 
-The rendered fixture saves the round end, attended dialogue, preparation,
-staged doll, hour end, next checkpoint and unavailable repeat placement as
-`game/.godot/issue-184-*.png`.
+The rendered fixture saves checkpoint and window captures as
+`game/.godot/issue-184-*.png` and contrasting spatial drops as
+`game/.godot/issue-218-*.png`.
 
 ## Boundaries
 

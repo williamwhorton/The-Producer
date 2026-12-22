@@ -7,6 +7,7 @@ const House = preload("res://simulation/house_layout.gd")
 const CHECKPOINT := 7_200
 const CALENDAR := "TimeControls/Calendar"
 const PANEL := "RoundCheckpoint/Center/Card/Content/"
+const PREP := "NightlyPreparation/Content/"
 
 var _failures := 0
 
@@ -20,6 +21,7 @@ func _run() -> void:
 	_check_speeds(scene)
 	await _check_queues_and_next_day(scene)
 	await _check_minor_change(scene)
+	await _check_upper_floor_discovery(scene)
 	await _check_attended_dialogue(scene)
 	await _check_occupation_continuity(scene)
 	if _failures == 0:
@@ -88,11 +90,11 @@ func _check_queues_and_next_day(scene: PackedScene) -> void:
 			and runtime.thermostat_setting(&"parlor") == Runtime.Temperature.COMFORTABLE,
 			"deliberation freezes work, including orders waiting for the next tick")
 	await _click(hud.get_node(PANEL + "Continue"))
-	_check(hud.get_node(PANEL + "Title").text == "Nightly preparation"
+	_check(hud.get_node(PREP + "Title").is_visible_in_tree()
 			and not hud.get_node("PreparationControls").visible and not hud.get_node("TimeControls").visible,
 			"continue enters a separate preparation view without initial setup or live controls")
 	main._process(86_400.0)
-	await _click(hud.get_node(PANEL + "Resume"))
+	await _click(hud.get_node(PREP + "Resume"))
 	_check(main._clock.current_tick() == 0 and main._clock.tick_progress() == progress
 			and hud.get_node(CALENDAR).text == "Day 1 · 02:00" and not pause.button_pressed
 			and hud.get_node("Heading/Subtitle").text.contains("0 OF 1")
@@ -135,7 +137,8 @@ func _check_minor_change(scene: PackedScene) -> void:
 	var world := main.get_node("Dollhouse")
 	var runtime := main._runtime
 	var pause: Button = hud.get_node("TimeControls/Pause")
-	runtime._actors[&"test_a"].cell = House.DOLL_TABLE_CELL + Vector3i.BACK
+	var table_cell := House.furniture_center_cell(&"table")
+	runtime._actors[&"test_a"].cell = table_cell + Vector3i.BACK
 	main._select_target(&"parlor", &"room", Vector3.ZERO)
 	main._confirm_action(&"ring")
 	main._confirm_nightly_preparation(&"doll")
@@ -144,19 +147,50 @@ func _check_minor_change(scene: PackedScene) -> void:
 	main._confirm_nightly_preparation(&"doll")
 	_check(runtime.can_stage_doll(), "neither live play nor the round-end card can stage a doll")
 	await _click(hud.get_node(PANEL + "Continue"))
-	var doll: CheckBox = hud.get_node(PANEL + "Doll")
-	_check(doll.visible and not doll.button_pressed and doll.tooltip_text.contains("Mara Ellis")
-			and hud.get_node(PANEL + "Allowance").text.ends_with("1 minor change"),
+	var doll: Button = hud.get_node(PREP + "Doll")
+	_check(doll.visible and doll.tooltip_text.contains("Mara Ellis")
+			and hud.get_node(PREP + "Allowance").text.ends_with("1 minor change"),
 			"only the dossier-supported placement is offered at a cost of one")
 	main._confirm_nightly_preparation(&"thermostat")
 	await _click(doll)
+	_check(main._doll_proposal.is_empty(), "clicking the doll choice alone does not place it")
+	await _start_drag(doll)
+	await _drop_at(Vector3(1.5, 0.3, 1)) # Daniel's occupied cell.
+	_check(main._doll_proposal.is_empty(), "occupied position does not create a proposal")
+	await _start_drag(doll)
+	await _drop_at(Vector3(4, 0.11, 0), "invalid-wall") # Low foreground Study wall.
+	_check(main._doll_proposal.is_empty(), "wall does not create a proposal")
+	await _start_drag(doll)
+	await _drop_at(Vector3(-2.5, 0, 1))
+	_check(main._doll_proposal.get("cell") == Vector3i(-3, 0, 1), "Parlor floor supports a snapped drop")
+	await _screenshot("parlor-floor", "218")
+	await _start_drag(doll)
+	await _drop_at(Vector3(-1.5, 0, 2))
+	_check(main._doll_proposal.get("cell") == Vector3i(-2, 0, 2), "another open cell in the same room is selectable")
+	await _start_drag(doll)
+	await _drop_at(Vector3(-2.5, 0.48, -2))
+	_check(main._doll_proposal.get("cell") == Vector3i(-2, 0, 2),
+			"an unsupported furniture drop leaves the previous valid proposal intact")
+	await _start_drag(doll)
+	await _drop_at(Vector3(0.5, 0, 1))
+	_check(main._doll_proposal.get("cell") == Vector3i(0, 0, 1), "redrag can move the proposal across rooms")
+	await _screenshot("study-floor", "218")
+	await _start_drag(doll)
+	await _drop_at(Vector3(2.5, 0.72, -1))
+	_check(main._doll_proposal.get("cell") == House.furniture_center_cell(&"desk")
+			and main._doll_proposal.on_furniture, "the Study desk supports the same interaction")
+	await _press_key(KEY_ESCAPE)
+	_check(main._doll_proposal.is_empty() and not world._portable_preview.visible, "Escape clears the proposal")
+	await _start_drag(doll)
+	await _drop_at(Vector3(-2.5, 0.445, -1))
 	main._process(3_600.0)
-	_check(doll.button_pressed and hud.get_node(PANEL + "Date").text == "Day 1 · 02:00"
+	_check(main._doll_proposal.get("cell") == table_cell and main._doll_proposal.on_furniture
+			and hud.get_node(PREP + "Date").text.begins_with("Day 1 · 02:00")
 			and main._clock.current_tick() == 0 and runtime.can_stage_doll()
 			and main._pending_orders.size() == 1,
 			"invalid action and unconfirmed selection leave time, allowance, world and queue intact")
 	await _screenshot("preparation")
-	await _click(hud.get_node(PANEL + "Resume"))
+	await _click(hud.get_node(PREP + "Resume"))
 	main._confirm_nightly_preparation(&"doll")
 	var model := world.get_node_or_null("Floor0/StagedDoll")
 	_check(model != null and not runtime.can_stage_doll() and main._pending_orders.size() == 1
@@ -173,7 +207,8 @@ func _check_minor_change(scene: PackedScene) -> void:
 	var mara: Dictionary = runtime._actors[&"test_a"]
 	_check(main._clock.current_tick() == 1 and main._pending_orders.is_empty()
 			and "Ring" in hud.get_node("Caption").text
-			and mara.memory.any(func(entry: Dictionary) -> bool: return entry.cue == Runtime.Cue.DOLL_SEEN)
+			and mara.memory.any(func(entry: Dictionary) -> bool:
+				return entry.cue == Runtime.Cue.DOLL_SEEN and entry.cell == table_cell)
 			and not runtime._actors[&"test_b"].get("has_seen_doll", false)
 			and runtime.attended_speech_history().is_empty(),
 			"an awake participant can perceive the prop and the pending disturbance on the first ordinary tick")
@@ -185,14 +220,67 @@ func _check_minor_change(scene: PackedScene) -> void:
 			"the same prop survives through the next checkpoint at Very Fast")
 	await _click(hud.get_node(PANEL + "Continue"))
 	main._confirm_nightly_preparation(&"doll")
-	_check(hud.get_node("RoundCheckpoint").visible and not doll.visible
-			and hud.get_node(PANEL + "Allowance").text.contains("already on the Parlor table")
+	_check(hud.get_node("NightlyPreparation").visible and not doll.visible
+			and hud.get_node(PREP + "Status").text.contains("already staged")
 			and main._clock.current_tick() == 1800,
 			"an unavailable repeat is rejected without consuming the new night's allowance")
 	await _screenshot("unavailable")
-	await _click(hud.get_node(PANEL + "Resume"))
+	await _click(hud.get_node(PREP + "Resume"))
 	_check(hud.get_node("Heading/Subtitle").text.contains("0 OF 1"),
 			"the unavailable choice leaves zero changes used when the player skips")
+	main.free()
+
+
+func _check_upper_floor_discovery(scene: PackedScene) -> void:
+	var main := _start(scene, CHECKPOINT - 10)
+	var hud := main.get_node("HouseHUD")
+	var world := main.get_node("Dollhouse")
+	hud.set_paused(false)
+	main._process(1.0)
+	await _click(hud.get_node(PANEL + "Continue"))
+	await _start_drag(hud.get_node(PREP + "Doll"))
+	await _press_key(KEY_2)
+	var camera := root.get_camera_3d()
+	var original_position := camera.position
+	var original_size := camera.size
+	var point := camera.unproject_position(Vector3(0.5, 2, -1))
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.relative = Vector2(28, 16)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT
+	root.push_input(motion, true)
+	_mouse(point, true, MOUSE_BUTTON_WHEEL_UP)
+	var upper_cell := Vector3i(0, 1, -1)
+	await _drop_at(Vector3(0.5, 2, -1))
+	_check(camera.position != original_position and camera.size < original_size
+			and world._displayed_floor == 1 and hud.get_node("Floor").selected == 1
+			and main._doll_proposal.get("cell") == upper_cell,
+			"an in-flight drag tracks the switched floor, panned camera and zoom (floor %s, position %s, zoom %s, proposal %s)" % [
+				world._displayed_floor, camera.position, camera.size, main._doll_proposal])
+	await _screenshot("upper-floor", "218")
+	await _click(hud.get_node(PREP + "Resume"))
+	var model: Node3D = world.get_node_or_null("Floor1/StagedDoll")
+	_check(model != null and model.position.is_equal_approx(Vector3(0.5, 2, -1)),
+			"the committed mesh uses the snapped upstairs position")
+	await _screenshot("upper-committed", "218")
+	# Deterministic witness positions: the same X/Z downstairs cannot see
+	# through the floor, but the same or neighboring upstairs cell can.
+	var runtime := main._runtime
+	var mara: Dictionary = runtime._actors[&"test_a"]
+	mara.cell = Vector3i(0, 0, -1)
+	main._process(0.4)
+	_check(not mara.get("has_seen_doll", false), "no cross-floor discovery")
+	mara.cell = Vector3i(0, 1, -4)
+	mara.route.clear()
+	main._process(0.5)
+	_check(not mara.get("has_seen_doll", false), "same-room presence outside the encounter range is insufficient")
+	mara.cell = upper_cell + Vector3i.RIGHT
+	mara.route.clear()
+	main._process(0.5)
+	_check(mara.memory.any(func(entry: Dictionary) -> bool:
+		return entry.cue == Runtime.Cue.DOLL_SEEN and entry.cell == upper_cell),
+		"ordinary ticks record the actual upstairs source only after a nearby encounter")
+	await _screenshot("upper-encounter", "218")
 	main.free()
 
 
@@ -244,7 +332,7 @@ func _check_occupation_continuity(scene: PackedScene) -> void:
 	main._process(400.0)
 	_check(runtime._actors == frozen and main._clock.current_tick() == 54,
 			"deliberation and selecting nighttime preparation preserve the entire in-progress routine")
-	await _click(hud.get_node(PANEL + "Resume"))
+	await _click(hud.get_node(PREP + "Resume"))
 	main._process(0.5)
 	_check(mara.ordinary.get("remaining") == remaining - 2 and mara.get("action_tick") == 55,
 			"rest continues from exactly the same progress after the checkpoint")
@@ -263,17 +351,51 @@ func _click(button: Button) -> void:
 	await process_frame
 	var position := button.get_global_rect().get_center()
 	for pressed: bool in [true, false]:
-		var event := InputEventMouseButton.new()
-		event.position = position
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.pressed = pressed
-		root.push_input(event, true)
+		_mouse(position, pressed)
+	await process_frame
+
+
+func _start_drag(button: Button) -> void:
+	await process_frame
+	_mouse(button.get_global_rect().get_center(), true)
+
+
+func _drop_at(world_position: Vector3, preview_capture := "") -> void:
+	var point := root.get_camera_3d().unproject_position(world_position)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion, true)
+	await physics_frame
+	await physics_frame
+	if not preview_capture.is_empty():
+		await _screenshot(preview_capture, "218")
+	_mouse(point, false)
+	await physics_frame
+	await physics_frame
+	await process_frame
+
+
+func _mouse(position: Vector2, pressed: bool, button := MOUSE_BUTTON_LEFT) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = position
+	event.button_index = button
+	event.pressed = pressed
+	root.push_input(event, true)
+
+
+func _press_key(key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	root.push_input(event, true)
 	await process_frame
 
 
 func _screenshot(label: String, issue := "184") -> void:
 	if "--screenshots" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
-		await RenderingServer.frame_post_draw
+		await process_frame
+		RenderingServer.force_draw(false)
 		var path := "res://.godot/issue-%s-%s.png" % [issue, label]
 		_check(root.get_texture().get_image().save_png(path) == OK, "saved " + path)
 

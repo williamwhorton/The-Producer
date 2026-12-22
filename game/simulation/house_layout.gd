@@ -40,7 +40,7 @@ const OBSTACLES := {
 	&"reading_chair": {"room": &"reading_room", "bounds": Rect2i(0, -2, 1, 1)},
 	&"reading_bookcase": {"room": &"reading_room", "bounds": Rect2i(-1, -3, 1, 1)},
 }
-const DOLL_TABLE_CELL := Vector3i(-3, GROUND, -1) # Center of the Parlor table.
+const PORTABLE_SURFACES := [&"table", &"desk"]
 const _DIRECTIONS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 
 
@@ -58,6 +58,30 @@ static func is_walkable(cell: Vector3i) -> bool:
 		return false
 	for obstacle: Dictionary in OBSTACLES.values():
 		if obstacle.room == room and obstacle.bounds.has_point(Vector2i(cell.x, cell.z)):
+			return false
+	return true
+
+
+static func furniture_center_cell(id: StringName) -> Vector3i:
+	var obstacle: Dictionary = OBSTACLES[id]
+	var bounds: Rect2i = obstacle.bounds
+	var center := bounds.get_center()
+	return Vector3i(center.x, ROOMS[obstacle.room].floor, center.y)
+
+
+static func supports_portable(cell: Vector3i, on_furniture: bool) -> bool:
+	if on_furniture:
+		for id: StringName in PORTABLE_SURFACES:
+			if cell == furniture_center_cell(id):
+				return true
+		return false
+	if not is_walkable(cell):
+		return false
+	for flight: Array in STAIRS:
+		var lower: Vector3i = flight[0]
+		var upper: Vector3i = flight[1]
+		var run := (upper - lower - Vector3i.UP) / 2
+		if cell in [lower, lower + run, upper]:
 			return false
 	return true
 

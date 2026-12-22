@@ -46,6 +46,8 @@ var _round_number := 1
 var _checkpoint_open := false
 var _nightly_preparation_open := false
 var _preparation_end_second := 0
+var _doll_proposal: Dictionary = {}
+var _targeting_bulb := false
 
 
 func _ready() -> void:
@@ -76,6 +78,10 @@ func _ready() -> void:
 			$Dollhouse.show_preparation_site(effect, room, SkirmishPreparations.SITES[effect][room])
 	$Dollhouse.target_selected.connect(_select_target)
 	$Dollhouse.selection_dismissed.connect(_dismiss_context)
+	$Dollhouse.cancel_requested.connect(_cancel_spatial_selection)
+	$Dollhouse.fixture_targeted.connect(_prepare_targeted_bulb)
+	$Dollhouse.portable_dropped.connect(_propose_doll)
+	$Dollhouse.placement_floor_requested.connect(_show_floor)
 	$HouseHUD.pause_changed.connect(_set_paused)
 	$HouseHUD.speed_changed.connect(_set_speed)
 	$HouseHUD.floor_changed.connect(_show_floor)
@@ -92,6 +98,9 @@ func _ready() -> void:
 	$HouseHUD.main_menu_requested.connect(_return_to_main_menu)
 	$HouseHUD.nightly_preparation_requested.connect(_open_nightly_preparation)
 	$HouseHUD.nightly_preparation_confirmed.connect(_confirm_nightly_preparation)
+	$HouseHUD.bulb_targeting_requested.connect(_toggle_bulb_targeting)
+	$HouseHUD.portable_drag_requested.connect(_begin_doll_drag)
+	$HouseHUD.portable_cancel_requested.connect(_clear_doll_proposal)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
 	$Dollhouse.set_effect_audio_muted($HouseHUD.mute_effect_audio)
@@ -117,6 +126,7 @@ static func _read_launch_seed(arguments: PackedStringArray) -> Variant:
 func _start_skirmish(start_paused := false) -> void:
 	if _runtime != null:
 		return
+	_set_bulb_targeting(false)
 	var parameters: Dictionary = _scenario.parameters
 	var projector := ObservationProjector.new(_scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	var timing: Dictionary = _scenario.timing
@@ -210,9 +220,11 @@ func _open_checkpoint() -> void:
 
 
 func _close_checkpoint() -> void:
+	_clear_doll_proposal()
 	_checkpoint_open = false
 	_nightly_preparation_open = false
 	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
+	$Dollhouse.context_selection_enabled = true
 	$HouseHUD.hide_round_end()
 
 
@@ -220,6 +232,8 @@ func _open_nightly_preparation() -> void:
 	if not _checkpoint_open or _nightly_preparation_open:
 		return
 	_nightly_preparation_open = true
+	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
+	$Dollhouse.context_selection_enabled = false
 	var doll_for: StringName = _scenario.nightly_doll_for
 	$HouseHUD.show_nightly_preparation(_calendar.label_at_second(_preparation_end_second),
 			_runtime.can_stage_doll(), _participant_names.get(doll_for, ""))
@@ -230,9 +244,9 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 		return
 	match choice:
 		&"doll":
-			if not _runtime.stage_doll():
+			if not _runtime.stage_doll(_doll_proposal):
 				return
-			$Dollhouse.show_staged_doll(House.DOLL_TABLE_CELL)
+			$Dollhouse.show_staged_doll(_doll_proposal)
 		&"skip":
 			pass
 		_:
@@ -240,6 +254,29 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 	_close_checkpoint()
 	$HouseHUD.start_nightly_window(choice == &"doll")
 	$HouseHUD.set_paused(false)
+
+
+func _begin_doll_drag(point: Vector2) -> void:
+	if _nightly_preparation_open and _runtime.can_stage_doll():
+		$Dollhouse.begin_portable_drag(point)
+
+
+func _propose_doll(placement: Dictionary) -> void:
+	if not _nightly_preparation_open or not _runtime.can_stage_doll():
+		return
+	if not placement.is_empty():
+		_doll_proposal = placement
+	$Dollhouse.show_portable_preview(_doll_proposal)
+	var room := "" if _doll_proposal.is_empty() else HousePreview.room_name(House.room_at(_doll_proposal.cell))
+	$HouseHUD.show_portable_proposal(room, "Drop on open floor or a supported surface." if placement.is_empty() else "")
+
+
+func _clear_doll_proposal() -> void:
+	_doll_proposal.clear()
+	$Dollhouse.cancel_portable_drag()
+	$Dollhouse.show_portable_preview({})
+	if _nightly_preparation_open:
+		$HouseHUD.show_portable_proposal("", "Drag to open floor or a supported surface.")
 
 
 func _set_paused(paused: bool) -> void:
@@ -303,6 +340,7 @@ func _return_to_main_menu() -> void:
 func _show_floor(floor: int) -> void:
 	_dismiss_context()
 	$Dollhouse.show_floor(floor)
+	$HouseHUD.select_floor(floor)
 
 
 func _show_camera_snapshot() -> void:
@@ -350,6 +388,40 @@ func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
 func _dismiss_context() -> void:
 	_close_target()
 	$HouseHUD.hide_dossier()
+
+
+func _cancel_spatial_selection() -> void:
+	if _targeting_bulb:
+		_set_bulb_targeting(false)
+	elif _nightly_preparation_open:
+		if _runtime.can_stage_doll():
+			_clear_doll_proposal()
+	else:
+		_dismiss_context()
+
+
+func _toggle_bulb_targeting() -> void:
+	if _runtime == null:
+		_set_bulb_targeting(not _targeting_bulb)
+
+
+func _set_bulb_targeting(active: bool, feedback := "") -> void:
+	_targeting_bulb = active
+	_dismiss_context()
+	$Dollhouse.clear_room_selection()
+	$Dollhouse.target_fixture(&"bulb" if active else &"")
+	$HouseHUD.show_bulb_targeting(active, feedback)
+
+
+func _prepare_targeted_bulb(room: StringName) -> void:
+	if _runtime != null or not _targeting_bulb:
+		return
+	var install := not _preparations.is_prepared(&"bulb", room)
+	if not _preparations.set_prepared(&"bulb", room, install):
+		$HouseHUD.show_bulb_targeting(true, "No eligible bulb there. Click a highlighted bulb or press Esc.")
+		return
+	var change := "Bulb prepared" if install else "Preparation removed"
+	_set_bulb_targeting(false, "%s · %s" % [change, HousePreview.room_name(room)])
 
 
 func _close_target() -> void:
@@ -426,8 +498,12 @@ func _show_preparation_target() -> void:
 		var prepared := _preparations.is_prepared(effect, _selected_room)
 		if prepared:
 			details.append(name + " · prepared")
+		if effect == &"bulb":
+			if not prepared:
+				details.append(name + " · select Prepare popping bulb to target")
+			continue
 		actions[effect] = ("Remove: " if prepared else "Prepare: ") + name
-	if actions.is_empty():
+	if actions.is_empty() and details.is_empty():
 		if HOUSE_TARGET_NAMES.has(_selected_target):
 			details.append(HOUSE_TARGET_NAMES[_selected_target])
 		details.append("No preparation sites here")
