@@ -63,6 +63,55 @@ For QA, bypass the title screen with `godot --path game res://main.tscn`.
 The import command prepares the local dossier portraits. No asset downloads,
 plugins, or runtime services are needed.
 
+For the four-participant Rowan House playtest (#168), run from the repository root:
+
+```sh
+godot --headless --path game --editor --import --quit
+godot --path game -- --scenario-seed=21 --rowan-house-four
+```
+
+Choose **New Game** to see Mara Ellis, Daniel Shaw, Leena Rao and Owen Price
+in the briefing's **Participant dossiers**. The launch flag selects that
+authored fixture for the session, including **New skirmish**. Without the
+flag, the source project still starts the original two-participant study.
+
+**Playtest evidence (Godot `4.7.2.stable.official.ed1daf0bf`):**
+
+| Replay | Two participants | Four participants |
+| --- | --- | --- |
+| Seed 21, no equipment, through tick 160 | Both read or rest; first shared cell at tick 32; active | All four read or rest; Leena and Owen descend at ticks 7 and 8; Mara and Daniel first share a cell at tick 70; active |
+| Seed 21, five orders from the skirmish outcome walkthrough below | Study speech at ticks 9–11; first manifestation at tick 10; victory at tick 34 | Same observed speech and outcome timing |
+| Controlled voluntary departure, seed 21 | Mara exits through the Study at tick 10 | Leena follows the upstairs-to-front-exit route and exits at tick 19 |
+| Seed 67, Parlor heat only | Daniel's lone ward fails at tick 16; successful ward at 59 | Leena's lone ward fails at tick 62; successful ward at 72 |
+
+In both casts' ward replays, a successful ward suppresses the following eight
+entity opportunities. In the seed-21 quiet comparison, every participant ended at
+zero stress and belief. With five orders, all ended at stress 3 and belief 0 at
+victory, with no ward gesture. These are fixture observations, not balance
+targets. In the departure check, a QA cue and low stay motivation isolate the
+existing exit decision; after the actor leaves, the camera target disappears
+and the run remains active. Victory and abandonment both allow a clean restart.
+
+The full suite (`bash game/tests/headless.sh`) includes both cast replays and
+controlled four-person conversations. Two disjoint pairs stay isolated across
+rooms; switching mic focus captures only subsequent intelligible fragments.
+Reciprocal and same-listener offers mask both speakers; no claims or transcript
+are recovered. With unmasked speech only the addressee appraises the report.
+If the listener departs mid-report, the mic retains the fragment it actually
+heard, but the listener does not receive a completed claim.
+
+```sh
+godot --path game --audio-driver Dummy --single-window --script res://tests/rowan_house_cast.gd --quit-after 2400 -- --scenario-seed=21 --screenshots
+godot --path game --audio-driver Dummy --single-window --script res://tests/rowan_house_cast.gd --quit-after 2400 -- --scenario-seed=21 --rowan-house-four --screenshots
+```
+
+Both graphical replays passed on OpenGL Compatibility. Inspected
+`game/.godot/issue-168-*.png` captures of the upstairs figures, shared-cell
+figures, new dossier cards, Study room-mic history, exit approach/removal,
+victory results and fresh briefing. The replay drives the controls and clock
+programmatically, with viewport mouse events for figure picks. Physical mouse
+operation and audible playback were not assessed.
+
 ### Participant presentation (#182)
 
 This provisional style uses angular, flat-colored miniatures that share the
@@ -151,7 +200,7 @@ godot --path game -- --scenario-seed=21
    Expect **Orders (5)** and a still-bright house until resuming.
 3. Resume with the Study microphone focused. Both rooms dim at tick 1. Watch the
    participants and listen for a knock without a visible source or a new player order.
-   Expect **VICTORY / HAUNTING ESTABLISHED** at tick 37 (Day 1 · 08:29).
+    Expect **VICTORY / HAUNTING ESTABLISHED** at tick 34 (Day 1 · 08:27).
    Selecting either room still focuses it but offers no intervention.
    **View results** confirms victory.
 4. Choose **New skirmish**. Continue through the briefing, verify no preparation
@@ -364,7 +413,7 @@ progression in ticks. The scheduler resolves the same seed and orders confirmed
 at the same ticks in the same order at every speed. At faster speeds, several
 ticks can resolve between rendered frames, compressing opportunities to
 observe brief events. The existing five-order seed-21 route still wins at
-tick 37 (~18.5 seconds at Normal), well before the hour-long ordinary-play aim.
+tick 34 (17 seconds at Normal), well before the hour-long ordinary-play aim.
 Later pacing work needs representative playtests and tuning of activity and
 emergence rates; changing compression alone cannot make the current victory
 route longer. Victory is immediate and takes precedence over the nightly pause.

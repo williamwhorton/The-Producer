@@ -14,6 +14,7 @@ const TICK_USEC: int = ScenarioLoader.DEFAULT_TIMING.normal_tick_usec
 const FAST_RATE: int = ScenarioLoader.DEFAULT_TIMING.fast_multiplier
 const VERY_FAST_RATE: int = ScenarioLoader.DEFAULT_TIMING.very_fast_multiplier
 const SEED_ARGUMENT := "--scenario-seed="
+const FOUR_PARTICIPANT_FIXTURE := "res://scenarios/rowan_house_four.json"
 const HOUSE_TARGET_NAMES := {&"stairs": "Stair landing", &"reading_chair": "Reading chair"}
 const SETPOINTS := {
 	&"hot": ContestantRuntime.Temperature.HOT,
@@ -51,14 +52,18 @@ var _targeting_bulb := false
 
 
 func _ready() -> void:
-	var launch_seed: Variant = _read_launch_seed(OS.get_cmdline_user_args())
+	var arguments := OS.get_cmdline_user_args()
+	var launch_seed: Variant = _read_launch_seed(arguments)
 	if launch_seed == null:
 		push_error("Expected a single --scenario-seed=<signed 64-bit integer>")
 		set_process(false)
 		get_tree().quit(1)
 		return
 	_scenario_seed = launch_seed
-	var result := ScenarioLoader.load_file(scenario_path)
+	var path := scenario_path
+	if OS.has_feature("editor") and "--rowan-house-four" in arguments:
+		path = FOUR_PARTICIPANT_FIXTURE
+	var result := ScenarioLoader.load_file(path)
 	if not result.error.is_empty():
 		push_error("Cannot launch house preview: " + result.error)
 		set_process(false)
@@ -70,7 +75,7 @@ func _ready() -> void:
 	_dossiers = _scenario.dossiers
 	for id: StringName in _dossiers:
 		_participant_names[id] = _dossiers[id].name
-	var show_navigation := "--show-navigation" in OS.get_cmdline_user_args()
+	var show_navigation := "--show-navigation" in arguments
 	$Dollhouse.show_plan(HousePreview.floor_plan(
 			show_navigation, parameters.navigation_example_start, parameters.required_exit_id))
 	for effect: StringName in SkirmishPreparations.SITES:

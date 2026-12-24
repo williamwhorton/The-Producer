@@ -27,6 +27,13 @@ func _init(id: StringName) -> void:
 	var skin := Color("#e2ae91") if mara else Color("#b98264")
 	var trousers := Color("#453539") if mara else Color("#333e50")
 	var shoes := Color("#252936")
+	if id == &"leena_rao":
+		coat = Color("#7775a0")
+		skin = Color("#a76f54")
+	elif id == &"owen_price":
+		coat = Color("#a88a51")
+		hair = Color("#573c30")
+		skin = Color("#d2a98a")
 	_shoulder = 0.136 if mara else 0.176
 	_stature = 0.96 if mara else 1.07
 	_torso = _box(self, Vector3.ZERO, Vector3(_shoulder * 2, 0.32, 0.20), coat)
