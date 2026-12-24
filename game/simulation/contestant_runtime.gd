@@ -872,6 +872,7 @@ func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 	if action.phase == OrdinaryPhase.RETRIEVE:
 		action.holds_book = true
 		action.phase = OrdinaryPhase.BOOK_IN_HAND
+		_face_toward(actor, House.furniture_center_cell(&"bookshelf"))
 		_show_gesture(actor, &"picks_up_book")
 		_clock._trace(&"book_retrieved", {"contestant_id": id, "cell": actor.cell})
 		return

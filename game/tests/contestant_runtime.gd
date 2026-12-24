@@ -175,6 +175,8 @@ func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
 						and pickup.visible_gesture == &"picks_up_book"
 						and pickup.ordinary.phase == Runtime.OrdinaryPhase.BOOK_IN_HAND,
 						"the actor arrives, then actually acquires a book before choosing where to read")
+				_check(pickup.get("facing") == Vector2i.RIGHT,
+						"the pickup turns toward the bookshelf east of the access cell")
 				goal = onward.ordinary.target
 				_check(goal in READING_SPOTS and goal != SHELF and onward.ordinary.holds_book
 						and onward.route == House.find_route(SHELF, goal).slice(1),

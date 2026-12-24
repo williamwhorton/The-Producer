@@ -126,6 +126,11 @@ func _test_live_scene(main: Main) -> Array:
 					"camera position reflects legal, authorized occupancy")
 			if actor.get("gesture") == &"picks_up_book":
 				last_retrieval[id] = tick
+				var body: StaticBody3D = marker.get_node("PickBody")
+				_check(actor.get("facing") == Vector2i.RIGHT
+						and is_equal_approx(body.rotation.y, PI / 2.0)
+						and body.get_node("Figure").pose == &"picks_up_book",
+						"the camera figure reaches toward the bookshelf on pickup")
 			if prior.y < cell.y:
 				_check(prior == LOWER and cell == UPPER, "ascent uses the stair flight")
 				ascended[id] = tick
