@@ -86,6 +86,10 @@ def public_reason(error):
         return f"The host's {command[1]} command failed (exit {command[2]})."
     if isinstance(error, OSError):
         return f"A host I/O operation failed ({errno.errorcode.get(error.errno, 'unknown error')})."
+    if isinstance(error, selector.SelectionError):
+        if re.fullmatch(r"PR #[0-9]+: closing issue links could not be fully verified", text):
+            return "The host could not fully verify PR closing links."
+        return "The host could not verify assignment eligibility from GitHub."
     if re.match(r"#\d+: Project card (is|stayed)\b", text):
         return "The Project card did not reach the required status."
     return "The host could not complete this phase; details are retained locally."

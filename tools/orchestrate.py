@@ -349,10 +349,12 @@ def record_failure(state_file: Path, error: BaseException) -> None:
 def find_failure_pr(error: BaseException, branch: str, issue: int, repo: Path) -> None:
     failure = error.runner_failure
     if failure.phase == "developing" and failure.pr is None:
-        # Build may have opened a PR before exiting unsuccessfully. A failed
-        # lookup is not authority to change status or to restart development.
+        # Build may have opened a PR that is not ready for review. Look up its
+        # identity for the diagnostic without granting review or status authority.
         try:
-            failure.pr = pr_details(branch, issue, repo)["url"]
+            pr = pr_details(branch, issue, repo, require_evidence=False)
+            if pr.get("isCrossRepository") is False:
+                failure.pr = pr["url"]
         except (Blocked, OSError, AttributeError, KeyError, TypeError):
             pass
 

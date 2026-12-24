@@ -97,9 +97,17 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
         result = execute(args, claim=claim, verify_status=verify_status)
         if result != 0:
             raise runner.Blocked(f"Single-issue runner exited {result}; inspect its state and transcripts.")
-    except BoardError as error:
+    except (BoardError, selector.SelectionError) as error:
         if claimed:
-            blocker.publish(issue, error, blocker.preserved_status(error.observed))
+            if isinstance(error, BoardError):
+                current = error.observed
+            else:
+                # Failed eligibility verification cannot authorize another status write.
+                try:
+                    current = project.status(issue)
+                except (BoardError, board.ReadError, OSError):
+                    current = None
+            blocker.publish(issue, error, blocker.preserved_status(current))
         raise
     except (runner.Blocked, board.ReadError, OSError) as error:
         if not claimed:

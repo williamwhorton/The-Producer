@@ -10,6 +10,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+from tools import blocker
 from tools import orchestrate as mod
 
 
@@ -246,6 +247,43 @@ class FlowTests(unittest.TestCase):
         self.assertIn('producer-reviewer', agents[1][1])
         self.assertNotEqual(agents[0][2], agents[1][2])
         self.assertTrue(any(a[:3] == ['git', 'worktree', 'add'] for _, a, _ in calls if a[0] == 'git'))
+
+    def test_missing_human_testing_reports_verified_pr_without_starting_review(self):
+        pr = {**sample_pr(), 'body': 'Closes #14\n\n## Evidence\nTests passed.',
+              'isCrossRepository': False}
+        issue_url = f'https://api.github.com/repos/{mod.REPOSITORY}/issues/14'
+        owner = {'login': blocker.board.OWNER}
+
+        def cmd(argv, cwd, **kwargs):
+            if argv[:4] == ['git', 'worktree', 'add', '-b']:
+                pr['headRefName'] = argv[4]
+            return ''
+
+        def gh(context, *args):
+            if args == ('--method', 'GET', 'user'):
+                return owner
+            self.assertEqual(args[:3], ('--method', 'POST', f'repos/{mod.REPOSITORY}/issues/14/comments'))
+            return {'user': owner, 'id': 1, 'body': args[4].removeprefix('body='), 'issue_url': issue_url}
+
+        self.report.side_effect = blocker.report_supervised
+        with (patch.object(mod, 'preflight', return_value=self.issue),
+              patch.object(mod, 'run_cmd', side_effect=cmd),
+              patch.object(mod, 'json_cmd', side_effect=[[{'number': 90}], pr] * 2),
+              patch.object(mod, 'verify_checkout'),
+              patch.object(mod, 'run_agent') as agent,
+              patch.object(blocker.board, 'configured_project', return_value=7),
+              patch.object(blocker, 'project_status', return_value='In Review'),
+              patch.object(blocker.board, 'gh_json', side_effect=gh) as github):
+            with self.assertRaisesRegex(mod.Blocked, 'PR body must contain'):
+                mod.orchestrate(self.args)
+
+        agent.assert_called_once()
+        self.assertIn('build', agent.call_args.args[0])
+        self.assertEqual(github.call_count, 2)  # Owner identity and one diagnostic.
+        body = github.call_args.args[5].removeprefix('body=')
+        self.assertIn('missing required Human Testing instructions', body)
+        self.assertIn(f"PR: {pr['url']}", body)
+        self.assertIn('Project status preserved: **In Review**', body)
 
     def test_review_correction_cycle_is_bounded(self):
         calls = []
