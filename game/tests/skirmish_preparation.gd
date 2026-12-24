@@ -6,6 +6,8 @@ const PARLOR := &"parlor"
 const STUDY := &"study"
 const PARLOR_FLOOR := Vector3(-0.55, 0, 1.4)
 const STUDY_FLOOR := Vector3(0.5, 0, 0)
+const PARLOR_BULB := Vector3(-2.5, 0.96, 1)
+const STUDY_BULB := Vector3(3.5, 0.96, 1)
 const STEP := Main.TICK_USEC / 1_000_000.0
 
 var _main: Main
@@ -78,9 +80,20 @@ func _check_phone_loadout() -> void:
 	await _apply(&"phone")
 	await _pick_world(PARLOR_FLOOR)
 	await _apply(&"thermostat")
-	await _apply(&"bulb")
-	_check(_action.get_item_text(_action.selected) == "Remove: Popping bulb", "a preparation can be removed")
-	await _apply(&"bulb")
+	_check(&"bulb" not in _actions(), "a floor context cannot install a bulb")
+	await _click_control("PreparationControls/Bulb")
+	await _pick_world(PARLOR_FLOOR)
+	_check(_main._targeting_bulb and not _main._preparations.is_prepared(&"bulb", PARLOR),
+			"the armed preparation rejects an ordinary floor pick")
+	await _pick_world(Vector3(-1.5, 0.20, 1.0))
+	_check(_main._targeting_bulb and not _main._preparations.is_prepared(&"bulb", PARLOR),
+			"another fixture cannot be targeted as a bulb")
+	await _pick_world(PARLOR_BULB)
+	_check(not _main._targeting_bulb and _main._preparations.is_prepared(&"bulb", PARLOR),
+			"only a click on the eligible fixture prepares it")
+	await _click_control("PreparationControls/Bulb")
+	await _pick_world(PARLOR_BULB)
+	_check(not _main._preparations.is_prepared(&"bulb", PARLOR), "target the same fixture to remove its preparation")
 	_main._process(STEP * 120)
 	_check(_main._runtime == null and _main._clock == null and _world._contestant_markers.is_empty()
 			and _caption.text.is_empty() and _main._pending_orders.is_empty(),
@@ -103,8 +116,9 @@ func _check_phone_loadout() -> void:
 func _check_bulb_loadout() -> void:
 	await _pick_world(PARLOR_FLOOR)
 	await _apply(&"floorboards")
-	await _pick_world(STUDY_FLOOR)
-	await _apply(&"bulb")
+	await _click_control("PreparationControls/Bulb")
+	await _screenshot("bulb-targeting")
+	await _pick_world(STUDY_BULB)
 	await _screenshot("bulb-setup")
 	await _start()
 	await _pick_world(PARLOR_FLOOR)
@@ -187,7 +201,7 @@ func _screenshot(label: String) -> void:
 	# Manual stepping freezes _process; refresh the anchor after layout settles.
 	await process_frame
 	_main._process(0.0)
-	await RenderingServer.frame_post_draw
+	RenderingServer.force_draw(false)
 	var path := "res://.godot/issue-149-%s.png" % label
 	_check(root.get_texture().get_image().save_png(path) == OK, "saved screenshot " + path)
 

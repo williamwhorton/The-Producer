@@ -16,6 +16,9 @@ signal new_skirmish_requested
 signal main_menu_requested
 signal nightly_preparation_requested
 signal nightly_preparation_confirmed(choice: StringName)
+signal bulb_targeting_requested
+signal portable_drag_requested(point: Vector2)
+signal portable_cancel_requested
 signal effect_audio_muted(muted: bool)
 signal flashes_reduced(reduced: bool)
 
@@ -46,6 +49,7 @@ var _participant_names: Dictionary[StringName, String]
 @onready var _cancel: Button = $OrdersPanel/List/Cancel
 @onready var _context: VBoxContainer = $Interventions
 @onready var _round: VBoxContainer = $RoundCheckpoint/Center/Card/Content
+@onready var _nightly: VBoxContainer = $NightlyPreparation/Content
 
 
 func _ready() -> void:
@@ -62,6 +66,7 @@ func _ready() -> void:
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
 	$PreparationControls/Start.pressed.connect(skirmish_started.emit.bind(false))
 	$PreparationControls/StartPaused.pressed.connect(skirmish_started.emit.bind(true))
+	$PreparationControls/Bulb.pressed.connect(bulb_targeting_requested.emit)
 	$Briefing/Center/Card/Content/Continue.pressed.connect(enter_preparation)
 	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
@@ -69,7 +74,9 @@ func _ready() -> void:
 	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
 	$Results/Card/Content/MainMenu.pressed.connect(main_menu_requested.emit)
 	_round.get_node("Continue").pressed.connect(nightly_preparation_requested.emit)
-	_round.get_node("Resume").pressed.connect(_confirm_nightly_preparation)
+	_nightly.get_node("Resume").pressed.connect(_confirm_nightly_preparation)
+	_nightly.get_node("Cancel").pressed.connect(portable_cancel_requested.emit)
+	_nightly.get_node("Doll").gui_input.connect(_drag_portable)
 	$RoundCheckpoint/Center/Card/Content/History.toggled.connect(_toggle_round_history)
 	$EffectOptions.add_check_item("Mute effect audio")
 	$EffectOptions.add_check_item("Reduce flashes")
@@ -118,10 +125,22 @@ func enter_preparation() -> void:
 	$Footer.show()
 	$PreparationControls/Start.show()
 	$PreparationControls/StartPaused.show()
+	$PreparationControls/Bulb.show()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
 	_room.text = "Before participants arrive"
 	$Footer/Hint.text = "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_confirm.text = "Apply change"
+
+
+func show_bulb_targeting(active: bool, feedback := "") -> void:
+	$PreparationControls/Bulb.text = "Cancel bulb targeting" if active else "Prepare popping bulb"
+	$Footer/Hint.text = feedback if not feedback.is_empty() else (
+		"Click a teal-highlighted bulb to prepare or remove it  ·  Esc: cancel" if active
+		else "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects")
+
+
+func select_floor(floor: int) -> void:
+	$Floor.select(floor)
 
 
 func show_live_controls() -> void:
@@ -158,37 +177,41 @@ func show_round_end(round_number: int, date: String) -> void:
 	_round.get_node("Detail").text = "The house is paused. Take as long as you need."
 	_round.get_node("History").show()
 	_round.get_node("Continue").show()
-	_round.get_node("Resume").hide()
-	_round.get_node("Allowance").hide()
-	_round.get_node("Doll").hide()
 	$RoundCheckpoint.show()
 	_round.get_node("Continue").grab_focus()
 
 
 func show_nightly_preparation(end_label: String, can_place_doll: bool, participant_name: String) -> void:
 	_round.get_node("History").button_pressed = false
-	_round.get_node("History").hide()
-	_round.get_node("Title").text = "Nightly preparation"
-	_round.get_node("Detail").text = "Take as long as you need. After confirmation, the house runs normally through %s." % end_label
-	_round.get_node("Continue").hide()
-	var allowance: Label = _round.get_node("Allowance")
-	allowance.text = "Nightly allowance: 1 minor change"
-	if not can_place_doll:
-		allowance.text += ("\nNo minor change available." if participant_name.is_empty()
-				else "\nThe doll is already on the Parlor table.")
-	allowance.show()
-	var doll: CheckBox = _round.get_node("Doll")
-	doll.button_pressed = false
-	doll.text = "Place porcelain doll on Parlor table (1 change)"
+	$RoundCheckpoint.hide()
+	$Floor.show()
+	$Footer.show()
+	$Footer/Hint.text = "Right-drag / scroll: navigate  ·  1 / 2: change floor while dragging  ·  Esc: cancel placement"
+	$Heading/Subtitle.text = "NIGHTLY PREPARATION  /  SIMULATION PAUSED"
+	_nightly.get_node("Date").text = "%s (paused)\nResume through %s" % [_round.get_node("Date").text, end_label]
+	var doll: Button = _nightly.get_node("Doll")
 	doll.tooltip_text = "%s’s dossier documents a fear of porcelain dolls." % participant_name
 	doll.visible = can_place_doll
-	_round.get_node("Resume").show()
-	_round.get_node("Resume").grab_focus()
+	var status := "Drag to open floor or a tabletop. A green preview marks a valid drop." if can_place_doll else (
+		"No minor change available." if participant_name.is_empty() else "The doll is already staged.")
+	show_portable_proposal("", status)
+	$NightlyPreparation.show()
+
+
+func _drag_portable(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		portable_drag_requested.emit($NightlyPreparation/Content/Doll.get_global_transform_with_canvas() * event.position)
+
+
+func show_portable_proposal(room: String, feedback: String) -> void:
+	var pending := not room.is_empty()
+	_nightly.get_node("Cancel").visible = pending
+	_nightly.get_node("Status").text = ("Proposed: %s (1 change). Drag again to move it. " % room if pending else "") + feedback
+	_nightly.get_node("Resume").text = "Stage doll and resume" if pending else "Resume without a change"
 
 
 func _confirm_nightly_preparation() -> void:
-	var doll: CheckBox = _round.get_node("Doll")
-	nightly_preparation_confirmed.emit(&"doll" if doll.visible and doll.button_pressed else &"skip")
+	nightly_preparation_confirmed.emit(&"doll" if _nightly.get_node("Cancel").visible else &"skip")
 
 
 func start_nightly_window(used_change: bool) -> void:
@@ -208,10 +231,12 @@ func _toggle_round_history(open: bool) -> void:
 func hide_round_end() -> void:
 	$RoundCheckpoint/Center/Card/Content/History.button_pressed = false
 	$RoundCheckpoint.hide()
+	$NightlyPreparation.hide()
 	$TimeControls.show()
 	$Floor.show()
 	$Footer.show()
 	$Caption.show()
+	$Footer/Hint.text = "Click to focus  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
 	_pause.grab_focus()
 
 

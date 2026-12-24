@@ -2,6 +2,10 @@ extends Node3D
 
 signal target_selected(room_id: StringName, target: StringName, anchor: Vector3, contestant_id: StringName)
 signal selection_dismissed
+signal cancel_requested
+signal fixture_targeted(room_id: StringName)
+signal portable_dropped(placement: Dictionary)
+signal placement_floor_requested(floor: int)
 
 const NO_ROOM := &""
 const SELECTION_COLOR := Color("#887c61")
@@ -13,6 +17,12 @@ const DIMMED_FLOOR_FACTOR := 0.45
 const FLOOR_HEIGHT := 2.0
 const STAIR_RISE_FRACTION := 0.75 # The final half-cell is the flat upper landing.
 const EffectSounds = preload("res://world/effect_sounds.gd")
+const House = preload("res://simulation/house_layout.gd")
+const DOLL_PARTS := [
+	[0.13, Vector3(0.27, 0.26, 0.20), Color("#8e4e64")],
+	[0.36, Vector3(0.19, 0.20, 0.17), Color("#f0d8c4")],
+]
+const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
@@ -36,6 +46,15 @@ var _available_fixtures: Dictionary = {}
 var _highlight_held := false
 var _highlight_toggled := false
 var _highlight_material := StandardMaterial3D.new()
+var _fixture_highlight_material: StandardMaterial3D
+var _fixture_target: StringName
+var _dragging_portable := false
+var _drag_point: Vector2
+var _release_point: Variant
+var _portable_preview: Node3D
+var _portable_preview_floor := -1
+var _portable_shape := BoxShape3D.new()
+var context_selection_enabled := true
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _initial_camera_size: float = _camera.size
@@ -54,6 +73,9 @@ func _ready() -> void:
 	_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_highlight_material.albedo_color = Color(1.0, 0.83, 0.50, 0.32)
+	_fixture_highlight_material = _highlight_material.duplicate()
+	_fixture_highlight_material.albedo_color = Color(0.36, 0.94, 0.81, 0.75)
+	_portable_shape.size = DOLL_CLEARANCE
 	for kind: StringName in _effect_players:
 		_effect_players[kind].stream = EffectSounds.create(kind)
 
@@ -112,6 +134,8 @@ func show_floor(floor: int) -> void:
 	for marker: Node3D in _contestant_markers.values():
 		_show_marker(marker)
 	_show_effects_on_floor()
+	if _portable_preview != null:
+		_portable_preview.visible = _portable_preview_floor == floor
 
 
 func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
@@ -138,19 +162,80 @@ func show_available_fixtures(available: Dictionary) -> void:
 	_available_fixtures = available
 
 
-func show_staged_doll(cell: Vector3i) -> void:
+func show_staged_doll(placement: Dictionary) -> void:
 	var doll := Node3D.new()
 	doll.name = "StagedDoll"
-	_floor_views[cell.y].add_child(doll)
-	doll.position = _cell_center(cell) + Vector3.UP * 0.445 # Tabletop.
-	for part: Array in [
-		[0.13, Vector3(0.27, 0.26, 0.20), Color("#8e4e64")],
-		[0.36, Vector3(0.19, 0.20, 0.17), Color("#f0d8c4")],
-	]:
+	_floor_views[placement.cell.y].add_child(doll)
+	doll.position = placement.position
+	var room := House.room_at(placement.cell)
+	for part: Array in DOLL_PARTS:
 		var visual := _mesh_box(doll, Vector3.UP * part[0], part[1], part[2])
 		var material: StandardMaterial3D = visual.mesh.material
-		_room_materials[&"parlor"][material] = part[2]
-		material.albedo_color = _room_lit_color(&"parlor", part[2])
+		_room_materials[room][material] = part[2]
+		material.albedo_color = _room_lit_color(room, part[2])
+
+
+func target_fixture(target: StringName) -> void:
+	_pending_click = false
+	_fixture_target = target
+
+
+func begin_portable_drag(point: Vector2) -> void:
+	_drag_point = point
+	_release_point = null
+	_pending_click = false
+	_dragging_portable = true
+
+
+func cancel_portable_drag() -> void:
+	_dragging_portable = false
+	_release_point = null
+
+
+func show_portable_preview(placement: Dictionary, valid := true) -> void:
+	if placement.is_empty():
+		_portable_preview_floor = -1
+		if _portable_preview != null:
+			_portable_preview.hide()
+		return
+	if _portable_preview == null:
+		_portable_preview = Node3D.new()
+		add_child(_portable_preview)
+		for part: Array in DOLL_PARTS:
+			var piece := _mesh_box(_portable_preview, Vector3.UP * part[0], part[1], part[2], true)
+			piece.mesh.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var color := Color(0.40, 0.95, 0.76, 0.78) if valid else Color(1.0, 0.30, 0.32, 0.78)
+	for piece: MeshInstance3D in _portable_preview.get_children():
+		piece.mesh.material.albedo_color = color
+	_portable_preview.position = placement.position
+	_portable_preview_floor = placement.cell.y
+	_portable_preview.visible = _portable_preview_floor == _displayed_floor
+
+
+func _portable_candidate(point: Vector2) -> Dictionary:
+	var hit := _pick(point)
+	if hit.is_empty():
+		return {}
+	var body: StaticBody3D = hit.collider
+	var surface: StringName = body.get_meta(&"portable_surface", &"")
+	var on_furniture := surface != &""
+	var cell := House.furniture_center_cell(surface) if on_furniture else Vector3i(
+			floori(hit.position.x), _displayed_floor, floori(hit.position.z + 0.5))
+	var valid: bool = hit.normal.y > 0.9 and (on_furniture or body.has_meta(&"placement_floor")) \
+			and House.supports_portable(cell, on_furniture)
+	var position: Vector3 = hit.position
+	if valid:
+		position = _cell_center(cell)
+		position.y = hit.position.y
+		# The snapped doll must clear nearby solid geometry, including camera-
+		# visible participants. The resting face itself is not an obstruction.
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = _portable_shape
+		query.collision_mask = 1 << _displayed_floor
+		query.exclude = [body.get_rid()]
+		query.transform = Transform3D(Basis.IDENTITY, position + Vector3.UP * (DOLL_CLEARANCE.y / 2 + 0.005))
+		valid = get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+	return {"cell": cell, "position": position, "on_furniture": on_furniture, "valid": valid}
 
 
 func clear_room_selection() -> void:
@@ -377,6 +462,23 @@ func _add_contestant_marker(id: StringName, participant_name: String) -> Node3D:
 
 
 func _input(event: InputEvent) -> void:
+	if _dragging_portable:
+		if event is InputEventMouseMotion:
+			_drag_point = event.position
+			if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+				_pan(event.relative)
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_release_point = event.position
+		elif event is InputEventMouseButton and event.pressed \
+				and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_zoom(event.button_index)
+			get_viewport().set_input_as_handled()
+			return
+		elif event is InputEventKey and event.pressed and not event.echo \
+				and event.keycode in [KEY_1, KEY_2]:
+			placement_floor_requested.emit(int(event.keycode == KEY_2))
+			get_viewport().set_input_as_handled()
+			return
 	if not event is InputEventKey:
 		return
 	if event.physical_keycode == KEY_ALT:
@@ -393,29 +495,42 @@ func _notification(what: int) -> void:
 		_highlight_held = false
 	if what == NOTIFICATION_DISABLED:
 		_pending_click = false
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _dragging_portable:
+		cancel_portable_drag()
+		portable_dropped.emit({})
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		selection_dismissed.emit()
+		cancel_requested.emit()
 		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		var units_per_pixel := _camera.size / get_viewport().get_visible_rect().size.y
-		var axes := _camera.transform.basis
-		_camera.position += (axes.y * event.relative.y - axes.x * event.relative.x) * units_per_pixel
+		if not _dragging_portable:
+			_pan(event.relative)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
+				if _dragging_portable or not context_selection_enabled:
+					return
 				_click_position = event.position
 				_pending_click = true
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-				var factor := 1.1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.1
-				_camera.size = clampf(_camera.size / factor,
-						_initial_camera_size / 1.8, _initial_camera_size / 0.55)
+				_zoom(event.button_index)
 			_:
 				return
 		get_viewport().set_input_as_handled()
+
+
+func _pan(relative: Vector2) -> void:
+	var units_per_pixel := _camera.size / get_viewport().get_visible_rect().size.y
+	var axes := _camera.transform.basis
+	_camera.position += (axes.y * relative.y - axes.x * relative.x) * units_per_pixel
+
+
+func _zoom(button: MouseButton) -> void:
+	var factor := 1.1 if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.1
+	_camera.size = clampf(_camera.size / factor, _initial_camera_size / 1.8, _initial_camera_size / 0.55)
 
 
 func _physics_process(_delta: float) -> void:
@@ -425,13 +540,32 @@ func _physics_process(_delta: float) -> void:
 		var body := mesh.get_parent() as StaticBody3D
 		var fixture_rooms: Variant = _available_fixtures.get(body.get_meta(&"target", &"room"))
 		var available: bool = fixture_rooms == null or body.get_meta(&"room_id") in fixture_rooms
-		var highlighted: bool = available and mesh.is_visible_in_tree() and body.collision_layer != 0 \
-				and (_highlight_held or _highlight_toggled or hovered.get("collider") == body)
-		mesh.material_overlay = _highlight_material if highlighted else null
+		var target: StringName = body.get_meta(&"target", &"room")
+		mesh.material_overlay = null
+		if available and mesh.is_visible_in_tree() and body.collision_layer != 0:
+			if target == _fixture_target:
+				mesh.material_overlay = _fixture_highlight_material
+			elif _highlight_held or _highlight_toggled or hovered.get("collider") == body:
+				mesh.material_overlay = _highlight_material
+	if _dragging_portable:
+		var point: Vector2 = _drag_point if _release_point == null else _release_point
+		var candidate := _portable_candidate(point) if get_viewport().get_visible_rect().has_point(point) \
+				and get_viewport().gui_get_hovered_control() == null else {}
+		if _release_point == null:
+			show_portable_preview(candidate, candidate.get("valid", false))
+		else:
+			cancel_portable_drag()
+			portable_dropped.emit(candidate if candidate.get("valid", false) else {})
 	if not _pending_click:
 		return
 	_pending_click = false
 	var hit := _pick(_click_position)
+	if _fixture_target != &"":
+		var room: StringName = NO_ROOM
+		if not hit.is_empty() and hit.collider.get_meta(&"target", &"room") == _fixture_target:
+			room = hit.collider.get_meta(&"room_id")
+		fixture_targeted.emit(room)
+		return
 	if hit.is_empty() or not hit.collider.has_meta(&"room_id"):
 		selection_dismissed.emit()
 		return
@@ -474,7 +608,8 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	_box(sofa + Vector3(0, 0.50, -0.26), Vector3(2.25, 0.55, 0.17), velvet, &"parlor")
 	var table := _rect_center(obstacles.table.bounds)
 	_box(table + Vector3(0, 0.18, 0), Vector3(0.74, 0.36, 0.31), oak, &"parlor")
-	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.64), pine, &"parlor")
+	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.64), pine, &"parlor") \
+			.set_meta(&"portable_surface", &"table")
 
 	var shelf := _rect_center(obstacles.bookshelf.bounds)
 	_box(shelf + Vector3(0, 0.55, -0.24), Vector3(1.88, 1.10, 0.28), oak, &"study")
@@ -484,7 +619,8 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		_box(shelf + Vector3(-0.62 + 0.22 * i, 0.76, -0.04), Vector3(0.17, 0.37, 0.16), cloth, &"study")
 	var desk := _rect_center(obstacles.desk.bounds)
 	_box(desk + Vector3(0, 0.31, 0), Vector3(1.31, 0.62, 0.61), oak, &"study")
-	_box(desk + Vector3(0, 0.66, 0), Vector3(1.55, 0.12, 0.83), pine, &"study")
+	_box(desk + Vector3(0, 0.66, 0), Vector3(1.55, 0.12, 0.83), pine, &"study") \
+			.set_meta(&"portable_surface", &"desk")
 
 	var linen := Color("#d6ccc0")
 	_place_furniture(obstacles.bed, rooms, [
@@ -654,6 +790,7 @@ func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
 		materials[visual.mesh.material] = color
 	if is_floor:
 		body.set_meta(&"room_id", room_id)
+		body.set_meta(&"placement_floor", true)
 		_floors[room_id] = visual
 		_interactive.append(visual)
 	return body
