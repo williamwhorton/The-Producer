@@ -300,7 +300,8 @@ func _check_attended_dialogue(scene: PackedScene) -> void:
 	await _screenshot("round-end")
 	await _click(hud.get_node(PANEL + "History"))
 	var records: RichTextLabel = hud.get_node(PANEL + "Records")
-	_check(records.visible and records.text == "Day 1 · 02:00 · Room mic\nStudy: It was in the Parlor.",
+	_check(records.visible and records.text == (
+		"Day 1 · 02:00 · Room mic\nStudy: It was in the Parlor. I'd rather leave it alone."),
 			"only the attended fragment appears, without the missed words, ring log or hidden cause")
 	await _screenshot("attended-dialogue")
 	main.free()

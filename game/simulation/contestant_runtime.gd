@@ -72,6 +72,7 @@ var _emergence: SupernaturalEmergence
 var _next_knock_tick := 0
 var _ward_until_tick := 0
 var _speech_actions: Dictionary[StringName, Dictionary] = {}
+var _heard_openers: Dictionary[StringName, Dictionary] = {}
 var _outcome := Outcome.ACTIVE
 var _doll_hook: StringName
 var _doll_placement: Dictionary = {}
@@ -114,6 +115,8 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 			"motive": motives.get(id, Motive.KEEP_DISTANCE),
 			"stay_motivation": stay_motivations.get(id, _DEFAULT_STAY_MOTIVATION),
 			"trusted_contacts": trusted_contacts.get(id, []).duplicate(),
+			"contact_sightings": {},
+			"asked_about_book": false,
 			"pending_cue": null,
 			"ordinary": {},
 			"last_occupation": &"",
@@ -363,6 +366,8 @@ func perceive_event(cell: Vector3i, cue: Cue, witnesses: Array[StringName]) -> b
 # Live contact selects evidence with the same rule and delivers it through speech.
 func consider_sharing_evidence(speaker_id: StringName, listener_id: StringName,
 		cell: Vector3i, cue: Cue) -> bool:
+	if not _actors.has(listener_id):
+		return false
 	for entry: Dictionary in _shareable_evidence(speaker_id, listener_id):
 		if entry.cell == cell and entry.cue == cue:
 			_deliver_claim(speaker_id, listener_id, entry)
@@ -372,7 +377,7 @@ func consider_sharing_evidence(speaker_id: StringName, listener_id: StringName,
 
 func _shareable_evidence(speaker: StringName, listener: StringName) -> Array[Dictionary]:
 	var claims: Array[Dictionary] = []
-	if (speaker == listener or not _actors.has(speaker) or not _actors.has(listener)
+	if (speaker == listener or not _actors.has(speaker)
 			or listener not in _actors[speaker].trusted_contacts):
 		return claims
 	for entry: Dictionary in _actors[speaker].memory:
@@ -383,29 +388,88 @@ func _shareable_evidence(speaker: StringName, listener: StringName) -> Array[Dic
 	return claims
 
 
-func _choose_speech(speaker: StringName, room: StringName) -> bool:
-	for listener: StringName in _actors[speaker].trusted_contacts:
-		if not _available_for_speech(listener, room):
-			continue
+func _choose_contact(speaker: StringName, actor: Dictionary, room: StringName) -> StringName:
+	if actor.ordinary.get("night_rest", false):
+		return &""
+	for listener: StringName in actor.trusted_contacts:
+		var present := _available_for_speech(listener, room)
+		var sighting: Dictionary = actor.contact_sightings.get(listener, {})
 		var claims := _shareable_evidence(speaker, listener)
 		claims.reverse()
 		for claim: Dictionary in claims:
-			if listener not in claim.get("shared_with", []):
-				_speech_actions[speaker] = {"listener": listener, "room": room, "claim": claim,
-					"parts": _utterance(claim), "next_part": 0}
-				return true
-	return false
+			if listener in claim.get("shared_with", []):
+				continue
+			if present:
+				_start_speech(speaker, listener, room, _report_words(claim, actor), claim)
+				return &"share_evidence"
+			# Finish an occupation first. Travel to a last witnessed position once
+			# per claim and contact; don't pursue their unseen current location.
+			if (actor.ordinary.is_empty() and not sighting.is_empty()
+					and House.room_at(sighting.cell) != room
+					and listener not in claim.get("sought", [])):
+				if not claim.has("sought"):
+					claim["sought"] = []
+				claim.sought.append(listener)
+				var route := House.find_route(actor.cell, sighting.cell)
+				if not route.is_empty():
+					_begin(actor, &"seek_contact", route)
+					return &"seek_contact_to_report"
+		if (present and not actor.asked_about_book and actor.activity == &"rest"
+				and actor.get("action_tick", -1) == _clock.current_tick() - 1
+				and sighting.get("reading", false) and sighting.tick == _clock.current_tick() - 1):
+			actor.asked_about_book = true
+			_start_speech(speaker, listener, room, ["Is that book from the Study shelf?"])
+			return &"check_in_about_book"
+	return &""
 
 
-func _utterance(claim: Dictionary) -> Array[String]:
+func _report_words(claim: Dictionary, actor: Dictionary) -> Array[String]:
 	var room := String(House.room_at(claim.cell)).capitalize()
 	match claim.cue:
 		Cue.TELEPHONE_RING:
-			return ["I heard a phone ring.", "It was in the %s." % room]
+			var view := "I'd rather leave it alone." if actor.motive == Motive.KEEP_DISTANCE \
+				else "I'd like to know what set it off."
+			return ["I heard a phone ring.", "It was in the %s. %s" % [room, view]]
 		Cue.STAGING_EVIDENCE:
 			return ["I noticed something in the %s." % room, "It looked staged to me."]
 		_: # Anomalous evidence
 			return ["I noticed something in the %s." % room, "I couldn't explain it."]
+
+
+func _choose_reply(id: StringName, actor: Dictionary, room: StringName) -> bool:
+	var heard: Dictionary = _heard_openers.get(id, {})
+	if (heard.is_empty() or not _available_for_speech(heard.speaker, room)
+			or room != heard.room or actor.ordinary.get("night_rest", false)):
+		return false
+	var trusted: bool = heard.speaker in actor.trusted_contacts
+	if not trusted and actor.motive != Motive.UNDERSTAND_CUE:
+		return false
+	var words: String
+	if heard.cue == null:
+		if not actor.ordinary.get("holds_book", false):
+			return false
+		words = "Yes, I picked it up in the Study."
+	elif heard.cue == Cue.TELEPHONE_RING:
+		if actor.ring_appraisal == RingAppraisal.STAGED:
+			words = "Someone could have set it up to ring."
+		elif heard.firsthand:
+			words = "I heard it too. I'd like to try the phone myself." \
+				if actor.motive == Motive.UNDERSTAND_CUE else "I heard it too. Let's leave it."
+		elif actor.motive == Motive.UNDERSTAND_CUE:
+			words = "Could it just be a fault with the phone?"
+		else:
+			words = "Thanks for telling me."
+	else:
+		words = "What did you notice about it?" if actor.motive == Motive.UNDERSTAND_CUE \
+			else "Thanks for telling me."
+	_start_speech(id, heard.speaker, room, [words], {}, true)
+	return true
+
+
+func _start_speech(speaker: StringName, listener: StringName, room: StringName,
+		parts: Array[String], claim: Dictionary = {}, reply: bool = false) -> void:
+	_speech_actions[speaker] = {"listener": listener, "room": room, "claim": claim,
+		"parts": parts, "next_part": 0, "reply": reply}
 
 
 func _available_for_speech(id: StringName, room: StringName) -> bool:
@@ -416,6 +480,8 @@ func _available_for_speech(id: StringName, room: StringName) -> bool:
 func _perform_speech() -> void:
 	var tick := _clock.current_tick()
 	var sounds: Array[Dictionary] = []
+	var room_counts := {}
+	var spoken: Array[StringName] = []
 	for speaker: StringName in _speech_actions.keys():
 		var action: Dictionary = _speech_actions[speaker]
 		var listener: StringName = action.listener
@@ -424,16 +490,56 @@ func _perform_speech() -> void:
 			_speech_actions.erase(speaker)
 			continue
 		sounds.append({"kind": &"room_speech", "tick": tick, "cell": _actors[speaker].cell,
-			"text": action.parts[action.next_part], "continues_audibly": action.next_part > 0})
+			"text": action.parts[action.next_part],
+			"continues_audibly": action.next_part > 0 or action.reply})
+		room_counts[action.room] = room_counts.get(action.room, 0) + 1
+		spoken.append(speaker)
+	for speaker: StringName in spoken:
+		var action: Dictionary = _speech_actions[speaker]
+		var listener: StringName = action.listener
 		action.next_part += 1
-		if action.next_part == action.parts.size():
-			_speech_actions.erase(speaker)
-			if not action.claim.has("shared_with"):
-				action.claim["shared_with"] = []
-			action.claim.shared_with.append(listener)
-			_deliver_claim(speaker, listener, action.claim)
+		if action.next_part < action.parts.size():
+			# The speaker can finish talking after a missed fragment, but the
+			# listener must hear the whole opener to receive a claim or reply.
+			if room_counts[action.room] > 1:
+				action["missed_part"] = true
+			continue
+		_speech_actions.erase(speaker)
+		if action.reply:
+			continue
+		var claim: Dictionary = action.claim
+		if not claim.is_empty():
+			# A finished attempt consumes this opener even if competing words
+			# masked it. Don't trap two speakers in repeated reciprocal reports.
+			if not claim.has("shared_with"):
+				claim["shared_with"] = []
+			claim.shared_with.append(listener)
+		if room_counts[action.room] > 1 or action.get("missed_part", false):
+			continue
+		var firsthand := false
+		if not claim.is_empty():
+			firsthand = _actors[listener].memory.any(func(entry: Dictionary) -> bool:
+				return (not entry.has("reported_by") and entry.cue == claim.cue
+					and entry.cell == claim.cell and entry.tick == claim.tick))
+			if not firsthand:
+				_deliver_claim(speaker, listener, claim)
+		_heard_openers[listener] = {"speaker": speaker, "room": action.room,
+			"cue": claim.get("cue"), "firsthand": firsthand}
 	if not sounds.is_empty():
 		_observations._capture_speech(sounds, tick)
+
+
+func _notice_contacts() -> void:
+	var tick := _clock.current_tick()
+	for id: StringName in _actors:
+		var actor: Dictionary = _actors[id]
+		var room := House.room_at(actor.cell)
+		for listener: StringName in actor.trusted_contacts:
+			if not _available_for_speech(listener, room):
+				continue
+			var contact: Dictionary = _actors[listener]
+			actor.contact_sightings[listener] = {"cell": contact.cell, "tick": tick,
+				"reading": contact.get("visible_action") == &"reading" and contact.get("action_tick") == tick}
 
 
 func _deliver_claim(speaker: StringName, listener: StringName, claim: Dictionary) -> void:
@@ -581,7 +687,11 @@ func _step() -> void:
 			var lead: Vector3i = actor.knock_lead
 			actor.erase("knock_lead")
 			_finish_knock_investigation(id, actor, lead)
+	# An opener offers exactly one decision opportunity, including when the
+	# recipient spends that tick travelling or reacts to a higher-priority cue.
+	_heard_openers.clear()
 	_perform_speech()
+	_notice_contacts()
 	_trace_state()
 	_emergence._step(stress_by_room, believers_by_room)
 	if _outcome == Outcome.ACTIVE and has_established_haunting():
@@ -647,8 +757,14 @@ func _choose(id: StringName, actor: Dictionary, is_night: bool) -> StringName:
 
 	if _speech_actions.has(id):
 		return &""
-	if _choose_speech(id, House.room_at(start)):
-		return &"share_evidence"
+	if actor.activity == &"seek_contact":
+		actor.activity = &""
+	var room := House.room_at(start)
+	if _choose_reply(id, actor, room):
+		return &"reply_to_contact"
+	var contact := _choose_contact(id, actor, room)
+	if contact != &"":
+		return contact
 
 	# A stationary participant can show discomfort during a long rest as well
 	# as at a break. Avoid repeating the same gesture on every dwell tick.

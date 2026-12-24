@@ -59,6 +59,7 @@ check --script res://tests/live_observations.gd
 check --script res://tests/room_surveillance.gd
 check --script res://tests/interactive_highlight.gd
 check --script res://tests/live_speech.gd
+check --script res://tests/social_audit.gd
 check --script res://tests/season_persistence.gd
 check --script res://tests/live_interventions.gd
 check --script res://tests/effect_feedback.gd

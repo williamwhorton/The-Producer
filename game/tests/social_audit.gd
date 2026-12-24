@@ -66,6 +66,11 @@ func _measure(scenario: Dictionary, seed_value: int, input: String, ticks: int) 
 		_check(lines == expected_lines, "history contains exactly the captured ordinary words")
 		if not focused.history.is_empty():
 			reports[room] = focused.history
+	for speed: Scheduler.Speed in Scheduler.Speed.values():
+		var replay := _play(scenario, seed_value, input, ticks, &"study", speed, true)
+		_check(control.trace == replay.trace and control.emitted == replay.emitted
+			and control.outcome == replay.outcome and replay.history == reports.get(&"study", []),
+			"equivalent ticks preserve decisions, speech and attended history at all speeds and across pauses")
 	_check(control.history.is_empty(), "no focus means no attended words")
 
 	var co_room_ticks := 0
@@ -126,11 +131,15 @@ func _measure(scenario: Dictionary, seed_value: int, input: String, ticks: int) 
 		"source_fragments": emitted, "attended_by_mic_room": reports}))
 
 
-func _play(scenario: Dictionary, seed_value: int, input: String, ticks: int, mic: StringName) -> Dictionary:
+func _play(scenario: Dictionary, seed_value: int, input: String, ticks: int, mic: StringName,
+		speed := Scheduler.Speed.NORMAL, insert_pauses := false) -> Dictionary:
 	var trace: Array[Dictionary] = []
 	var timing: Dictionary = scenario.timing
 	var clock := Scheduler.new(seed_value, timing.normal_tick_usec, timing.fast_multiplier,
 		timing.very_fast_multiplier, Callable.create(trace, &"append"), timing.slow_divisor)
+	clock.set_speed(speed)
+	var elapsed: int = [timing.normal_tick_usec, timing.normal_tick_usec / timing.fast_multiplier,
+		timing.normal_tick_usec / timing.very_fast_multiplier, timing.normal_tick_usec * timing.slow_divisor][speed]
 	var preparations := Preparations.new()
 	if input != "quiet":
 		preparations.set_prepared(&"phone", &"parlor", true)
@@ -152,7 +161,14 @@ func _play(scenario: Dictionary, seed_value: int, input: String, ticks: int, mic
 	for tick in ticks:
 		if (input == "ring_at_start" and tick == 0) or (input == "ring_after_4" and tick == 4):
 			runtime.queue_telephone_ring()
-		clock.advance(timing.normal_tick_usec)
+		if insert_pauses and tick in [4, 9, 11, 15, 60, 82]:
+			var history := runtime.attended_speech_history()
+			clock.set_paused(true)
+			clock.advance(elapsed * 10)
+			_check(clock.current_tick() == tick and history == runtime.attended_speech_history(),
+				"paused playback never delivers words or advances the clock")
+			clock.set_paused(false)
+		clock.advance(elapsed)
 		runtime.take_audible_events()
 	return {"trace": trace, "emitted": projector.emitted, "history": runtime.attended_speech_history(),
 		"outcome": runtime.outcome()}
