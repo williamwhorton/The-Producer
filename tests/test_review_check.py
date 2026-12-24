@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 from tools import review_check
 
@@ -108,12 +109,13 @@ class ReviewCheckTests(ReviewFixture):
         other = self.root / "other"
         review_check.git(self.repo, "worktree", "add", "--detach", str(other), self.sha)
         shutil.copytree(self.review / ".godot", other / ".godot")
-        result = self.invoke("python", cwd=other)
+        replay = ("godot", "rowan_house_cast", "--scenario-seed=21", "--rowan-house-four")
+        result = self.invoke(*replay, cwd=other)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Stale or foreign", result.stdout)
         review_check.git(self.review, "-c", "user.name=Fixture", "-c",
                          "user.email=fixture@example.invalid", "commit", "--allow-empty", "-m", "Stale")
-        result = self.invoke("python")
+        result = self.invoke(*replay)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Stale or foreign", result.stdout)
         self.assertEqual(self.sentinel_contents(), self.before)
@@ -127,4 +129,109 @@ class ReviewCheckTests(ReviewFixture):
                 result = self.invoke(*args)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Reviewer check blocked:", result.stdout)
+        self.assert_clean_and_contained()
+
+    def test_scenario_options_preserve_only_validated_user_arguments(self):
+        name = "rowan_house_cast"
+        seed = "--scenario-seed=21"
+        four = "--rowan-house-four"
+        self.assertEqual(review_check.scenario_options(name, [seed]), (False, [seed]))
+        self.assertEqual(review_check.scenario_options(name, [seed, four]), (False, [seed, four]))
+        self.assertEqual(review_check.scenario_options(name, [seed, "--gui", four, "--screenshots"]),
+                         (True, [seed, four, "--screenshots"]))
+        self.assertEqual(review_check.scenario_options("main_menu", []), (False, []))
+
+    def test_staged_launcher_rejects_invalid_scenario_requests(self):
+        folder = self.repo / "game/tests"
+        folder.mkdir(parents=True)
+        (folder / "rowan_house_cast.gd").write_text("extends SceneTree\n")
+        self.checkout()
+        review_check.prepare(self.repo, self.review, self.sha)
+        env = {key: value for key, value in self.env.items()
+               if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
+        seed = "--scenario-seed=21"
+        for options, message in (
+            ([], "requires --scenario-seed"),
+            (["--scenario-seed", "21"], "signed 64-bit"),
+            (["--scenario-seed=+21"], "signed 64-bit"),
+            (["--scenario-seed=021"], "signed 64-bit"),
+            (["--scenario-seed=21.0"], "signed 64-bit"),
+            (["--scenario-seed=9223372036854775808"], "signed 64-bit"),
+            (["--scenario-seed=-9223372036854775809"], "signed 64-bit"),
+            (["--scenario-seed=-9223372036854775808"], "approved scenario seed"),
+            (["--scenario-seed=22"], "approved scenario seed"),
+            ([seed, "--scenario-seed=22"], "Duplicate"),
+            ([seed, "--rowan-house-four", "--rowan-house-four"], "Duplicate"),
+            ([seed, "--gui", "--gui"], "Duplicate"),
+            ([seed, "--rowan-house-four=false"], "Unsupported"),
+            ([seed, "--screenshots"], "requires --gui"),
+            ([seed, "--gui"], "requires an existing display"),
+            ([seed, "--headless"], "Unsupported"),
+            ([seed, "--quit-after=1"], "Unsupported"),
+            ([seed, "--script=/tmp/foreign.gd"], "Unsupported"),
+            ([seed, "--log-file=/tmp/external.log"], "Unsupported"),
+            ([seed, "; touch /tmp/external"], "Unsupported"),
+            ([seed, "--", "--screenshots"], "Unsupported"),
+        ):
+            with self.subTest(options=options):
+                result = self.invoke("godot", "rowan_house_cast", *options, env=env)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(message, result.stdout)
+        result = self.invoke("godot", "main_menu", seed)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("No scenario options are approved", result.stdout)
+        self.assert_clean_and_contained()
+
+    def test_tracked_symlink_cannot_select_a_script(self):
+        folder = self.repo / "game/tests"
+        folder.mkdir(parents=True)
+        (folder / "rowan_house_cast.gd").symlink_to(self.sentinel / "HOME/sentinel")
+        self.checkout()
+        review_check.prepare(self.repo, self.review, self.sha)
+        for args in (("godot", "rowan_house_cast", "--scenario-seed=21"), ("menu-gui",)):
+            with self.subTest(args=args):
+                result = self.invoke(*args)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("Unexpected entry", result.stdout)
+        self.assert_clean_and_contained()
+
+    def test_graphical_timeout_fails_and_rechecks_worktree(self):
+        folder = self.repo / "game/tests"
+        folder.mkdir(parents=True)
+        (folder / "rowan_house_cast.gd").write_text("extends SceneTree\n")
+        self.checkout()
+        review_check.prepare(self.repo, self.review, self.sha)
+
+        def time_out(argv, **kwargs):
+            self.assertEqual(kwargs["timeout"], review_check.GRAPHICAL_TIMEOUT)
+            self.assertEqual(kwargs["cwd"], self.review)
+            self.assertEqual(argv, [
+                str(Path(sys.executable).resolve()), "--log-file", "user://logs/reviewer.log",
+                "--audio-driver", "Dummy", "--single-window", "--path", "game",
+                "--script", "res://tests/rowan_house_cast.gd", "--",
+                "--scenario-seed=21", "--rowan-house-four", "--screenshots",
+            ])
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+        # Retain real Git checks; mock only the engine/version lookup and child.
+        def version_or_git(argv, **kwargs):
+            return (review_check.GODOT_VERSION if argv[-1] == "--version"
+                    else subprocess.check_output(argv, **kwargs))
+
+        engine = Mock(wraps=subprocess)
+        engine.check_output.side_effect = version_or_git
+        engine.run.side_effect = time_out
+        engine.TimeoutExpired = subprocess.TimeoutExpired
+
+        with patch.object(review_check, "__file__", self.review / review_check.LAUNCHER), \
+             patch.dict(os.environ, {"DISPLAY": ":1"}), \
+             patch.object(review_check.shutil, "which", return_value=sys.executable), \
+             patch.object(review_check, "verify_outputs", wraps=review_check.verify_outputs) as verify, \
+             patch.object(review_check, "subprocess", engine):
+            with self.assertRaisesRegex(review_check.ReviewCheckError, "exceeded 60s"):
+                review_check.run(self.review, [
+                    "godot", "rowan_house_cast", "--scenario-seed=21", "--rowan-house-four",
+                    "--gui", "--screenshots",
+                ])
+        self.assertEqual(verify.call_count, 2)
         self.assert_clean_and_contained()

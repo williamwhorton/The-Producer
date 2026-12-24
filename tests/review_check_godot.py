@@ -77,7 +77,7 @@ class GodotReviewChecks(ReviewFixture):
         self.assertTrue(state.is_file())
         self.assertEqual(self.sentinel_contents(), self.before)
 
-    def test_rendered_menu_when_display_available(self):
+    def display_command(self):
         display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
         prefix = []
         env = self.env.copy()
@@ -88,12 +88,39 @@ class GodotReviewChecks(ReviewFixture):
             prefix = ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24"]
         elif os.environ.get("DISPLAY"):
             env["XAUTHORITY"] = os.environ.get("XAUTHORITY", str(Path.home() / ".Xauthority"))
-        self.stage_and_import()
         if prefix:
             env["TMPDIR"] = str(self.review / review_check.STAGING / "tmp")
+        return prefix, env
+
+    def test_rendered_menu_when_display_available(self):
+        self.stage_and_import()
+        prefix, env = self.display_command()
         result = self.invoke("menu-gui", prefix=prefix, env=env)
         self.assert_godot_passed(result)
         self.assertIn("PASS:", result.stdout)
         captures = sorted(path.name for path in (self.review / "game/.godot").glob("issue-205-*.png"))
         self.assertTrue(captures)
         print("Graphical menu regression captured:", captures, flush=True)
+
+    def test_headless_and_rendered_cast_variants(self):
+        self.stage_and_import()
+        for count, flags in ((2, []), (4, ["--rowan-house-four"])):
+            args = ["godot", "rowan_house_cast", "--scenario-seed=21", *flags]
+            result = self.invoke(*args)
+            self.assert_godot_passed(result)
+            self.assertIn(f"PASS: Rowan House {count}-person", result.stdout)
+            print(f"{self.sha} {' '.join(args)}: exit {result.returncode}; "
+                  f"PASS: Rowan House {count}-person", flush=True)
+
+        prefix, env = self.display_command()
+        for count, flags in ((2, []), (4, ["--rowan-house-four"])):
+            args = ["godot", "rowan_house_cast", "--scenario-seed=21", *flags, "--gui", "--screenshots"]
+            result = self.invoke(*args, prefix=prefix, env=env)
+            self.assert_godot_passed(result)
+            self.assertIn(f"PASS: Rowan House {count}-person", result.stdout)
+            captures = self.review / "game/.godot"
+            for label in ("dossier-0", "shared-cell", "after-exit"):
+                self.assertTrue((captures / f"issue-168-{count}-{label}.png").is_file())
+            print(f"{self.sha} {' '.join(args)}: exit {result.returncode}; "
+                  f"PASS: Rowan House {count}-person; game/.godot/issue-168-{count}-*.png",
+                  flush=True)

@@ -74,6 +74,7 @@ permissions:
   - action: shell
     resource: "python3 -I -B .godot/reviewer/review_check.py import"
     effect: allow
+  # The host-staged launcher validates the basename and any scenario options.
   - action: shell
     resource: "python3 -I -B .godot/reviewer/review_check.py godot *"
     effect: allow
@@ -130,7 +131,9 @@ Start in a **fresh session** without the Developer's conversational context. Rea
 
 **Test subprocesses:** After the individual worktree and exact-HEAD checks, use the host-staged launcher. Run `python3 -I -B .godot/reviewer/review_check.py python` for Python tests. In a fresh checkout requiring Godot runtime or GUI verification, first run `python3 -I -B .godot/reviewer/review_check.py import`. Check the exit status and Godot output for errors (including `ERROR:` and `SCRIPT ERROR:` even on exit 0), and check that the tracked tree remains clean. Then run `python3 -I -B .godot/reviewer/review_check.py godot TEST_NAME` (the basename of a tracked `game/tests/*.gd` test, without `.gd`) or `python3 -I -B .godot/reviewer/review_check.py menu-gui` on an available display. Verify the tracked tree and exact SHA again after verification. Skip import when Godot runtime and GUI checks are unnecessary. Use one command per call; never use bare Godot or Python test commands. See the residual limits in [Reviewer test initialization](../../docs/agent-orchestration.md#reviewer-test-initialization).
 
-If import errors, tracked changes, permission denial, or another essential blocker prevents verification, preserve the evidence and stop the affected checks without automatic retry or a claimed pass. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`.
+For the approved cast replay, run `python3 -I -B .godot/reviewer/review_check.py godot rowan_house_cast --scenario-seed=21`; repeat with `--rowan-house-four` for the four-person cast. Add `--gui --screenshots` to either invocation for the scripted rendered check on an existing display. Only host-approved scenario options are accepted. Record exact commands, tested SHA, mode and options, actual exit status/results and artifact paths. Distinguish scripted graphical output from observed visuals, physical input and audible playback.
+
+If import errors, tracked changes, permission denial, or an unsupported or unavailable essential check prevents verification, preserve the evidence and stop the affected checks without automatic retry or a claimed pass. State the specific reason and what the host must provide. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`.
 
 Check for demonstrated correctness defects, missed acceptance criteria, meaningful edge cases, regressions, observation/private-state leaks, and needless complexity. For each finding, provide the exact file/line, a reproduction or concrete failure scenario, its impact, and the smallest effective correction.
 
