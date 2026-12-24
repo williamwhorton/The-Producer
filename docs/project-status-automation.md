@@ -6,6 +6,8 @@
 
 This is an **issue-centric** workflow. GitHub Issues contain requirements and acceptance; the GitHub Project's **Status** field reports progress. Agents issue short status commands as part of work, rather than expecting the Creative Director to watch the board.
 
+The [host runner diagnostic](agent-orchestration.md#issue-conversation-diagnostics) is a separate issue comment. Moving a card manually without the runner cannot infer a blocker reason; the owner can add an explanation to the issue conversation.
+
 ## One-time setup — complete walkthrough
 
 The workflow is stored in `.github/workflows/project-status-sync.yml`, and it runs **in this repository** to update a **user-owned GitHub Project**. GitHub's standard `GITHUB_TOKEN` cannot perform the required personal Projects v2 field updates. A personal access token (classic) with `project` and `repo` scopes is the method documented by GitHub for this setup.

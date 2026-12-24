@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import codecs
 from contextlib import contextmanager
+from dataclasses import dataclass
 import datetime as dt
 import fcntl
 import json
@@ -35,6 +36,14 @@ VERDICTS = ("APPROVE", "REQUEST_CHANGES", "UNABLE_TO_VERIFY")
 
 class Blocked(RuntimeError):
     """A fail-closed, human-actionable workflow blocker."""
+
+
+@dataclass
+class Failure:
+    phase: str
+    state_file: Path
+    pr: str | None
+    attempted_comment: bool = False
 
 
 def run_cmd(argv: list[str], cwd: Path, *, timeout: int = 40, strip_output: bool = True,
@@ -300,6 +309,19 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int) -> str:
                 if process is not None and process.stdout is not None:
                     process.stdout.close()
     if code != 0:
+        tail = ""
+        try:
+            with log_path.open("rb") as transcript:
+                end = transcript.seek(0, os.SEEK_END)
+                transcript.seek(max(0, end - 4096))
+                tail = transcript.read(4096).decode("utf-8", errors="replace")
+        except OSError:
+            pass  # The exit code is still useful if the transcript is unavailable.
+        lines = tail.strip().splitlines()
+        if lines and re.search(
+                r"you(?:'|’|\\u2019)ve hit your usage limit|\"(?:code|type)\"\s*:\s*\"usage_limit_reached\"",
+                lines[-1], re.I):
+            raise Blocked("ChatGPT usage limit reached.")
         raise Blocked(f"OpenCode exited {code}; read {log_path} before retrying.")
     return log_path.read_text(encoding="utf-8", errors="replace")
 
@@ -310,6 +332,40 @@ def write_state(path: Path, **fields: object) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
     tmp.replace(path)
+
+
+def record_failure(state_file: Path, error: BaseException) -> None:
+    reason = str(error) or "Interrupted; inspect retained artifacts."
+    failure = Failure("starting", state_file, None)
+    error.runner_failure = failure
+    try:
+        state = json.loads(state_file.read_text()) if state_file.exists() else {}
+        failure.phase, failure.pr = state.get("phase", "starting"), state.get("pr")
+        write_state(state_file, phase="blocked", reason=reason)
+    except (OSError, ValueError, AttributeError):
+        print(f"Could not retain blocker state at {state_file}. Original failure: {reason}", file=sys.stderr)
+
+
+def find_failure_pr(error: BaseException, branch: str, issue: int, repo: Path) -> None:
+    failure = error.runner_failure
+    if failure.phase == "developing" and failure.pr is None:
+        # Build may have opened a PR that is not ready for review. Look up its
+        # identity for the diagnostic without granting review or status authority.
+        try:
+            pr = pr_details(branch, issue, repo, require_evidence=False)
+            if pr.get("isCrossRepository") is False:
+                failure.pr = pr["url"]
+        except (Blocked, OSError, AttributeError, KeyError, TypeError):
+            pass
+
+
+def report_supervised_failure(issue: int, error: BaseException) -> None:
+    # The GitHub board reader imports this module for runner preflight helpers.
+    if __package__:
+        from . import blocker
+    else:
+        import blocker
+    blocker.report_supervised(issue, error)
 
 
 def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
@@ -799,8 +855,10 @@ def review_existing_pr(args: argparse.Namespace) -> int:
                           f"restart development. Inspect {state_dir / 'review-0.log'}")
         raise Blocked("Reviewer could not independently verify existing PR; "
                       f"inspect {state_dir / 'review-0.log'}")
-    except (Blocked, KeyboardInterrupt) as exc:
-        write_state(state_file, phase="blocked", reason=str(exc) or "Interrupted; inspect retained artifacts.")
+    except (Blocked, OSError, KeyboardInterrupt) as exc:
+        record_failure(state_file, exc)
+        if not isinstance(exc, KeyboardInterrupt):
+            report_supervised_failure(issue, exc)
         raise
     finally:
         try:
@@ -939,7 +997,9 @@ def correct_existing_pr(args: argparse.Namespace, repo: Path, run_home: Path) ->
         print(f"READY FOR YOUR ACCEPTANCE: {corrected['url']} at {sha}; "
               f"review verdict {verdict}; logs: {state_dir}. Human acceptance and merge remain required.")
     except (Blocked, OSError, KeyboardInterrupt) as exc:
-        write_state(state_file, phase="blocked", reason=str(exc) or "Interrupted; inspect retained artifacts.")
+        record_failure(state_file, exc)
+        if not isinstance(exc, KeyboardInterrupt):
+            report_supervised_failure(issue, exc)
         raise
 
     try:
@@ -1072,8 +1132,11 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
             pr = updated
             write_state(state_file, head_sha=pr["headRefOid"])
         raise Blocked("No decisive review outcome.")
-    except Blocked as exc:
-        write_state(state_file, phase="blocked", reason=str(exc))
+    except (Blocked, OSError) as exc:
+        record_failure(state_file, exc)
+        find_failure_pr(exc, branch, issue, repo)
+        if not board_managed:
+            report_supervised_failure(issue, exc)
         raise
     except KeyboardInterrupt as exc:
         interrupted = True

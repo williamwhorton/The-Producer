@@ -10,6 +10,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+from tools import blocker
 from tools import orchestrate as mod
 
 
@@ -191,6 +192,7 @@ class StartupIdentityTests(unittest.TestCase):
 
 class FlowTests(unittest.TestCase):
     def setUp(self):
+        self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.repo = Path(self.tmp.name) / 'The-Producer'
@@ -245,6 +247,43 @@ class FlowTests(unittest.TestCase):
         self.assertIn('producer-reviewer', agents[1][1])
         self.assertNotEqual(agents[0][2], agents[1][2])
         self.assertTrue(any(a[:3] == ['git', 'worktree', 'add'] for _, a, _ in calls if a[0] == 'git'))
+
+    def test_missing_human_testing_reports_verified_pr_without_starting_review(self):
+        pr = {**sample_pr(), 'body': 'Closes #14\n\n## Evidence\nTests passed.',
+              'isCrossRepository': False}
+        issue_url = f'https://api.github.com/repos/{mod.REPOSITORY}/issues/14'
+        owner = {'login': blocker.board.OWNER}
+
+        def cmd(argv, cwd, **kwargs):
+            if argv[:4] == ['git', 'worktree', 'add', '-b']:
+                pr['headRefName'] = argv[4]
+            return ''
+
+        def gh(context, *args):
+            if args == ('--method', 'GET', 'user'):
+                return owner
+            self.assertEqual(args[:3], ('--method', 'POST', f'repos/{mod.REPOSITORY}/issues/14/comments'))
+            return {'user': owner, 'id': 1, 'body': args[4].removeprefix('body='), 'issue_url': issue_url}
+
+        self.report.side_effect = blocker.report_supervised
+        with (patch.object(mod, 'preflight', return_value=self.issue),
+              patch.object(mod, 'run_cmd', side_effect=cmd),
+              patch.object(mod, 'json_cmd', side_effect=[[{'number': 90}], pr] * 2),
+              patch.object(mod, 'verify_checkout'),
+              patch.object(mod, 'run_agent') as agent,
+              patch.object(blocker.board, 'configured_project', return_value=7),
+              patch.object(blocker, 'project_status', return_value='In Review'),
+              patch.object(blocker.board, 'gh_json', side_effect=gh) as github):
+            with self.assertRaisesRegex(mod.Blocked, 'PR body must contain'):
+                mod.orchestrate(self.args)
+
+        agent.assert_called_once()
+        self.assertIn('build', agent.call_args.args[0])
+        self.assertEqual(github.call_count, 2)  # Owner identity and one diagnostic.
+        body = github.call_args.args[5].removeprefix('body=')
+        self.assertIn('missing required Human Testing instructions', body)
+        self.assertIn(f"PR: {pr['url']}", body)
+        self.assertIn('Project status preserved: **In Review**', body)
 
     def test_review_correction_cycle_is_bounded(self):
         calls = []
@@ -331,6 +370,7 @@ class FlowTests(unittest.TestCase):
 
 class ReviewOnlyTests(unittest.TestCase):
     def setUp(self):
+        self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.repo = Path(self.temp.name) / "The-Producer"
@@ -407,6 +447,11 @@ class ReviewOnlyTests(unittest.TestCase):
             "issue-15-review-pr-79-*/state.json"))
         self.assertEqual(len(folders), 1)
         self.assertEqual(json.loads(folders[0].read_text())["phase"], "blocked")
+        self.report.assert_called_once()
+        issue, error = self.report.call_args.args
+        self.assertEqual(issue, 15)
+        self.assertEqual(error.runner_failure.state_file, folders[0])
+        self.assertEqual(error.runner_failure.pr, self.pr["url"])
 
     def test_cleanup_is_issue_scoped_on_every_review_exit(self):
         outcomes = (
@@ -546,6 +591,7 @@ class ReviewOnlyTests(unittest.TestCase):
 
 class HumanCorrectionTests(unittest.TestCase):
     def setUp(self):
+        self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         parent = Path(temp.name)
@@ -692,6 +738,14 @@ class HumanCorrectionTests(unittest.TestCase):
                 self.assertEqual(mod.main(argv), 2 if stale_review or not update_testing or policy_change else 0)
         state_file, = self.run_home.glob("issue-14-correct-pr-90-*/state.json")
         state = json.loads(state_file.read_text())
+        if stale_review or not update_testing or policy_change:
+            self.report.assert_called_once()
+            issue, error = self.report.call_args.args
+            self.assertEqual(issue, 14)
+            self.assertEqual(error.runner_failure.state_file, state_file)
+            self.assertEqual(error.runner_failure.pr, self.pr["url"])
+        else:
+            self.report.assert_not_called()
         self.assertEqual(state["authorized_head"], self.initial_sha)
         self.assertEqual(state["pr"], self.pr["url"])
         self.assertEqual(self.git("rev-parse", "HEAD"), self.main_sha)

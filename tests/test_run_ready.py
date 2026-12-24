@@ -28,9 +28,23 @@ class PilotTests(unittest.TestCase):
                                           Selection([14], ["Next issue: #14"])])
         self.execute = Mock(side_effect=self.fake_runner)
         self.identity = Mock(return_value={"login": pilot.board.OWNER})
+        self.comments = []
+        self.comment_failure = None
         self.board_read = Mock(return_value=("Board", "board-url", {"Ready": [14, 15]}))
         self.branch = "main"
         self.stdout, self.stderr = io.StringIO(), io.StringIO()
+
+    def github(self, context, *args):
+        if args == ("--method", "GET", "user"):
+            return self.identity(context, *args)
+        self.assertEqual(args[:3], ("--method", "POST", f"repos/{pilot.board.REPOSITORY}/issues/14/comments"))
+        self.assertEqual(args[3], "-f")
+        body = args[4].removeprefix("body=")
+        self.comments.append(body)
+        if self.comment_failure:
+            raise self.comment_failure
+        return {"id": 42, "user": {"login": pilot.board.OWNER}, "body": body,
+                "issue_url": f"https://api.github.com/repos/{pilot.board.REPOSITORY}/issues/14"}
 
     def fake_runner(self, args, *, claim, verify_status):
         self.assertEqual((args.model, args.approve_issue, args.retry_blocked),
@@ -53,7 +67,7 @@ class PilotTests(unittest.TestCase):
               patch.object(pilot.runner, "registered_worktrees", return_value=[{"path": self.repo}]),
               patch.object(pilot.runner, "run_cmd", side_effect=git),
               patch.object(pilot.board, "project_issues", self.board_read),
-              patch.object(pilot.board, "gh_json", self.identity),
+              patch.object(pilot.board, "gh_json", side_effect=self.github),
               patch.object(pilot.selector, "select", self.selection),
               patch.object(pilot, "Project", return_value=self.project),
               patch.object(pilot.runner, "orchestrate", self.execute),
@@ -107,6 +121,7 @@ class PilotTests(unittest.TestCase):
         self.assertNotIn("one fake Build", self.stdout.getvalue())
         self.project.post.assert_not_called()
         self.execute.assert_called_once()
+        self.assertEqual(self.comments, [])
 
     def test_owner_withdrawal_before_claim_does_not_post(self):
         self.project.status.return_value = "Backlog"
@@ -151,6 +166,7 @@ class PilotTests(unittest.TestCase):
               patch.object(pilot.runner, "run_agent",
                            side_effect=["Implemented", f"REVIEW_VERDICT: {verdict}"]) as agent,
               patch.object(pilot.runner, "cleanup_worktrees") as cleanup,
+              patch.object(pilot.board, "gh_json", side_effect=self.github),
               patch.object(pilot.time, "sleep"),
               redirect_stdout(self.stdout), redirect_stderr(self.stderr)):
             def run():
@@ -185,6 +201,11 @@ class PilotTests(unittest.TestCase):
         self.assertIn("verdict is stale", state["reason"])
         self.assertNotIn("READY FOR YOUR ACCEPTANCE", self.stdout.getvalue())
         self.project.post.assert_called_once_with(14, "In Progress")
+        body, = self.comments
+        self.assertIn("Project status preserved: **In Review**", body)
+        self.assertIn("verdict", state["reason"])
+        self.assertIn(pr["url"], body)
+        self.assertIn("**Host runner failure — reviewing**", body)
 
     def test_withdrawn_card_stops_correction_without_another_status_write(self):
         pr = {"number": 90, "url": "https://github.com/williamwhorton/The-Producer/pull/90",
@@ -208,12 +229,50 @@ class PilotTests(unittest.TestCase):
                                  ("Backlog", [call(14, "In Progress")]),
                                  (pilot.BoardError("API failed"), [call(14, "In Progress")])]:
             with self.subTest(status=status):
+                self.comments.clear()
                 self.selection.side_effect = [Selection([14], []), Selection([14], [])]
                 self.project.post.reset_mock()
                 self.project.status.side_effect = ["Ready", "In Progress", status, "Blocked"]
                 self.assertEqual(self.run_cli(), 1)
                 self.assertEqual(self.project.post.call_args_list, expected)
                 self.assertIn("Build permission denied", self.stderr.getvalue())
+                body, = self.comments
+                self.assertNotIn("/status", body)
+                if status == "In Progress":
+                    self.assertIn("Verified Project status transition to **Blocked**", body)
+                elif isinstance(status, pilot.BoardError):
+                    self.assertIn("current status could not be verified", body)
+                else:
+                    self.assertIn(f"Project status preserved: **{status}**", body)
+
+    def test_unverified_blocked_transition_does_not_claim_success(self):
+        def fail(args, *, claim, verify_status):
+            claim(args.issue)
+            raise pilot.runner.Blocked("ChatGPT usage limit reached.")
+
+        self.execute.side_effect = fail
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "Backlog"]
+        self.assertEqual(self.run_cli(), 1)
+        self.assertEqual(self.project.post.call_args_list, [call(14, "In Progress"), call(14, "Blocked")])
+        body, = self.comments
+        self.assertIn("ChatGPT usage limit reached.", body)
+        self.assertIn("transition to Blocked could not be verified", body)
+        self.assertNotIn("Verified Project status transition", body)
+
+    def test_comment_failure_reports_both_failures_without_retry_or_extra_status_write(self):
+        def fail(args, *, claim, verify_status):
+            claim(args.issue)
+            raise pilot.runner.Blocked("ChatGPT usage limit reached.")
+
+        self.execute.side_effect = fail
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "Blocked"]
+        self.comment_failure = pilot.board.ReadError("creation timed out")
+        self.assertEqual(self.run_cli(), 1)
+        self.assertEqual(len(self.comments), 1)
+        self.execute.assert_called_once()
+        self.assertEqual(self.project.post.call_args_list, [call(14, "In Progress"), call(14, "Blocked")])
+        self.assertIn("ChatGPT usage limit reached.", self.stderr.getvalue())
+        self.assertIn("could not publish or verify the blocker comment: creation timed out", self.stderr.getvalue())
 
     def test_api_and_non_owner_auth_fail_without_dispatch(self):
         self.selection.side_effect = pilot.board.ReadError("GitHub authentication failed")
@@ -532,7 +591,8 @@ class PilotTests(unittest.TestCase):
             with (patch.object(pilot.runner.subprocess, "Popen", side_effect=spawn),
                   patch.object(threading.Thread, "join", autospec=True, side_effect=drain),
                   patch.object(pilot.runner.os, "killpg", wraps=killpg) as shutdown,
-                  patch.object(pilot.runner, "pr_details", side_effect=AssertionError("unexpected PR lookup")) as pr):
+                  patch.object(pilot.runner, "pr_details",
+                               side_effect=pilot.runner.Blocked("No verified PR")) as pr):
                 code = self.run_cli("--continuous", with_signals=True)
             self.assertEqual(shutdown.call_args_list, [call(children[0].pid, signal.SIGTERM),
                                                        call(children[0].pid, signal.SIGKILL)])
@@ -553,16 +613,20 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(code, 130 if interrupt else 1)
         self.execute.assert_called_once()
         self.board_read.assert_called_once_with(7)
-        pr.assert_not_called()
         state_dir = self.run_home / "issue-14"
         state = json.loads((state_dir / "state.json").read_text())
         self.assertEqual(state["phase"], "blocked")
         self.assertTrue(Path(state["development_worktree"]).is_dir())
         self.assertIn("stand-in leader exiting", (state_dir / "developer-0.log").read_text())
         if interrupt:
+            pr.assert_not_called()
+            self.assertEqual(self.comments, [])
             self.assertIn("Inspect the Project card", state["reason"])
             self.project.post.assert_called_once_with(14, "In Progress")
         else:
+            pr.assert_called_once()
+            body, = self.comments
+            self.assertIn("The OpenCode transcript did not finish draining", body)
             self.assertIn("transcript drain timed out", state["reason"])
             self.assertEqual(self.project.post.call_args_list, [call(14, "In Progress"), call(14, "Blocked")])
 
