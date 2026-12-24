@@ -14,6 +14,13 @@ STAGING = Path(".godot/reviewer")
 LAUNCHER = STAGING / "review_check.py"
 GODOT_VERSION = "4.7.2.stable.official.ed1daf0bf"
 COMMAND = f"python3 -I -B {LAUNCHER}"
+GRAPHICAL_TIMEOUT = 60
+
+# Host-reviewed policy: test basename -> (approved replay seeds, approved feature flags).
+# These scripts support both modes and may capture to their fixed paths in GUI mode.
+SCENARIO_TESTS = {
+    "rowan_house_cast": ((21,), ("--rowan-house-four",)),
+}
 
 
 class ReviewCheckError(RuntimeError):
@@ -98,23 +105,74 @@ def test_environment(root):
     return env
 
 
+def test_script(root, name):
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        raise ReviewCheckError("Expected a Godot test basename without a path or extension.")
+    script = f"tests/{name}.gd"
+    path = directory(root, Path("game/tests")) / f"{name}.gd"
+    if path.is_symlink() or not path.is_file() or not git(root, "ls-files", "--", f"game/{script}"):
+        raise ReviewCheckError(f"Expected a tracked, non-symlink Godot test: {script}")
+    return f"res://{script}"
+
+
+def scenario_options(name, args):
+    if name not in SCENARIO_TESTS:
+        if args:
+            raise ReviewCheckError(f"No scenario options are approved for {name}; ask the host.")
+        return False, []
+
+    seeds, feature_flags = SCENARIO_TESTS[name]
+    seen = set()
+    user_options = []
+    for argument in args:
+        option, separator, value = argument.partition("=")
+        if option in seen:
+            raise ReviewCheckError(f"Duplicate scenario option: {option}")
+        seen.add(option)
+        if option == "--scenario-seed":
+            if (not separator or not re.fullmatch(r"0|-?[1-9][0-9]{0,18}", value)
+                    or not -(2**63) <= int(value) < 2**63):
+                raise ReviewCheckError("Expected --scenario-seed=<signed 64-bit decimal integer>.")
+            if int(value) not in seeds:
+                raise ReviewCheckError(f"{name} requires an approved scenario seed: {seeds}.")
+        elif separator or option not in ("--gui", "--screenshots", *feature_flags):
+            raise ReviewCheckError(f"Unsupported scenario option for {name}: {argument!r}")
+        if option != "--gui":
+            user_options.append(argument)
+
+    if "--scenario-seed" not in seen:
+        raise ReviewCheckError(f"{name} requires --scenario-seed with an approved value: {seeds}.")
+    graphical = "--gui" in seen
+    if "--screenshots" in seen and not graphical:
+        raise ReviewCheckError("--screenshots requires --gui.")
+    return graphical, user_options
+
+
 def command(root, args, env):
     if args == ["python"]:
-        return [sys.executable, "-B", "-E", "-s", "-m", "unittest", "discover", "-s", "tests", "-v"]
+        return [sys.executable, "-B", "-E", "-s", "-m", "unittest", "discover", "-s", "tests", "-v"], None
+    graphical = False
     if args == ["import"]:
         options = ["--headless", "--path", "game", "--editor", "--import", "--quit"]
-    elif args == ["menu-gui"]:
-        if not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")):
-            raise ReviewCheckError("The graphical menu check requires an existing display.")
-        options = ["--path", "game", "--audio-driver", "Dummy", "--single-window",
-                   "--script", "res://tests/main_menu.gd", "--", "--scenario-seed=21", "--screenshots"]
-    elif len(args) == 2 and args[0] == "godot" and re.fullmatch(r"[a-z][a-z0-9_]*", args[1]):
-        script = f"tests/{args[1]}.gd"
-        if not (root / "game" / script).is_file() or not git(root, "ls-files", "--", f"game/{script}"):
-            raise ReviewCheckError(f"Expected a tracked game test: {script}")
-        options = ["--headless", "--path", "game", "--script", f"res://{script}"]
     else:
-        raise ReviewCheckError("Expected import, godot TEST_NAME, menu-gui, or python.")
+        if args == ["menu-gui"]:
+            name = "main_menu"
+            graphical, user_options = True, ["--scenario-seed=21", "--screenshots"]
+        elif len(args) >= 2 and args[0] == "godot":
+            name = args[1]
+            graphical, user_options = scenario_options(name, args[2:])
+        else:
+            raise ReviewCheckError("Expected import, godot TEST_NAME [approved options], menu-gui, or python.")
+        script = test_script(root, name)
+        if graphical:
+            if not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")):
+                raise ReviewCheckError("Graphical verification requires an existing display; ask the host.")
+            mode = ["--audio-driver", "Dummy", "--single-window"]
+        else:
+            mode = ["--headless"]
+        options = [*mode, "--path", "game", "--script", script]
+        if user_options:
+            options.extend(["--", *user_options])
     executable = shutil.which("godot")
     if executable is None:
         raise ReviewCheckError("Godot is missing from PATH.")
@@ -126,7 +184,8 @@ def command(root, args, env):
     version = subprocess.check_output([str(executable), "--version"], env=env, text=True, timeout=30)
     if version.strip() != GODOT_VERSION:
         raise ReviewCheckError(f"Expected Godot {GODOT_VERSION}, found {version.strip()}.")
-    return [str(executable), "--log-file", "user://logs/reviewer.log", *options]
+    return ([str(executable), "--log-file", "user://logs/reviewer.log", *options],
+            GRAPHICAL_TIMEOUT if graphical else None)
 
 
 def run(root, args):
@@ -140,11 +199,17 @@ def run(root, args):
     if args != ["python"]:
         check_tree(directory(root, Path("game")))
     env = test_environment(root)
-    argv = command(root, args, env)
-    result = subprocess.run(argv, cwd=root, env=env, check=False)
-    if identity(root) != before:
-        raise ReviewCheckError("Review HEAD or worktree changed during verification.")
-    verify_outputs(root)
+    argv, timeout = command(root, args, env)
+    try:
+        result = subprocess.run(argv, cwd=root, env=env, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise ReviewCheckError(
+            f"Graphical verification exceeded {timeout}s; inspect the captured output and ask the host."
+        ) from exc
+    finally:
+        if identity(root) != before:
+            raise ReviewCheckError("Review HEAD or worktree changed during verification.")
+        verify_outputs(root)
     return result.returncode
 
 

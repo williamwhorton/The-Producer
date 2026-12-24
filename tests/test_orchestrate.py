@@ -505,7 +505,8 @@ class ReviewOnlyTests(unittest.TestCase):
 
         def agent(argv, cwd, logfile, timeout):
             logfile.write_text("Fixture review transcript\n")
-            self.assertTrue((cwd / mod.review_check.LAUNCHER).is_file())
+            self.assertEqual((cwd / mod.review_check.LAUNCHER).read_bytes(),
+                             Path(mod.review_check.__file__).read_bytes())
             log = (cwd / mod.review_check.STAGING /
                    "data/godot/app_userdata/The Producer/logs/reviewer.log")
             log.parent.mkdir(parents=True)
@@ -587,6 +588,14 @@ class ReviewOnlyTests(unittest.TestCase):
         self.assertIn("On import error, tracked changes, permission denial", text)
         self.assertIn("preserve evidence, stop affected verification without automatic retry", text)
         self.assertIn("UNABLE_TO_VERIFY unless a confirmed implementation defect warrants REQUEST_CHANGES", text)
+
+    def test_review_prompt_exposes_scenario_checks_and_required_evidence(self):
+        text = mod.review_prompt(237, self.pr, self.repo)
+        self.assertIn(f"`{mod.review_check.COMMAND} godot rowan_house_cast --scenario-seed=21`", text)
+        self.assertIn("`--rowan-house-four`", text)
+        self.assertIn("`--gui --screenshots`", text)
+        self.assertIn("exact SHA, commands, modes/arguments, exit status/results and artifact paths", text)
+        self.assertIn("unsupported or unavailable essential check", text)
 
 
 class HumanCorrectionTests(unittest.TestCase):

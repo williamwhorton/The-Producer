@@ -56,7 +56,7 @@ The independent Reviewer works in the assigned disposable checkout at the exact 
    python3 -I -B .godot/reviewer/review_check.py import
    ```
 
-3. Check the exit status and the Godot output, including `ERROR:` and `SCRIPT ERROR:` even if Godot exits 0. After a clean import, independently run the relevant checks. Each line below is a separate shell invocation. The `godot` operation accepts exactly one basename for a tracked `game/tests/*.gd` script, without extension; no custom flags, paths or shell commands. `menu-gui` runs the same menu regression graphically on an existing display and captures `game/.godot/issue-205-*.png`. `python` runs standard unittest discovery in `tests/`. Recheck `git status --short --branch` and `git rev-parse HEAD` after verification.
+3. Check the exit status and the Godot output, including `ERROR:` and `SCRIPT ERROR:` even if Godot exits 0. After a clean import, independently run the relevant checks. Each line below is a separate shell invocation. The `godot` operation accepts the basename of a tracked `game/tests/*.gd` script, without extension. Test options are available only for scenarios in the trusted launcher policy. `menu-gui` runs the same menu regression graphically on an existing display and captures `game/.godot/issue-205-*.png`. `python` runs standard unittest discovery in `tests/`. Recheck `git status --short --branch` and `git rev-parse HEAD` after verification.
 
    ```sh
    python3 -I -B .godot/reviewer/review_check.py godot main_menu
@@ -64,11 +64,26 @@ The independent Reviewer works in the assigned disposable checkout at the exact 
    python3 -I -B .godot/reviewer/review_check.py python
    ```
 
-4. On an import error, tracked changes, missing or stale staging, permission denial or another essential blocker, preserve the output and stop the affected verification without automatic retry. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`. Include commands, observed results, and unverified checks in the review. If verification requires a Godot spike project or a test mode outside the supported operations, hand it back to the host for a supervised check.
+4. On an import error, tracked changes, missing or stale staging, permission denial, an unavailable display, an unsupported required option or another essential blocker, preserve the output and stop the affected verification without automatic retry. Report `UNABLE_TO_VERIFY` unless a confirmed implementation defect warrants `REQUEST_CHANGES`. Give the specific reason and ask the host for the missing capability or a supervised check. Record the exact SHA, commands, modes and options, exit status/results and artifact paths. Distinguish headless results, scripted graphical assertions and personally observed visuals, input or audio.
 
 The narrow Reviewer allowances replace the bare Godot, unittest and `py_compile` commands; Build permissions are unchanged. The launcher rechecks checkout identity and local output paths, rejects redirected output trees and portable Godot self-contained mode, and sets private HOME, XDG data/config/cache/state and temp paths for the test subprocess only. Godot runtime `user://logs` goes under the private data path. Python suppresses bytecode generation. Changes are confined for supported tests that honor these paths; this is **not a filesystem sandbox**. Inspect the relevant test and project code before execution: explicit absolute paths, subprocesses that ignore the environment, concurrent file changes and OS/driver services are outside this guarantee. An existing display can use the host display socket/authentication, and the launcher does not start a display server. OpenCode itself still uses its normal auth, configuration, logs and session storage; shell transcripts and runner state remain normal infrastructure.
 
 For a separately supervised manual review (including initial adoption of a launcher change when the old runner is still active), the host first inspects the proposed launcher and permission diff and specifically authorizes that source for this one review. From the inspected runner checkout, stage to a **fresh linked detached checkout of the exact PR head in the same repository** with `python3 -I -B tools/review_check.py prepare "$REVIEW" "$SHA"` (canonical absolute checkout path and full SHA). Then start the fresh read-only Reviewer there with the verified provider/model and instructions above. A runner that predates staging cannot demonstrate the new commands by itself; retain any blocked transcript.
+
+### Scenario-specific exact-head verification
+
+After this launcher is merged, update the trusted host checkout to the accepted runner. For a future authorized scenario PR, use the [review-only procedure](#re-review-an-existing-pr-without-re-running-development) or the supervised manual staging procedure above. Verify the fresh detached checkout against the exact PR head and import with the staged launcher. For Rowan House, run the applicable commands individually from that checkout:
+
+```sh
+python3 -I -B .godot/reviewer/review_check.py godot rowan_house_cast --scenario-seed=21
+python3 -I -B .godot/reviewer/review_check.py godot rowan_house_cast --scenario-seed=21 --rowan-house-four
+python3 -I -B .godot/reviewer/review_check.py godot rowan_house_cast --scenario-seed=21 --gui --screenshots
+python3 -I -B .godot/reviewer/review_check.py godot rowan_house_cast --scenario-seed=21 --rowan-house-four --gui --screenshots
+```
+
+Seed syntax is canonical signed 64-bit decimal; this replay approves only seed `21` because its assertions require it. `--rowan-house-four` selects the four-person fixture; omission selects two. `--gui` selects graphical execution with dummy audio on a host-provided display, and only that mode accepts `--screenshots`. The launcher rejects duplicates, unknown flags, user-supplied separators and paths. Both graphical operations have a 60-second wall-clock timeout; timeout is a failed check. Expect exit 0 and the corresponding `PASS: Rowan House 2-person` or `PASS: Rowan House 4-person` message. With captures enabled, inspect `game/.godot/issue-168-{2,4}-*.png`. Check Godot diagnostics under `.godot/reviewer/data/godot/app_userdata/The Producer/logs/` before running the next check; the current `reviewer.log` can be replaced. Confirm the checkout remains clean at the assigned SHA. The rendered replay exercises scripted input and does not verify physical input or audio. This procedure does not reopen or retry prior assignments.
+
+To approve another scenario, review the script's supported modes, options, meaningful seed values and fixed artifact paths, then update `SCENARIO_TESTS` and its validation in `tools/review_check.py` on the trusted runner through normal review and acceptance. Add targeted tests and invocation docs. The host stages policy only from that runner; files in the candidate checkout cannot add CLI options or graphical modes. A test that needs a different process boundary requires separate approval.
 
 ## Re-review an existing PR without re-running development
 
