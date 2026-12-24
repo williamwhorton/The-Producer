@@ -29,10 +29,10 @@ godot --path game
    in the near Study wall, and **STAIRS UP** at the back of the Bedroom.
    The clock and live camera markers appear when you choose **Start skirmish**
    or **Start paused**.
-2. After starting, the footer reads **Mic off**. Watch Mara and Daniel
-   move autonomously. Their markers show the latest
-   camera-projected cells; a gold name shows movement on that tick. A participant
-   absent from the latest camera snapshot has no marker.
+2. After starting, the footer reads **Mic off**. Mara wears a rust-colored coat
+   and has a narrow silhouette; Daniel is taller and wears blue-green. Their
+   stride, facing and poses show the latest visible actions. A participant
+   absent from the latest camera snapshot has no figure.
 3. The toolbar shows the scenario day and time. The house light softens and
    cools at night. Click **Pause** to freeze the calendar and latest camera
    view. **Resume** continues from that point without catching up on paused
@@ -62,6 +62,45 @@ The Bathroom has no ordinary activity of its own in this prototype.
 For QA, bypass the title screen with `godot --path game res://main.tscn`.
 The import command prepares the local dossier portraits. No asset downloads,
 plugins, or runtime services are needed.
+
+### Participant presentation (#182)
+
+This provisional style uses angular, flat-colored miniatures that share the
+house's lighting. A lowered posture indicates resting; a light open book and
+downward head angle show reading. Travel has a stride and the heading of the
+step just taken. A speaking gesture appears only on a visible participant who
+actually speaks. A turn or raised hands is observable evidence, with no mood,
+intention, or cause label. Select a figure's body to open its context and dossier.
+Figures sharing a cell are drawn side by side for selection; their actual room
+and cell are unchanged.
+
+- Seed **47**, no equipment: at about **09:04**, Mara rests while Daniel reads
+  in the Parlor. With **Mic · Parlor**, observe their book exchange at 09:05–09:06.
+  With **Mic · Study**, the actions still occur and the Parlor words are missed.
+- Seed **21**, no equipment: from about **08:25**, the pair shares a Parlor cell.
+  Pause and click each figure at default zoom and after scrolling in. Switch
+  floors: the figures disappear upstairs and the mic stays in the selected room.
+- Seed **21**, only the Parlor ringer: queue the ring before starting time.
+  Mara turns before changing course; Daniel does not match the turn. Follow
+  the Study exchange around **08:07–08:08** with the Study microphone already
+  selected. History attributes the words to the room mic.
+- Seed **22**, no equipment: Daniel heads upstairs around **08:44** and reads
+  there around **08:48**. Change floors without retuning the mic.
+
+Representative poses update on simulation ticks. Fast playback or occlusion
+can hide a brief pose, and the grid can allow a figure to intersect a small
+fixture. There is no facial or eye tracking, lip reading, continuous gait, or
+display of a carried book between pickup and reading. The resting pose does
+not distinguish daytime rest from voluntary rest at night.
+
+**Asset manifest entry for [#55](https://github.com/williamwhorton/The-Producer/issues/55):**
+The bodies, clothing and book are original project placeholders authored for
+The Producer in [`world/participant_figure.gd`](world/participant_figure.gd)
+from Godot primitives, with no third-party model, texture, animation or audio
+source. Credit The Producer / William Whorton; the
+[repository license](../LICENSE.md) permits noncommercial redistribution
+under its notice and modification terms. Retention for release and final style
+remain subject to #55 and #22.
 
 ### Skirmish preparation (#149)
 
@@ -173,8 +212,8 @@ running tick. While paused you can confirm several orders, then open **Orders**
 to select and cancel one. Pending orders do not execute until the simulation
 resumes.
 
-The thermostat readout shows the producer's setpoint. Watch for **Fans self**
-or **Rubs arms** at a contestant's activity break after sustained exposure;
+The thermostat readout shows the producer's setpoint. Watch for a hand raised
+near the face or arms held across the chest after sustained exposure;
 changing the setpoint alone does not guarantee a visible response. The phone's
 **BRRING!** cue can be captured with the mic in the Parlor, even if the room
 is empty. A nearby witness may turn toward the sound and change course.
@@ -444,9 +483,9 @@ The skirmish test exercises the normal main scene twice with different choices.
 Expect `PASS: frozen setup, dossier, invalid placements, removal, start and distinct live effects`.
 For rendered captures in `game/.godot/issue-149-*.png`, run
 `godot --path game --script res://tests/skirmish_preparation.gd --quit-after 1200 -- --screenshots`.
-The live-dollhouse test checks projected position and movement feedback, clock
-controls, private-state isolation and removal of a departed contestant's marker.
-Expect exit 0 and `PASS: live dollhouse positions and activity, time controls, and observation isolation`.
+The live-dollhouse test checks projected position, orientation and pose, clock
+controls, private-state isolation, departure, and same-cell selection.
+Expect exit 0 and `PASS: live dollhouse poses, time controls, observation isolation and same-cell selection`.
 The live-interventions test checks target availability, confirmation and
 cancellation, first-tick execution on resume, and source-projected ring and
 contestant reactions. Expect exit 0 and

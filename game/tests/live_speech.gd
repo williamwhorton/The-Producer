@@ -50,6 +50,9 @@ func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 	main.set_process(false)
 	await process_frame
 	var hud := main.get_node("HouseHUD")
+	var pause: Button = hud.get_node("TimeControls/Pause")
+	var mara: Node3D = main.get_node("Dollhouse")._contestant_markers[A].get_node("PickBody/Figure")
+	var daniel: Node3D = main.get_node("Dollhouse")._contestant_markers[B].get_node("PickBody/Figure")
 	var caption: Label = hud.get_node("Caption")
 	main._select_target(PARLOR, &"room", Vector3(-0.55, 0, 1.4))
 	main._confirm_action(&"ring")
@@ -58,10 +61,15 @@ func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 	if not miss_first:
 		main._select_target(STUDY, &"room", Vector3(0.5, 0, 0))
 	main._dismiss_context()
-	main._set_paused(false)
+	pause.button_pressed = false
 	var first_tick := -1
 	for tick in range(1, 81):
 		main._process(STEP)
+		if tick == 1:
+			_check(mara.pose == &"turns_toward_sound" and daniel.pose != &"turns_toward_sound",
+					"only the witness physically turns, even when the camera's room mic misses the ring")
+			if not miss_first:
+				await _screenshot("ring-turn")
 		if main._runtime._speech_actions.has(A) and main._runtime._speech_actions[A].next_part == 1:
 			first_tick = tick
 			break
@@ -72,18 +80,21 @@ func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 				"no action follows the speaker or selects the mic automatically")
 		_check(not FIRST in caption.text if miss_first else "Study: " + FIRST in caption.text,
 				"only the in-room microphone shows the first words")
+		_check(mara.pose == &"speaking" and daniel.pose != &"speaking",
+				"the speaker gestures regardless of which room mic is selected")
 		_check(history.size() == (0 if miss_first else 1)
 				and _reports(main._runtime, B).is_empty(), "hearing the start does not deliver a claim")
 		if not miss_first:
 			await _screenshot("caption")
-		main._set_paused(true)
+		pause.button_pressed = true
 		if miss_first:
 			main._select_target(STUDY, &"room", Vector3(0.5, 0, 0))
 		main._process(STEP * 10)
 		_check(main._clock.current_tick() == first_tick
 				and main._runtime.attended_speech_history() == history
+				and mara.pose == &"speaking"
 				and _reports(main._runtime, B).is_empty(), "pause freezes delivery and cannot recover words")
-		main._set_paused(false)
+		pause.button_pressed = false
 		main._process(STEP)
 		var last := {"source": Projector.HOUSE_AUDIO, "tick": first_tick + 1, "text": SECOND,
 			"location": {"room_id": STUDY}}
@@ -103,7 +114,8 @@ func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 		reply.merge({"tick": first_tick + 2, "text": REPLY}, true)
 		lines.append(reply)
 		_check(main._runtime.attended_speech_history() == [{"lines": lines}]
-			and "Study: " + REPLY in caption.text, "one grounded response follows the audible report")
+			and "Study: " + REPLY in caption.text and daniel.pose == &"speaking"
+			and mara.pose != &"speaking", "one grounded response with a change in visible speaker")
 		hud.get_node("TimeControls/History").button_pressed = true
 		_check(hud.history_visible() and SECOND in hud.get_node("HistoryPanel/Records").text,
 				"the History toggle shows the attended words")
@@ -173,6 +185,8 @@ func _quiet_check_in(scene: PackedScene) -> void:
 	main._start_skirmish()
 	main.set_process(false)
 	await process_frame
+	var mara: Node3D = main.get_node("Dollhouse")._contestant_markers[A].get_node("PickBody/Figure")
+	var daniel: Node3D = main.get_node("Dollhouse")._contestant_markers[B].get_node("PickBody/Figure")
 	main._select_target(PARLOR, &"room", Vector3(-0.55, 0, 1.4))
 	main._dismiss_context()
 	var found := false
@@ -181,6 +195,11 @@ func _quiet_check_in(scene: PackedScene) -> void:
 		var rest: Dictionary = main._runtime._actors[A].ordinary
 		var remaining: int = rest.get("remaining", 0)
 		main._process(STEP)
+		if tick == 81:
+			_check(mara.pose == &"resting" and not mara._book.visible
+					and daniel.pose == &"reading" and daniel._book.visible,
+					"quiet occupation shows lower rest and a visible book only for the reader")
+			await _screenshot("quiet-occupations")
 		var history := main._runtime.attended_speech_history()
 		if history.is_empty():
 			continue
@@ -192,6 +211,8 @@ func _quiet_check_in(scene: PackedScene) -> void:
 			"the book question follows actual visible reading")
 		_check(history.size() == 1 and history[0].lines[0].text == BOOK_QUESTION,
 			"quiet contact starts with a grounded question")
+		_check(mara.pose == &"speaking" and daniel.pose == &"reading",
+				"the question has a visible gesture while the reader remains occupied")
 		await _screenshot("quiet-question")
 		main._process(STEP)
 		history = main._runtime.attended_speech_history()

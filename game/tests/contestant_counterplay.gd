@@ -104,7 +104,8 @@ func _check_ward(run: Dictionary) -> void:
 func _check_observations(run: Dictionary) -> void:
 	for tick in [FIRST_ATTEMPT, PAIRED_ATTEMPT]:
 		var observation: Dictionary = run.frames[tick - 1].contestants[1]
-		_check(observation.keys().size() == 6 and observation.gesture == &"raises_hands"
+		_check(observation.keys().size() == 7 and observation.facing is Vector2i
+				and observation.gesture == &"raises_hands"
 				and observation.contestant_id == B and observation.source == Projector.HOUSE_CAMERAS
 				and observation.tick == tick and observation.location.room_id == PARLOR
 				and observation.location.size() == 2 and observation.activity == &"moving",

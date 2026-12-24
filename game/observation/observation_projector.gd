@@ -41,6 +41,10 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 			"location": {"room_id": room, "cell": cell},
 			"activity": &"moving" if actor.get("last_move_tick") == tick else &"stationary",
 		}
+		# Facing is the physical heading after an executed step or turn.
+		# This does not disclose a destination, sound source or line of sight.
+		if actor.has("facing"):
+			observation["facing"] = actor.facing
 		if observation.activity == &"stationary" and actor.get("action_tick") == tick:
 			match actor.get("visible_action"):
 				&"reading":
@@ -59,6 +63,10 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 					observation["gesture"] = &"raises_hands"
 				&"picks_up_book":
 					observation["gesture"] = &"picks_up_book"
+		# A visible speaking gesture is independent of the microphone.
+		# No listener, words or speaker attribution is transferred to audio.
+		if not observation.has("gesture") and actor.get("spoken_tick") == tick:
+			observation["gesture"] = &"speaking"
 		contestants.append(observation)
 	var apparitions: Array[Dictionary] = []
 	# Coverage alone cannot grant sight of an apparition. Only a positive

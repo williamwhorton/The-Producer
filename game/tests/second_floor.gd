@@ -122,7 +122,7 @@ func _test_live_scene(main: Main) -> Array:
 					and (prior == cell or House.can_step(prior, cell))
 					and marker.get_node("PickBody").get_meta(&"room_id") == actor.location.room_id
 					and actor.keys().all(func(key_name: String) -> bool:
-						return key_name in ["contestant_id", "source", "tick", "location", "activity", "gesture"]),
+						return key_name in ["contestant_id", "source", "tick", "location", "activity", "facing", "gesture"]),
 					"camera position reflects legal, authorized occupancy")
 			if actor.get("gesture") == &"picks_up_book":
 				last_retrieval[id] = tick

@@ -9,7 +9,8 @@ const VICTORY_TICK := 34
 const BRIEFING := "Briefing/Center/Card/Content/"
 const NIGHTLY := "RoundCheckpoint/Center/Card/Content/"
 const PREP := "NightlyPreparation/Content/"
-const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.5, 0, 0)}
+# Exposed floor, clear of the Study participant's starting silhouette.
+const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.5, 0, 1.2)}
 
 var _main: Main
 var _hud: CanvasLayer
@@ -261,7 +262,7 @@ func _check_aftermath() -> void:
 		for actor: Dictionary in runtime.camera_snapshot().contestants:
 			actor_changed = actor_changed or actor.location != initial_locations.get(actor.contestant_id)
 			_check(actor.keys().all(func(key: String) -> bool:
-				return key in ["contestant_id", "source", "tick", "location", "activity", "gesture"]),
+				return key in ["contestant_id", "source", "tick", "location", "activity", "facing", "gesture"]),
 				"aftermath camera still exposes only authorized physical evidence")
 	_check(actor_changed and heard_knock and runtime._emergence._room_energy.study > energy
 			and _victory_ticks == [VICTORY_TICK] and runtime.camera_snapshot().get("apparitions", []).is_empty(),

@@ -36,7 +36,7 @@ func _run() -> void:
 	await _load_preview()
 	_check_creak()
 	await _load_preview()
-	_check_ordinary_captions()
+	_check_ordinary_poses()
 	await _load_preview()
 	await _check_bulb()
 	await _load_preview()
@@ -99,7 +99,7 @@ func _check_creak() -> void:
 	_check(crossings >= 2, "the seed includes repeated crossings of the actual prepared board")
 
 
-func _check_ordinary_captions() -> void:
+func _check_ordinary_poses() -> void:
 	var picked_up := false
 	var walked_with_book := false
 	var read_at_spot := false
@@ -107,14 +107,14 @@ func _check_ordinary_captions() -> void:
 	for tick in range(1, 121):
 		var previous_b := _marker(B).position
 		_main._process(STEP)
-		var b_caption := _gesture(B)
-		if b_caption == "Picks up a book":
+		var pose := _pose(B)
+		if pose == &"picks_up_book":
 			if not picked_up:
-				_check(_gesture(A) == "Resting", "the other contestant keeps resting during the first pickup")
+				_check(_pose(A) == &"resting", "the other contestant keeps resting during the first pickup")
 			_check(_marker(B).position == Vector3(0.5, 0, -2), "pickup appears beside the bookshelf")
 			picked_up = true
 			walked_with_book = false
-		elif b_caption == "Reading":
+		elif pose == &"reading":
 			_check(picked_up and walked_with_book and _marker(B).position == previous_b,
 				"reading appears only after walking to a distinct cell and remaining there")
 			read_at_spot = true
@@ -128,7 +128,7 @@ func _check_ordinary_captions() -> void:
 func _check_unavailable() -> void:
 	_check(_confirm.disabled and _action.disabled and _pending.disabled,
 			"the HUD needs a valid selected target and starts with an empty queue")
-	await _select_floor(Vector3(0.50, 0, 0))
+	await _select_floor(Vector3(0.50, 0, 1.2))
 	_check(_confirm.disabled and _devices.text.is_empty(),
 			"Study is selectable but neither intervention is prepared there")
 	_main._confirm_action(&"hot")
@@ -159,7 +159,7 @@ func _check_temperature() -> Vector3:
 	_click(_cancel)
 	_pending.get_popup().index_pressed.emit(1)
 	_click(_cancel)
-	await _select_floor(Vector3(0.50, 0, 0))
+	await _select_floor(Vector3(0.50, 0, 1.2))
 	_check(_pending.item_count == 1 and _pending.text == "Parlor: Set hot" and _confirm.disabled,
 			"changing selection leaves the confirmed target intact")
 	var initial := _main._runtime.camera_snapshot()
@@ -178,25 +178,25 @@ func _check_temperature() -> Vector3:
 			and _devices.text.begins_with("Thermostat: Hot"),
 			"only the uncancelled heat order executes on the first tick after resume")
 	_main._process(STEP)
-	_check(_gesture(A).is_empty() and _gesture(B).is_empty(),
+	_check(_pose(A) not in [&"fans_self", &"rubs_arms"] and _pose(B) not in [&"fans_self", &"rubs_arms"],
 			"an immediate setpoint change is not an immediate camera reaction")
 	_main._process(STEP)
 	var ordinary_step := _marker(A).position
-	_check(_advance_until_gesture("Fans self"), "sustained heat can produce a visible action")
+	_check(_advance_until_pose(&"fans_self"), "sustained heat can produce a visible action")
 
 	_pick(_action, &"cold")
 	_click(_confirm)
 	_main._process(STEP)
 	_check(_devices.text.begins_with("Thermostat: Cold")
-			and (_gesture(A) == "Rubs arms" or _advance_until_gesture("Rubs arms")),
+			and (_pose(A) == &"rubs_arms" or _advance_until_pose(&"rubs_arms")),
 			"the running cold order and reaction work")
 	_pick(_action, &"comfortable")
 	_click(_confirm)
 	_main._process(STEP)
 	_check(_devices.text.begins_with("Thermostat: Comfortable"), "comfort reset executes")
-	var discomfort := ["Fans self", "Rubs arms"]
+	var discomfort := [&"fans_self", &"rubs_arms"]
 	for i in range(12):
-		_check(_gesture(A) not in discomfort and _gesture(B) not in discomfort,
+		_check(_pose(A) not in discomfort and _pose(B) not in discomfort,
 				"comfortable rooms produce no discomfort gesture")
 		_main._process(STEP)
 	return ordinary_step
@@ -208,17 +208,18 @@ func _check_ring(ordinary_step: Vector3) -> void:
 	_pick(_action, &"ring")
 	_click(_confirm)
 	_main._process(STEP * 8)
-	_check(not _ring.visible and _gesture(A).is_empty(), "queued ring is silent during pause")
+	_check(not _ring.visible and _pose(A) == &"stationary", "queued ring is silent during pause")
 	_click(_pause)
 	_main._process(STEP)
 	_check(_ring.visible and _ring.position.is_equal_approx(Vector3(-1.5, 1.55, 1))
 			and _ring.text == "BRRING!" and _pending.disabled,
 			"the captured ring is rendered at the prepared phone on the first tick")
-	_check(_gesture(A) == "Turns toward sound" and _gesture(B).is_empty(),
+	_check(_pose(A) == &"turns_toward_sound" and _pose(B) == &"stationary",
 			"the witness's visible action is projected; the other-room contestant does not react")
 	var frame := _main._runtime.camera_snapshot()
 	var observation: Dictionary = frame.contestants.front()
-	_check(observation.size() == 6 and observation.gesture == &"turns_toward_sound"
+	_check(observation.size() == 7 and observation.gesture == &"turns_toward_sound"
+			and observation.facing == Vector2i(1, -1)
 			and observation.activity == &"stationary" and observation.source == &"house_cameras"
 			and observation.location.size() == 2,
 			"the camera reveals a physical gesture alongside the existing fields, never the route")
@@ -269,8 +270,8 @@ func _check_knock() -> void:
 	for tick in range(6, 69):
 		_main._process(STEP)
 		if tick in [16, 59]:
-			_check(_gesture(B) == "Raises hands" and _action.item_count == 5,
-					"ward at tick %d shows only a physical gesture and no producer control (caption: %s)" % [tick, _gesture(B)])
+			_check(_pose(B) == &"raises_hands" and _action.item_count == 5,
+					"ward at tick %d shows only a physical gesture and no producer control" % tick)
 			await process_frame
 			await process_frame
 		if tick in [19, 68]:
@@ -327,10 +328,10 @@ func _check_bulb() -> void:
 			"replacement restores lighting without offering repair or another pop")
 
 
-func _advance_until_gesture(text: String) -> bool:
+func _advance_until_pose(pose: StringName) -> bool:
 	for i in range(24):
 		_main._process(STEP)
-		if _gesture(A) == text or _gesture(B) == text:
+		if _pose(A) == pose or _pose(B) == pose:
 			return true
 	return false
 
@@ -363,8 +364,8 @@ func _marker(id: StringName) -> Node3D:
 	return _world._contestant_markers[id]
 
 
-func _gesture(id: StringName) -> String:
-	return _marker(id).get_node("Gesture").text
+func _pose(id: StringName) -> StringName:
+	return _marker(id).get_node("PickBody/Figure").pose
 
 
 func _pick(options: OptionButton, action: StringName) -> void:
