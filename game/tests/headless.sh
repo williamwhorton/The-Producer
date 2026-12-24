@@ -54,6 +54,8 @@ check --script res://tests/supernatural_emergence.gd
 check --script res://tests/entity_autonomy.gd
 check --script res://tests/haunting_outcome.gd
 check --script res://tests/skirmish_outcome.gd
+check --script res://tests/rowan_house_cast.gd -- --scenario-seed=21
+check --script res://tests/rowan_house_cast.gd -- --scenario-seed=21 --rowan-house-four
 check --script res://tests/contestant_counterplay.gd
 check --script res://tests/live_observations.gd
 check --script res://tests/room_surveillance.gd
