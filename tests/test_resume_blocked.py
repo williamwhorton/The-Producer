@@ -66,6 +66,7 @@ class RecoveryTests(unittest.TestCase):
         self.number = 7
         self.card = "Blocked"
         self.status_writes = []
+        self.comments = []
         self.remote_main = self.main_sha
         self.remote_branch = ""
         self.remote_url = self.repo_url
@@ -117,8 +118,20 @@ class RecoveryTests(unittest.TestCase):
 
     def get_pr(self, branch, issue, repo):
         self.assertEqual((branch, issue, repo), (self.branch, 164, self.repo))
+        if self.pr_sha is None:
+            raise recovery.runner.Blocked("Expected exactly one open PR for the issue worktree branch.")
         return {"number": 100, "url": self.repo_url + "/pull/100", "headRefName": self.branch,
                 "headRefOid": self.pr_sha, "isCrossRepository": False}
+
+    def github(self, context, *args):
+        owner = {"login": recovery.board.OWNER}
+        if args == ("--method", "GET", "user"):
+            return owner
+        self.assertEqual(args[:3], ("--method", "POST", f"repos/{recovery.board.REPOSITORY}/issues/164/comments"))
+        body = args[4].removeprefix("body=")
+        self.comments.append(body)
+        return {"user": owner, "id": len(self.comments), "body": body,
+                "issue_url": f"https://api.github.com/repos/{recovery.board.REPOSITORY}/issues/164"}
 
     def list_branch_prs(self, command, repo):
         if self.pr_lookup_failure and self.build_started:
@@ -178,7 +191,7 @@ class RecoveryTests(unittest.TestCase):
             patch.object(recovery.runner, "fetch_pr_head", side_effect=lambda repo, pr: pr["headRefOid"]),
             patch.object(recovery.runner, "run_agent", side_effect=self.agent),
             patch.object(recovery.board, "ready_issue", return_value=(self.native, self.fields, self.blockers)),
-            patch.object(recovery.board, "gh_json", return_value={"login": recovery.board.OWNER}),
+            patch.object(recovery.board, "gh_json", side_effect=self.github),
             patch.object(recovery.selector, "open_prs", return_value=self.open_prs),
             patch.object(recovery.selector, "issue_pr_exclusion", return_value=self.linked_pr),
             contextlib.redirect_stdout(output), contextlib.redirect_stderr(output),
@@ -231,6 +244,11 @@ class RecoveryTests(unittest.TestCase):
         self.interrupt_build = True
         self.assertEqual(self.cli("--approve-resume", self.preview())[0], 130)
         self.assertEqual(self.status_writes, ["In Progress", "Blocked", "In Progress"])
+        body, = self.comments
+        self.assertIn("OpenCode exited with code 1.", body)
+        self.assertIn("Verified Project status transition to **Blocked**", body)
+        self.assertIn("issue-164-resume-", body)
+        self.assertNotIn("/pull/100", body)
         first, second = self.attempt_states()
         self.assertIn("usage allowance", first["reason"])
         self.assertEqual(second["reason"], "Agent stopped")
@@ -247,6 +265,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.card, "In Progress", out)
         self.assertIn("PR recovery", out)
         self.assertEqual(self.status_writes, ["In Progress"])
+        body, = self.comments
+        self.assertIn("Project status preserved: **In Progress**", body)
+        self.assertIn(self.repo_url + "/pull/100", body)
         self.assertEqual(self.attempt_states()[0]["phase"], "blocked")
         self.assert_artifacts_retained()
 

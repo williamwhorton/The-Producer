@@ -191,6 +191,7 @@ class StartupIdentityTests(unittest.TestCase):
 
 class FlowTests(unittest.TestCase):
     def setUp(self):
+        self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.repo = Path(self.tmp.name) / 'The-Producer'
@@ -331,6 +332,7 @@ class FlowTests(unittest.TestCase):
 
 class ReviewOnlyTests(unittest.TestCase):
     def setUp(self):
+        self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.repo = Path(self.temp.name) / "The-Producer"
@@ -407,6 +409,11 @@ class ReviewOnlyTests(unittest.TestCase):
             "issue-15-review-pr-79-*/state.json"))
         self.assertEqual(len(folders), 1)
         self.assertEqual(json.loads(folders[0].read_text())["phase"], "blocked")
+        self.report.assert_called_once()
+        issue, error = self.report.call_args.args
+        self.assertEqual(issue, 15)
+        self.assertEqual(error.runner_failure.state_file, folders[0])
+        self.assertEqual(error.runner_failure.pr, self.pr["url"])
 
     def test_cleanup_is_issue_scoped_on_every_review_exit(self):
         outcomes = (
@@ -546,6 +553,7 @@ class ReviewOnlyTests(unittest.TestCase):
 
 class HumanCorrectionTests(unittest.TestCase):
     def setUp(self):
+        self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         parent = Path(temp.name)
@@ -692,6 +700,14 @@ class HumanCorrectionTests(unittest.TestCase):
                 self.assertEqual(mod.main(argv), 2 if stale_review or not update_testing or policy_change else 0)
         state_file, = self.run_home.glob("issue-14-correct-pr-90-*/state.json")
         state = json.loads(state_file.read_text())
+        if stale_review or not update_testing or policy_change:
+            self.report.assert_called_once()
+            issue, error = self.report.call_args.args
+            self.assertEqual(issue, 14)
+            self.assertEqual(error.runner_failure.state_file, state_file)
+            self.assertEqual(error.runner_failure.pr, self.pr["url"])
+        else:
+            self.report.assert_not_called()
         self.assertEqual(state["authorized_head"], self.initial_sha)
         self.assertEqual(state["pr"], self.pr["url"])
         self.assertEqual(self.git("rev-parse", "HEAD"), self.main_sha)

@@ -13,17 +13,20 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
 if __package__:
-    from . import orchestrate as runner, read_ready as board, ready_selection as selector
-    from .sync_project_status import STATUSES
+    from . import blocker, orchestrate as runner, read_ready as board, ready_selection as selector
 else:
+    import blocker
     import orchestrate as runner
     import read_ready as board
     import ready_selection as selector
-    from sync_project_status import STATUSES
 
 
 class BoardError(runner.Blocked):
     """Uncertain or withdrawn board authorization: do not write another status."""
+
+    def __init__(self, message, *, observed=None):
+        super().__init__(message)
+        self.observed = observed
 
 
 class Project:
@@ -32,13 +35,9 @@ class Project:
 
     def status(self, issue):
         try:
-            _, _, cards = board.project_issues(self.number, status_names=STATUSES)
+            return blocker.project_status(self.number, issue)
         except (board.ReadError, AttributeError, KeyError, TypeError) as error:
             raise BoardError(f"Could not verify Project status for #{issue}: {error}") from error
-        matches = [name for name, numbers in cards.items() for n in numbers if n == issue]
-        if len(matches) != 1:
-            raise BoardError(f"#{issue}: expected one unarchived Project card with a known Status")
-        return matches[0]
 
     def post(self, issue, status):
         # Same owner-only issue comment consumed by project-status-sync.yml.
@@ -47,7 +46,8 @@ class Project:
             f"#{issue} {body}", "--method", "POST",
             f"repos/{board.REPOSITORY}/issues/{issue}/comments", "-f", f"body={body}",
         )
-        if not selector.owner_login(comment.get("user")) or comment.get("body") != body:
+        if (not isinstance(comment, dict) or not selector.owner_login(comment.get("user"))
+                or comment.get("body") != body):
             raise BoardError(f"#{issue}: could not verify the posted owner command {body!r}")
 
 
@@ -60,10 +60,12 @@ def require_status(project, issue, expected, *, pending=None):
             print(f"Verified Project card: #{issue} is {expected}.", flush=True)
             return
         if pending is None or current != pending:
-            raise BoardError(f"#{issue}: Project card is {current}, not {expected}; stop without another status write")
+            raise BoardError(f"#{issue}: Project card is {current}, not {expected}; stop without another status write",
+                             observed=current)
         if time.monotonic() >= deadline:
             raise BoardError(f"#{issue}: Project card stayed {current}; expected {expected}. "
-                             "Inspect Sync GitHub Project Status in Actions before taking further action.")
+                             "Inspect Sync GitHub Project Status in Actions before taking further action.",
+                             observed=current)
         time.sleep(3)
 
 
@@ -95,22 +97,36 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
         result = execute(args, claim=claim, verify_status=verify_status)
         if result != 0:
             raise runner.Blocked(f"Single-issue runner exited {result}; inspect its state and transcripts.")
-    except BoardError:
+    except BoardError as error:
+        if claimed:
+            blocker.publish(issue, error, blocker.preserved_status(error.observed))
         raise
-    except (runner.Blocked, OSError) as error:
+    except (runner.Blocked, board.ReadError, OSError) as error:
         if not claimed:
             raise
         print(f"Runner failed for #{issue}: {error}. Inspect retained state/logs, PR and worktrees; do not retry automatically.",
               file=sys.stderr)
-        current = project.status(issue)
-        if current == "In Progress" and verify_before_block is not None:
-            verify_before_block(issue)
+        attempted_block = False
+        current = None
+        try:
             current = project.status(issue)
-        if current == "In Progress":
-            project.post(issue, "Blocked")
-            require_status(project, issue, "Blocked", pending="In Progress")
-        else:
-            print(f"#{issue}: preserving Project status {current}; owner triage required.", file=sys.stderr)
+            if current == "In Progress" and verify_before_block is not None:
+                verify_before_block(issue)
+                current = project.status(issue)
+            if current == "In Progress":
+                attempted_block = True
+                project.post(issue, "Blocked")
+                require_status(project, issue, "Blocked", pending="In Progress")
+                disposition = "Verified Project status transition to **Blocked**."
+            else:
+                disposition = blocker.preserved_status(current)
+                print(f"#{issue}: preserving Project status {current}; owner triage required.", file=sys.stderr)
+        except (BoardError, board.ReadError, OSError):
+            disposition = ("The Project status transition to Blocked could not be verified."
+                           if attempted_block else blocker.preserved_status(current))
+            blocker.publish(issue, error, disposition)
+            raise
+        blocker.publish(issue, error, disposition)
         return 1
     return 0
 

@@ -254,6 +254,12 @@ Ctrl+C or SIGTERM stops the session; an active OpenCode process group is stopped
 - If there is a PR, preserve it. Resolve findings on that PR or use [review-only recovery](#re-review-an-existing-pr-without-re-running-development) if the owner reauthorizes review. Do not restart Build on a new assignment for the issue.
 - If the run is explicitly `blocked` with no PR, the owner must reauthorize that issue before using [retained-worktree recovery](#resume-interrupted-development-in-its-retained-worktree) or the [clean restart with archive checks](#correct-worktree-startup-and-safe-retry-after-a-blocked-run). If local state is unfinished or unverifiable, a worktree is unsafe, or the card and artifacts disagree, stop for owner triage; do not delete or edit state to force a restart. Reconcile any stale card with the [status workflow procedure](project-status-automation.md) before returning to the pilot.
 
+### Issue conversation diagnostics
+
+For a failed active Ready assignment, retained-worktree recovery, or explicitly supervised development, correction or review, the host attempts one separate issue comment using the existing owner GitHub CLI identity. It includes the failed phase, a shareable reason, any verified PR link and where to find the retained evidence (paths relative to the host runner state directory). Unrecognized or sensitive command output stays in the local state and logs. A known usage-limit failure is reported without account details.
+
+The standalone `/status Blocked` command and Project read-back still govern transitions. The diagnostic records whether Blocked was confirmed, the current status was preserved (such as **In Review**), or verification failed. It does not drive Project changes. Ready prerequisite skips, preflight refusals before a run starts and operator interrupts do not generate diagnostic comments. If GitHub cannot create or verify a comment, check the issue conversation and the original local failure before intervening; the host does not resend an ambiguous write or retry the assignment. A separately authorized attempt can leave new evidence.
+
 Offline tests do not establish Actions delivery, permissions, or multiple real assignments. If only one approved real issue is available, record the live handoff and idle behavior separately from the offline multiple-assignment evidence.
 
 ### Explicit single-issue execution

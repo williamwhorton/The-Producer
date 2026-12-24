@@ -296,7 +296,7 @@ def resume(args, repo, run_home, project):
         runner.verify_checkout(dev, expected_branch=branch)
         pr = runner.pr_details(branch, issue, repo)
         sha = pr["headRefOid"]
-        runner.write_state(state_file, pr=pr["url"], head_sha=sha)
+        runner.write_state(state_file, phase="preparing_review", pr=pr["url"], head_sha=sha)
         refuse_hidden_index_entries(dev)
         if (pr.get("isCrossRepository") is not False or git(dev, "rev-parse", "HEAD") != sha
                 or git(dev, "status", "--porcelain", "--untracked-files=all")):
@@ -323,8 +323,9 @@ def resume(args, repo, run_home, project):
         try:
             return execute(invocation, claim=claim, verify_status=verify_status)
         except (Exception, KeyboardInterrupt) as exc:
-            runner.write_state(state_file, phase="blocked",
-                               reason=str(exc) or "Interrupted; inspect retained artifacts.")
+            runner.record_failure(state_file, exc)
+            if not isinstance(exc, KeyboardInterrupt):
+                runner.find_failure_pr(exc, branch, issue, repo)
             raise
 
     def verify_before_block(number):
