@@ -480,11 +480,13 @@ sources are disabled. Camera and audio coverage are independent.
 
 - After advancing the simulation, call `camera_snapshot()`. Its tick and
   detached contestant records replace the previous frame. Each marker contains
-  only the contestant ID, camera source, tick, room/cell, and whether the
-  contestant actually moved on that tick. It can also show an allowlisted
-  physical gesture performed on that tick. A missing marker means there is no
-   current camera evidence; do not infer a destination or retain a live marker.
-   `dimmed_room_observations()` separately lists currently dimmed rooms with camera coverage.
+  only the contestant ID, camera source, tick, room/cell and visible activity
+  (stationary, moving, reading or resting). The optional `facing` is the physical
+  horizontal heading after an executed step or turn. The optional `gesture`
+  is a physical gesture on this tick. Executed speech can produce a visible
+  speaking gesture even with the microphone off; the camera reports no words,
+  listener or cause. A missing record means there is no current camera evidence.
+  `dimmed_room_observations()` separately lists currently dimmed rooms with camera coverage.
 - `focus_room()` sets the one room microphone. Ordinary sounds stay local,
   loud sounds can cross an authored doorway, and very loud sounds can reach
   any house room. Call `take_audible_events()` after each advance to consume
@@ -497,8 +499,8 @@ sources are disabled. Camera and audio coverage are independent.
 - The trusted speech input receives the simultaneous speech batch for one tick.
   Whispers or overlapping audible voices yield an indistinct caption; the
   prototype does not isolate voices or capture the remote side of a phone call.
-  The runtime has no literal dialogue producer; QA supplies room and local-phone
-  speech separately from gameplay. The projector retains only intelligible
+  Executed room speech is captured independently of the visual gestures.
+  The projector retains only intelligible
   words, with observation time and established attribution. Attested audible
   continuity can group consecutive lines; gaps split them. Dialogue records
   are in-memory for the current run and have no replay or missed-speech lookup.

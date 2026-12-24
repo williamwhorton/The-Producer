@@ -489,6 +489,7 @@ func _perform_speech() -> void:
 		if not _available_for_speech(speaker, action.room) or not _available_for_speech(listener, action.room):
 			_speech_actions.erase(speaker)
 			continue
+		_actors[speaker]["spoken_tick"] = tick
 		sounds.append({"kind": &"room_speech", "tick": tick, "cell": _actors[speaker].cell,
 			"text": action.parts[action.next_part],
 			"continues_audibly": action.next_part > 0 or action.reply})
@@ -707,6 +708,7 @@ func _move_one_cell(actor: Dictionary) -> bool:
 	var route: Array[Vector3i] = actor.route
 	if not House.can_step(actor.cell, route.front()):
 		return false
+	_face_toward(actor, route.front())
 	actor.cell = route.pop_front()
 	actor["last_move_tick"] = _clock.current_tick()
 	return true
@@ -749,6 +751,7 @@ func _choose(id: StringName, actor: Dictionary, is_night: bool) -> StringName:
 			_finish_ordinary(id, actor, &"interrupted")
 			if (reaction.size() > 1 and pending.kind == Cue.TELEPHONE_RING
 					and House.room_at(start) == House.room_at(cue)):
+				_face_toward(actor, cue)
 				_show_gesture(actor, &"turns_toward_sound")
 			_begin(actor, activity, reaction)
 			if activity == &"investigate" and pending.kind == Cue.UNEXPLAINED_KNOCK:
@@ -869,6 +872,7 @@ func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 	if action.phase == OrdinaryPhase.RETRIEVE:
 		action.holds_book = true
 		action.phase = OrdinaryPhase.BOOK_IN_HAND
+		_face_toward(actor, House.furniture_center_cell(&"bookshelf"))
 		_show_gesture(actor, &"picks_up_book")
 		_clock._trace(&"book_retrieved", {"contestant_id": id, "cell": actor.cell})
 		return
@@ -930,6 +934,13 @@ func _attempt_ward(id: StringName, actor: Dictionary, room: StringName) -> void:
 func _show_gesture(actor: Dictionary, gesture: StringName) -> void:
 	actor["visible_gesture"] = gesture
 	actor["gesture_tick"] = _clock.current_tick()
+
+
+func _face_toward(actor: Dictionary, cell: Vector3i) -> void:
+	var offset: Vector3i = cell - actor.cell
+	var facing := Vector2i(signi(offset.x), signi(offset.z))
+	if facing != Vector2i.ZERO:
+		actor["facing"] = facing
 
 
 func _investigate(start: Vector3i, cue: Vector3i) -> Array[Vector3i]:

@@ -85,8 +85,9 @@ func _run() -> void:
 			and main._runtime._departed.has(&"test_a"),
 			"the scene removes the marker immediately when camera coverage ends on departure")
 
+	await _check_shared_cell(step)
 	if _failures == 0:
-		print("PASS: live dollhouse positions and activity, time controls, and observation isolation")
+		print("PASS: live dollhouse poses, time controls, observation isolation and same-cell selection")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -102,19 +103,85 @@ func _check_frame(world: World, frame: Dictionary, dossiers: Dictionary) -> void
 			var label: Label3D = marker.get_node("Identity")
 			_check(label.text == dossiers[entry.contestant_id].name,
 					"marker text is exactly the authored name for %s" % entry.contestant_id)
-			var color := World.MOVING_COLOR if entry.activity == &"moving" else World.STATIONARY_COLOR
-			_check(label.modulate == color, "movement feedback reflects projected activity")
+			_check(marker.get_node("PickBody/Figure").pose == entry.get("gesture", entry.activity)
+					and not marker.has_node("Gesture"),
+					"physical pose reflects only the projected gesture or activity")
+			var facing: Vector2i = entry.get("facing", Vector2i.DOWN)
+			_check(is_equal_approx(marker.get_node("PickBody").rotation.y, atan2(facing.x, facing.y)),
+					"orientation reflects the projected physical heading")
+
+
+func _check_shared_cell(step: float) -> void:
+	change_scene_to_file("res://main.tscn")
+	await scene_changed
+	var main: Main = current_scene
+	main.set_process(false)
+	main._scenario_seed = 21
+	main._start_skirmish()
+	var world: World = main.get_node("Dollhouse")
+	var mara: Node3D = world._contestant_markers[&"test_a"]
+	var daniel: Node3D = world._contestant_markers[&"test_b"]
+	_check(mara.get_node("PickBody/Figure").pose == &"stationary"
+			and main._selected_room == &"", "fresh scene starts neutral with no stale focus or pose")
+	for i in 80:
+		main._process(step)
+		if mara.position == daniel.position:
+			break
+	_check(mara.position == daniel.position, "the unmodified seed has a genuine shared cell")
+	var pause: Button = main.get_node("HouseHUD/TimeControls/Pause")
+	pause.button_pressed = true
+	var shared_room: StringName = mara.get_node("PickBody").get_meta(&"room_id")
+	print("Quiet seed 21: shared %s cell at tick %d" % [shared_room, main._clock.current_tick()])
+	await _screenshot("overlap")
+	for id: StringName in [&"test_a", &"test_b"]:
+		var body: StaticBody3D = world._contestant_markers[id].get_node("PickBody")
+		var shape: CollisionShape3D = body.get_node("Shape")
+		var point := world.screen_anchor(shape.global_position)
+		_click_at(point)
+		await physics_frame
+		await physics_frame
+		_check(main._selected_contestant == id and main._selected_room == shared_room,
+				"each same-cell silhouette selects its own dossier and the actual room")
+		main._dismiss_context()
+		if id == &"test_a":
+			world._zoom(MOUSE_BUTTON_WHEEL_UP)
+	await _screenshot("overlap-zoomed")
+	main._show_floor(1)
+	_check(not mara.visible and not daniel.visible and main._selected_room == shared_room
+			and mara.get_node("PickBody").collision_layer == 0
+			and daniel.get_node("PickBody").collision_layer == 0,
+			"off-floor figures disappear and cannot intercept clicks, while the mic stays fixed")
+	await _screenshot("upper")
+	main._show_floor(0)
+	_check(mara.visible and daniel.visible and main._selected_room == shared_room,
+			"returning restores the same observed pair without retuning the mic")
 
 
 func _click(button: Button) -> void:
+	_click_at(button.get_global_rect().get_center())
+
+
+func _click_at(point: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	root.push_input(motion, true)
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = button.get_global_rect().get_center()
+	event.position = point
 	event.pressed = true
 	root.push_input(event, true)
 	event = event.duplicate()
 	event.pressed = false
 	root.push_input(event, true)
+
+
+func _screenshot(suffix: String) -> void:
+	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var path := "res://.godot/issue-182-%s.png" % suffix
+	_check(root.get_texture().get_image().save_png(path) == OK, "saved " + path)
 
 
 func _check(passed: bool, description: String) -> void:

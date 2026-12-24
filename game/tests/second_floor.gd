@@ -122,10 +122,15 @@ func _test_live_scene(main: Main) -> Array:
 					and (prior == cell or House.can_step(prior, cell))
 					and marker.get_node("PickBody").get_meta(&"room_id") == actor.location.room_id
 					and actor.keys().all(func(key_name: String) -> bool:
-						return key_name in ["contestant_id", "source", "tick", "location", "activity", "gesture"]),
+						return key_name in ["contestant_id", "source", "tick", "location", "activity", "facing", "gesture"]),
 					"camera position reflects legal, authorized occupancy")
 			if actor.get("gesture") == &"picks_up_book":
 				last_retrieval[id] = tick
+				var body: StaticBody3D = marker.get_node("PickBody")
+				_check(actor.get("facing") == Vector2i.RIGHT
+						and is_equal_approx(body.rotation.y, PI / 2.0)
+						and body.get_node("Figure").pose == &"picks_up_book",
+						"the camera figure reaches toward the bookshelf on pickup")
 			if prior.y < cell.y:
 				_check(prior == LOWER and cell == UPPER, "ascent uses the stair flight")
 				ascended[id] = tick

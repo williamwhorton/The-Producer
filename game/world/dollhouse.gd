@@ -9,8 +9,9 @@ signal placement_floor_requested(floor: int)
 
 const NO_ROOM := &""
 const SELECTION_COLOR := Color("#887c61")
-const STATIONARY_COLOR := Color("#dce8ee")
-const MOVING_COLOR := Color("#ffe297")
+const PARTICIPANT_PICK_LAYER := 1 << 8
+const PARTICIPANT_OCCUPANCY_LAYER := 1 << 9
+const SHARED_CELL_SPACING := 0.58
 const SOUND_DISPLAY_SECONDS := 1.0
 const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
@@ -18,6 +19,7 @@ const FLOOR_HEIGHT := 2.0
 const STAIR_RISE_FRACTION := 0.75 # The final half-cell is the flat upper landing.
 const EffectSounds = preload("res://world/effect_sounds.gd")
 const House = preload("res://simulation/house_layout.gd")
+const ParticipantFigure = preload("res://world/participant_figure.gd")
 const DOLL_PARTS := [
 	[0.13, Vector3(0.27, 0.26, 0.20), Color("#8e4e64")],
 	[0.36, Vector3(0.19, 0.20, 0.17), Color("#f0d8c4")],
@@ -231,7 +233,7 @@ func _portable_candidate(point: Vector2) -> Dictionary:
 		# visible participants. The resting face itself is not an obstruction.
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = _portable_shape
-		query.collision_mask = 1 << _displayed_floor
+		query.collision_mask = (1 << _displayed_floor) | PARTICIPANT_OCCUPANCY_LAYER
 		query.exclude = [body.get_rid()]
 		query.transform = Transform3D(Basis.IDENTITY, position + Vector3.UP * (DOLL_CLEARANCE.y / 2 + 0.005))
 		valid = get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
@@ -245,6 +247,11 @@ func clear_room_selection() -> void:
 func show_contestants(observed: Array[Dictionary], participant_names: Dictionary[StringName, String]) -> void:
 	var missing := _contestant_markers.keys()
 	var cell_counts: Dictionary[Vector3i, int] = {}
+	var cell_ranks: Dictionary[Vector3i, int] = {}
+	for entry: Dictionary in observed:
+		var cell: Vector3i = entry.location.cell
+		cell_counts[cell] = cell_counts.get(cell, 0) + 1
+	var right := _camera.transform.basis.x
 	_stair_motion.clear()
 	for entry: Dictionary in observed:
 		var id: StringName = entry.contestant_id
@@ -261,42 +268,27 @@ func show_contestants(observed: Array[Dictionary], participant_names: Dictionary
 		marker.set_meta(&"cell", cell)
 		marker.set_meta(&"tick", entry.tick)
 		marker.position = _cell_center(cell)
-		marker.get_node("PickBody").set_meta(&"room_id", entry.location.room_id)
-		_show_marker(marker)
-
-		# Contestant routes can cross or share a cell. Stack the labels
-		# without displacing the projected positions. Reserve space for a gesture
-		# below each name when several contestants share a cell.
+		var body: StaticBody3D = marker.get_node("PickBody")
+		body.set_meta(&"room_id", entry.location.room_id)
+		# Same-cell actors share the real cell. Fan out only their presentation
+		# and pointer targets along screen-right so neither dossier is trapped.
+		var rank: int = cell_ranks.get(cell, 0)
+		cell_ranks[cell] = rank + 1
+		body.position = right * (rank - (cell_counts[cell] - 1) / 2.0) * SHARED_CELL_SPACING
+		var facing: Vector2i = entry.get("facing", Vector2i.DOWN)
+		body.rotation.y = atan2(facing.x, facing.y)
+		var figure: ParticipantFigure = body.get_node("Figure")
+		figure.set_pose(entry.activity, entry.get("gesture", &""), (cell.x + cell.z + cell.y) % 2 == 0)
+		figure.set_dimmed(entry.location.room_id in _dimmed_rooms)
+		var collider: CollisionShape3D = body.get_node("Shape")
+		collider.shape.size = figure.pick_size
+		collider.position = figure.pick_center
 		var label: Label3D = marker.get_node("Identity")
-		var rank: int = cell_counts.get(cell, 0)
-		label.offset.y = rank * 100.0
-		cell_counts[cell] = rank + 1
-		label.modulate = MOVING_COLOR if entry.activity == &"moving" else STATIONARY_COLOR
-		var gesture: Label3D = marker.get_node("Gesture")
-		gesture.offset.y = label.offset.y - 42.0
-		match entry.get("gesture"):
-			&"fans_self":
-				gesture.text = "Fans self"
-			&"rubs_arms":
-				gesture.text = "Rubs arms"
-			&"turns_toward_sound":
-				gesture.text = "Turns toward sound"
-			&"raises_hands":
-				gesture.text = "Raises hands"
-			&"picks_up_book":
-				gesture.text = "Picks up a book"
-			_:
-				match entry.activity:
-					&"reading":
-						gesture.text = "Reading"
-					&"resting":
-						gesture.text = "Resting"
-					_:
-						gesture.text = ""
+		label.position = body.position + Vector3.UP * (1.05 + (rank % 2) * 0.31)
+		_show_marker(marker)
 
 	for id: StringName in missing:
 		var marker: Node3D = _contestant_markers[id]
-		_interactive.erase(marker.get_node("PickBody").get_child(1))
 		$Contestants.remove_child(marker)
 		marker.queue_free()
 		_contestant_markers.erase(id)
@@ -319,7 +311,9 @@ func _show_marker(marker: Node3D) -> void:
 			in_flight and _stair_motion[marker].y == _displayed_floor)
 	# Occupancy is still the last observed cell. Don't offer a click on a
 	# marker whose in-between visual position doesn't represent that room.
-	marker.get_node("PickBody").collision_layer = 0 if in_flight else 1 << cell.y
+	var selectable := cell.y == _displayed_floor and not in_flight
+	marker.get_node("PickBody").collision_layer = PARTICIPANT_PICK_LAYER if selectable else 0
+	marker.get_node("Occupancy").collision_layer = PARTICIPANT_OCCUPANCY_LAYER if selectable else 0
 
 
 func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
@@ -389,6 +383,9 @@ func show_room_lighting(observed: Array[Dictionary]) -> void:
 		for material: StandardMaterial3D in _room_materials[room]:
 			material.albedo_color = _room_lit_color(room, _room_materials[room][material])
 	_selection_material.albedo_color = _room_lit_color(_selected, SELECTION_COLOR)
+	for marker: Node3D in _contestant_markers.values():
+		var body: StaticBody3D = marker.get_node("PickBody")
+		body.get_node("Figure").set_dimmed(body.get_meta(&"room_id") in _dimmed_rooms)
 
 
 func update_bulb_flash(delta: float, events: Array[Dictionary]) -> void:
@@ -438,26 +435,23 @@ func _room_lit_color(room: StringName, color: Color) -> Color:
 func _add_contestant_marker(id: StringName, participant_name: String) -> Node3D:
 	var marker := Node3D.new()
 	$Contestants.add_child(marker)
-	var body := _box(Vector3(0, 0.25, 0), Vector3(0.26, 0.5, 0.26),
-			STATIONARY_COLOR, NO_ROOM, false, 0, marker)
-	body.name = "PickBody"
+	var body := _box_body(marker, "PickBody", Vector3.ZERO, Vector3.ONE)
 	body.set_meta(&"contestant_id", id)
-	_tag_target(body, NO_ROOM, &"contestant")
+	body.set_meta(&"target", &"contestant")
+	var figure := ParticipantFigure.new(id)
+	figure.name = "Figure"
+	body.add_child(figure)
+	# Preserve the original placement obstruction at the real cell, independent
+	# of the rendered pose and same-cell separation.
+	_box_body(marker, "Occupancy", Vector3.UP * 0.25, Vector3(0.26, 0.5, 0.26))
 	var label := Label3D.new()
 	label.name = "Identity"
 	label.text = participant_name
-	label.position.y = 0.73
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 48
-	label.pixel_size = 0.007
-	# This label represents the composite camera feed, even behind a prop.
-	label.no_depth_test = true
+	label.pixel_size = 0.0055
+	label.modulate = Color("#dce8ee")
 	marker.add_child(label)
-	var gesture := label.duplicate() as Label3D
-	gesture.name = "Gesture"
-	gesture.text = ""
-	gesture.font_size = 36
-	marker.add_child(gesture)
 	return marker
 
 
@@ -547,6 +541,11 @@ func _physics_process(_delta: float) -> void:
 				mesh.material_overlay = _fixture_highlight_material
 			elif _highlight_held or _highlight_toggled or hovered.get("collider") == body:
 				mesh.material_overlay = _highlight_material
+	for marker: Node3D in _contestant_markers.values():
+		var body: StaticBody3D = marker.get_node("PickBody")
+		var highlighted: bool = body.collision_layer != 0 and (
+				_highlight_held or _highlight_toggled or hovered.get("collider") == body)
+		body.get_node("Figure").set_highlight(_highlight_material if highlighted else null)
 	if _dragging_portable:
 		var point: Vector2 = _drag_point if _release_point == null else _release_point
 		var candidate := _portable_candidate(point) if get_viewport().get_visible_rect().has_point(point) \
@@ -579,7 +578,7 @@ func _pick(point: Vector2) -> Dictionary:
 	var origin := _camera.project_ray_origin(point)
 	var direction := _camera.project_ray_normal(point)
 	var ray := PhysicsRayQueryParameters3D.create(
-			origin, origin + direction * _camera.far, 1 << _displayed_floor)
+			origin, origin + direction * _camera.far, (1 << _displayed_floor) | PARTICIPANT_PICK_LAYER)
 	return get_world_3d().direct_space_state.intersect_ray(ray)
 
 
@@ -770,21 +769,28 @@ func _rect_center(bounds: Rect2i, floor := 0) -> Vector3:
 	return Vector3(center.x, floor * FLOOR_HEIGHT, center.y - 0.5)
 
 
-func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
-		is_floor := false, floor := 0, parent: Node3D = null) -> StaticBody3D:
-	# The pick collider matches the mesh, so walls and furniture block floor picks.
+func _box_body(parent: Node3D, body_name: String, center: Vector3, size: Vector3) -> StaticBody3D:
 	var body := StaticBody3D.new()
+	if not body_name.is_empty():
+		body.name = body_name
 	body.position = center
-	body.collision_layer = 1 << floor
-	(parent if parent != null else _floor_views[floor]).add_child(body)
-
+	body.collision_layer = 0
+	parent.add_child(body)
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collider := CollisionShape3D.new()
+	collider.name = "Shape"
 	collider.shape = shape
 	body.add_child(collider)
+	return body
 
-	var visual := _mesh_box(body, Vector3.ZERO, size, color, parent != null)
+
+func _box(center: Vector3, size: Vector3, color: Color, room_id := NO_ROOM,
+		is_floor := false, floor := 0) -> StaticBody3D:
+	# The pick collider matches the mesh, so walls and furniture block floor picks.
+	var body := _box_body(_floor_views[floor], "", center, size)
+	body.collision_layer = 1 << floor
+	var visual := _mesh_box(body, Vector3.ZERO, size, color)
 	if room_id != NO_ROOM:
 		var materials: Dictionary = _room_materials.get_or_add(room_id, {})
 		materials[visual.mesh.material] = color

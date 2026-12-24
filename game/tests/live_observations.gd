@@ -78,8 +78,11 @@ func _run(scenario: Dictionary, fast: bool) -> Array:
 		var cell: Vector3i = exit_route[i]
 		if i < exit_route.size() - 1:
 			var activity := &"stationary" if i == 0 else &"moving"
-			_check(frame.contestants.size() == 2 and frame.contestants.front() ==
-					_marker(A, House.room_at(cell), cell, tick, activity),
+			var expected := _marker(A, House.room_at(cell), cell, tick, activity)
+			if i > 0:
+				var step: Vector3i = cell - exit_route[i - 1]
+				expected["facing"] = Vector2i(step.x, step.z)
+			_check(frame.contestants.size() == 2 and frame.contestants.front() == expected,
 					"the camera follows actual movement across rooms, never the exit plan")
 		else:
 			_check(frame.contestants.size() == 1 and frame.contestants.front().contestant_id == B

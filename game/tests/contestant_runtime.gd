@@ -175,6 +175,8 @@ func _test_ordinary_choices(cast: Dictionary[StringName, Dictionary]) -> void:
 						and pickup.visible_gesture == &"picks_up_book"
 						and pickup.ordinary.phase == Runtime.OrdinaryPhase.BOOK_IN_HAND,
 						"the actor arrives, then actually acquires a book before choosing where to read")
+				_check(pickup.get("facing") == Vector2i.RIGHT,
+						"the pickup turns toward the bookshelf east of the access cell")
 				goal = onward.ordinary.target
 				_check(goal in READING_SPOTS and goal != SHELF and onward.ordinary.holds_book
 						and onward.route == House.find_route(SHELF, goal).slice(1),
@@ -228,9 +230,12 @@ func _test_activity_observations(cast: Dictionary[StringName, Dictionary], state
 				expected = actor.visible_action
 			var pickup: bool = actor.get("gesture_tick") == tick
 			var keys := ["contestant_id", "source", "tick", "location", "activity"]
+			if actor.has("facing"):
+				keys.append("facing")
 			if pickup:
 				keys.append("gesture")
 			_check(observation.keys() == keys and observation.activity == expected
+					and observation.get("facing") == actor.get("facing")
 					and observation.get("gesture", &"") == (&"picks_up_book" if pickup else &"")
 					and observation.location.keys() == ["room_id", "cell"],
 					"camera projects only current physical actions, never plans, book state or timers")
