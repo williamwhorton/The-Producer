@@ -662,6 +662,9 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	_place_furniture(obstacles.kitchen_counter, rooms, [
 		[Vector3(0, 0.44, -0.09), Vector3(2.94, 0.88, 0.72), Color("#b0a386")],
 		[Vector3(0, 0.94, -0.07), Vector3(2.94, 0.16, 0.76), linen],
+		[Vector3(0, 0.51, 0.275), Vector3(0.76, 0.64, 0.04), Color("#41464b")],
+		[Vector3(0, 0.51, 0.30), Vector3(0.56, 0.34, 0.025), Color("#252c3a")],
+		[Vector3(0, 0.78, 0.31), Vector3(0.60, 0.05, 0.06), porcelain],
 		[Vector3(0, 1.027, -0.03), Vector3(0.78, 0.012, 0.57), Color("#41464b")],
 		[Vector3(-0.20, 1.04, -0.03), Vector3(0.24, 0.021, 0.24), Color("#646366")],
 		[Vector3(0.20, 1.04, -0.03), Vector3(0.24, 0.021, 0.24), Color("#646366")],
@@ -759,6 +762,9 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(0, 0.85, 0.10), Vector3(1.71, 0.11, 0.73), pine],
 		[Vector3(-0.65, 0.41, 0.10), Vector3(0.33, 0.82, 0.65), oak],
 		[Vector3(0.65, 0.41, 0.10), Vector3(0.10, 0.82, 0.65), oak],
+		# Tuck the desk chair under the worktop so the north approach stays clear.
+		[Vector3(0, 0.26, -0.16), Vector3(0.49, 0.52, 0.46), oak],
+		[Vector3(0, 0.77, -0.35), Vector3(0.49, 0.64, 0.09), pine],
 		[Vector3(0.37, 1.12, 0.20), Vector3(0.07, 0.43, 0.07), oak],
 		[Vector3(0.29, 1.35, 0.20), Vector3(0.34, 0.13, 0.24), linen],
 	])
@@ -797,10 +803,13 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 	var upper: Vector3i = flight[1]
 	var along_x := lower.x != upper.x
 	const RISERS := 16
-	var tread_run := (House.STAIR_SPAN * STAIR_RISE_FRACTION) / RISERS
+	const TREADS := RISERS - 1 # The upper floor is the last step.
+	var tread_run := (House.STAIR_SPAN * STAIR_RISE_FRACTION) / TREADS
 	var tread_rise := FLOOR_HEIGHT / RISERS
 	var size := Vector3(tread_run, tread_rise * 2, 0.98) if along_x \
 			else Vector3(0.98, tread_rise * 2, tread_run)
+	var rail_side := Vector3.FORWARD if along_x else Vector3.LEFT
+	var rail_offset := rail_side * 0.43 + Vector3.UP * 1.05
 	for landing: Vector3i in flight:
 		var room_id: StringName
 		for room: StringName in rooms:
@@ -810,13 +819,27 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 				break
 		# The upper cutaway shows the top of the flight disappearing below
 		# the landing rather than drawing a staircase floating outside the view.
-		var first_visible := 0 if landing == lower else RISERS - 6
-		for step in range(first_visible, RISERS):
+		var first_visible := 0 if landing == lower else TREADS - 6
+		for step in range(first_visible, TREADS):
 			var center := _stair_position(lower, upper,
-					STAIR_RISE_FRACTION * (step + 0.5) / RISERS)
-			center.y -= size.y / 2
+					STAIR_RISE_FRACTION * (step + 0.5) / TREADS)
+			center.y = _cell_center(lower).y + tread_rise * step
 			var tread := _box(center, size, Color("#a8825e"), room_id, false, landing.y)
 			_tag_target(tread, room_id, &"stairs")
+		# The open side borders the hall below and the edge of the cutaway upstairs.
+		# Draw the banister without adding new pick targets on the flight.
+		var view := _floor_views[landing.y]
+		var rail_start := _stair_position(lower, upper,
+				STAIR_RISE_FRACTION * first_visible / TREADS) + rail_offset
+		var rail_end := _stair_position(lower, upper, STAIR_RISE_FRACTION) + rail_offset
+		var rail_color := Color("#795c46")
+		var rail := _mesh_box(view, (rail_start + rail_end) / 2,
+				Vector3(0.09, 0.09, rail_start.distance_to(rail_end)), rail_color)
+		rail.look_at(rail_end, Vector3.UP)
+		for step in range(first_visible, TREADS + 1):
+			var top := rail_start.lerp(rail_end, float(step - first_visible) / (TREADS - first_visible))
+			var width := 0.08 if step == first_visible or step == TREADS else 0.035
+			_mesh_box(view, top - Vector3.UP * 0.51, Vector3(width, 1.02, width), rail_color)
 		var signpost := Label3D.new()
 		signpost.text = "STAIRS UP" if landing == lower else "STAIRS DOWN"
 		signpost.font_size = 30
@@ -824,7 +847,7 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 		signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		signpost.modulate = Color("#f7cc8f")
 		var side := Vector3.BACK if along_x else Vector3.LEFT
-		signpost.position = _cell_center(landing) + side * 0.60 + Vector3.UP * 0.30
+		signpost.position = _cell_center(landing) + side * 0.85 + Vector3.UP * 0.30
 		_floor_views[landing.y].add_child(signpost)
 
 
@@ -839,14 +862,22 @@ func _stair_position(lower: Vector3i, upper: Vector3i, progress: float) -> Vecto
 func _draw_threshold(inside: Vector3i, outside: Vector3i, text: String) -> void:
 	var center := _cell_center(inside).lerp(_cell_center(outside), 0.5)
 	var size := Vector3(0.9, 0.04, 0.24) if inside.x == outside.x else Vector3(0.24, 0.04, 0.9)
-	_mesh_box(_floor_views[inside.y], center, size, Color("#d4a563"))
+	var view := _floor_views[inside.y]
+	_mesh_box(view, center, size, Color("#d4a563"))
 	var signpost := Label3D.new()
 	if text == "BACK DOOR":
 		# Draw the rear leaf in the exterior plane, without camera or navigation cells.
-		_mesh_box(_floor_views[inside.y], center + Vector3.UP * 1.20,
+		_mesh_box(view, center + Vector3.UP * 1.20,
 				Vector3(0.91, 2.40, 0.09), Color("#765940"))
-		_mesh_box(_floor_views[inside.y], center + Vector3(0.32, 1.14, 0.065),
+		_mesh_box(view, center + Vector3(0.32, 1.14, 0.065),
 				Vector3(0.09, 0.09, 0.09), Color("#d4a563"))
+	else:
+		# An open, adult-scale front doorway makes the arrival visible in the cutaway.
+		var casing := Color("#9d8065")
+		for side: float in [-1.0, 1.0]:
+			_mesh_box(view, center + Vector3(side * 0.48, 1.20, 0),
+					Vector3(0.08, 2.40, 0.13), casing)
+		_mesh_box(view, center + Vector3.UP * 2.44, Vector3(1.04, 0.08, 0.13), casing)
 	signpost.text = text
 	signpost.font_size = 25
 	signpost.pixel_size = 0.009
@@ -854,7 +885,7 @@ func _draw_threshold(inside: Vector3i, outside: Vector3i, text: String) -> void:
 	signpost.modulate = Color("#f7cc8f")
 	signpost.position = center + Vector3(outside - inside) * 0.48 \
 			+ Vector3.UP * (2.46 if text == "BACK DOOR" else 0.12)
-	_floor_views[inside.y].add_child(signpost)
+	view.add_child(signpost)
 
 
 func _draw_route(cells: Array[Vector3i]) -> void:

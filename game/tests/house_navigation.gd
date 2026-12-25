@@ -188,6 +188,16 @@ func _test_furniture() -> void:
 	for door: Array in Layout.DOORS:
 		_check(Layout.can_step(door[0], door[1]) and Layout.can_step(door[1], door[0]),
 				"furniture leaves the doorway clear: %s" % [door])
+	for row in range(-6, -2):
+		_check(Layout.is_walkable(Vector3i(-1, 0, row)), "dining serving lane at row %d" % row)
+	_check(Layout.find_route(Vector3i(3, 0, -4), Layout.BACK_DOOR[0],
+			[Vector3i(1, 0, -6)]).size() == 4,
+			"the kitchen keeps a clear rear approach while the fridge is in use")
+	for row in [-6, -5, -1, 0]:
+		_check(Layout.is_walkable(Vector3i(-5, 1, row)) and Layout.is_walkable(Vector3i(-2, 1, row)),
+				"each bed has open side approaches beyond its nightstand at row %d" % row)
+	_check(Layout.can_step(Vector3i(0, 1, 2), Vector3i(1, 1, 2)),
+			"the office desk leaves an open chair approach")
 	_check(_rooms_on_route(Layout.find_route(Layout.BOOKSHELF_ACCESS, Layout.READING_CHAIR_ACCESS))
 			== [&"study", &"entry_hall", &"stair_hall", &"landing", &"reading_room"],
 			"the Study book pickup reaches the Reading Room via common circulation")

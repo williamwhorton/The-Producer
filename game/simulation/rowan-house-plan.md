@@ -19,9 +19,17 @@ set the type and room program. These additional plans inform scale and use:
   Rowan adapts its own upper floor with a shower bath rather than adding a wing.
 - [This Old House, “Before & After Kitchen: A Farmhouse Refresh”](https://www.thisoldhouse.com/kitchens/before-after-farmhouse-refresh#toc-heading-k31r9rs8h):
   Ian Worpole's before/after plans of an actual Foursquare kitchen show the
-  benefits of grouping appliances and retaining useful rear access and a short
-  serving connection. Rowan keeps enclosed rooms and a single wall of main
-  worktops, without that renovation's island or added baking area.
+  benefits of grouping appliances and widening the serving connection.
+  Rowan keeps enclosed rooms, a direct back door and one wall of worktops,
+  without that renovation's island or added baking area.
+- [Field Guide, “Fireproof Foursquare”](https://fieldguidearch.com/portfolio/fireproof-foursquare/):
+  the architect's two as-renovated floor plans show how an existing Oak Park
+  Foursquare gained separate hall and suite baths by reassigning existing
+  rooms upstairs. Rowan keeps the shared tub bath in common circulation and
+  adds the smaller suite's shower bath within the original envelope. The
+  reference's rear addition and second stair are specific to that property.
+
+The published plans are references; the drawings below use Rowan's own geometry.
 
 The street door opens into a furnished foyer with an open connection to the
 stair bay. The Parlor is the front conversation room; the Study is a quiet
@@ -66,18 +74,39 @@ and circulation, with no exterior, attic or basement allowance.
 | Landing | 5.1 × 3.4 |
 
 The nominal floor-to-floor rise is about 2.8 m, consistent with ceilings
-around 2.55–2.65 m plus framing. The visible stair uses 16 risers over
-about 3.8 m of run; the opening is continuous above it. One-cell doorways
-represent approximately 0.76 m of clear width after returns. Full-height
-walls and ceilings are cut away for visibility; room width, stair rise,
-and furnishing heights use the same scale as the adult figures.
+around 2.55–2.65 m plus framing. The handrailed stair uses 16 risers
+(about 175 mm each) and 15 treads (about 255 mm each) over 3.8 m of run.
+The opening is continuous above the flight. One-cell doorways represent
+approximately 0.75 m of clear width after returns; the front casing and
+rear door show the approximate 2.04 m opening height. Full-height walls,
+interior door leaves and ceilings are cut away for visibility. Room width,
+stair rise and furnishing heights use the same scale as the adult figures.
 
-The approximately 1.65–1.78 m adult figures can be compared directly with
+The approximately 1.65–1.80 m adult figures can be compared directly with
 the 1.73 m refrigerator, 2.04 m rear door, 0.76 m dining table, 0.76 m desk
 (Reading Room), 0.88 m kitchen counter, 1.53 × 2.06 m double bed frame,
 and 0.71 × 1.55 m tub. Furniture envelopes are rounded up to navigation
 cells. The figures' visual spacing in a shared cell is a picking aid;
 the game does not simulate a person's full body or door and drawer swings.
+
+### Clearance checks
+
+- **Arrival and reception:** The bench sits to the side of the front door,
+  leaving two clear cells across the entry and a two-cell opening to the
+  stair bay. The Parlor's coffee table sits about 0.46 m from the sofa face;
+  the Parlor-to-Dining opening is beyond the end of the sofa.
+- **Cooking and serving:** The refrigerator faces into the kitchen, where
+  the next cell is free for its door and a separate route remains along the
+  rear-door side. A pulled-back chair by the dining table (allowing 0.45 m
+  additional depth) still leaves about 1.25 m clear between the chair back
+  and the east partition. The serving opening is south of the table.
+- **Privacy and daily use:** The compact baths have a clear approach row
+  in front of the fixtures, about 0.85 m deep where the tub does not occupy
+  the end. The half bath door can swing out into the two-cell rear hall
+  instead of onto a fixture. The full baths can use sliding doors at their
+  openings. Each bed has a full grid lane along either side beyond the
+  nightstand, and the Reading Room keeps a clear row in front of its desk
+  and tucked chair so the chair can be pulled back.
 
 ## As-built furnished plans
 
@@ -126,7 +155,7 @@ room with no travel through seating or work areas.
 
 **Upper:** `M` Master Bedroom and `G` Bedroom (bed, nightstand, wardrobe);
 `E` Master Bathroom (toilet, sink, shower); `B` Shared Bathroom (sink,
-toilet, tub); `L` Landing; `R` Reading Room (desk, armchair, bookcase).
+toilet, tub); `L` Landing; `R` Reading Room (desk with chair, armchair, bookcase).
 Bedrooms open directly to the Landing at rows −3 and −2; the Landing opens
 into the Reading Room at column 1 and Shared Bathroom at column 4. The
 Master Bathroom opens west into the Master Bedroom at row −6. Its fixture
