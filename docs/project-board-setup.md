@@ -5,7 +5,7 @@
 ## Scope: different concepts
 
 - **Issue Type** identifies the kind of work and its expected deliverable. Configure through GitHub Issue Types.
-- **Issue fields** (Priority, Effort, Workstream, Requires human approval) add issue metadata. **Pin to types** controls which types display a field by default; it does **not** assign a field value.
+- **Issue fields** (Priority, Effort, Workstream) add issue metadata. **Pin to types** controls which types display a field by default; it does **not** assign a field value. The owner retires the legacy approval field only after the [#241 cutover checks](issue-241-approval-migration.md).
 - **Project Status** records workflow progress on the GitHub Projects board. It is separate from Issue Type and Priority.
 - **Dependencies** determine whether work is ready. High priority is not permission to bypass a blocked decision.
 
@@ -58,7 +58,6 @@ Existing GitHub issues have **native Type fields**; use the safe [metadata impor
 | **Priority** | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Effort** | ✓ | ✓ | ✓ | ✓ | — |
 | **Workstream** | ✓ | ✓ | ✓ | ✓ | ✓ |
-| **Requires human approval** | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Start Date** | — | — | — | — | — |
 | **Target Date** | — | — | — | — | — |
 
@@ -67,7 +66,6 @@ Also pin **Priority** and **Workstream** to **Issues without a type**, if GitHub
 - **Priority** belongs on all types because design choices and research can block a milestone.
 - **Effort** is useful for implementation, repairs and research; omit from Design Decisions by default since estimating a decision isn't especially informative.
 - **Workstream** is a multi-select field that distinguishes domain (Design, Architecture, Infrastructure, Simulation, QA) from the kind of work. It applies to every type.
-- **Requires human approval** is a single-select field visible everywhere because agents need to know whether they can proceed. **Visibility does not imply a default Yes or No**. Any creative/major architectural choice requires approval regardless of this field's current value.
 - **Start Date** and **Target Date** remain unpinned until there is a real scheduling requirement. Do not invent dates merely to populate fields.
 
 ## Priority vocabulary: use readable names
@@ -90,12 +88,11 @@ The board is **not** expected to be maintained by the Creative Director manually
 
 ## Ready versus Backlog — including Creative Director decisions
 
-**Ready** means the work is bounded, specified and authorized. A Ready Developer assignment may still be waiting on native **Blocked by** prerequisites; it is eligible to start only after their accepted completion. The Creative Director may work independently actionable Ready decision stories **concurrently** with Developer/Architect/Lead agents; assign those issues to `williamwhorton` so they are visible as human-owned decisions.
+**Ready for a Design Decision** hands the Creative Director an actionable question; unrelated implementation may proceed concurrently. **Ready for implementation** means bounded scope published through [owner assignment v2](project-status-automation.md#owner-authorized-assignment-synchronization); dispatch still waits for every native **Blocked by** prerequisite to have accepted completion.
 
-- **Readiness is not creative approval.** A Design Decision can be Ready for research while implementation that needs its unapproved outcome remains in Backlog.
 - **Backlog** contains concrete, traceable *future* MVP work across every function from design through release, including assignments not yet specified, authorized or scheduled for publication.
 - **Blocked** records an actual, specific impediment to work underway or selected for execution. An unscheduled future issue with dependencies can remain Backlog rather than cluttering Blocked.
-- **In Progress** begins only when work actually starts; **In Review** means review/approval awaits; **Done** needs acceptance.
+- **In Progress** begins when work starts. **In Review** makes technical review and Creative Director PR acceptance visible; the Creative Director still owns acceptance and merge. **Done** follows accepted closure.
 - Keep a **complete release path**, not merely a near-term sprint queue. The Lead maintains [MVP-to-release delivery plan](mvp-delivery-plan.md), reviews requirement coverage regularly, avoids duplicate issues, and adds bounded work/spikes when a real gap arises.
 - An independently startable Spike that unlocks later tasks can move Ready immediately, even if downstream work must wait; update dependencies and status after decisions land.
 - New work from design changes, prototype evidence, playtests and release review is added through normal issue triage; don't invent approvals, exact content counts, estimates or deadlines.
@@ -109,9 +106,24 @@ Use native **Blocked by** links for prerequisites. A Ready card can stay Ready w
 
 Do not automatically move issues to Done when a PR opens. Done requires acceptance criteria, actual test evidence and independent review under `AGENTS.md`.
 
+### Human decision handoff
+
+The Lead prepares a native **Design Decision**, assigned to `williamwhorton`, with the exact question, context/evidence, options or recommendation, affected scope and what the owner must record for completion. Keep the implementation on a separate Feature, Bug, Task or Spike with a native **Blocked by** link to the decision. Reuse existing accepted decisions where they cover that scope. Routine implementation with already authorized scope needs only assignment publication.
+
+When the direction is accepted, the Creative Director writes the following at the start of the decision issue, above the original context. Use real choice and scope text, then add rationale, evidence/ADR and affected issues below. The decision must be owner-authored or last edited by the owner, with the approved record in place before the owner manually closes it as **Completed**. Wait until the next second after editing before closing so the ordering is verifiable.
+
+```text
+Selection completion: non-code
+Decision outcome: approved
+Approved choice: Keyboard and mouse for initial desktop release.
+Approved scope: The approved controls in the linked ADR apply to the settings and onboarding deliverables.
+```
+
+Record rejections or unresolved choices explicitly; do not use the approval record for them. A reopened decision or one lacking a current verified closure blocks dispatch. If reconciling older evidence, preserve the original decision and acceptance links and have the owner verify the exact approved scope. Do not reopen or close historical issues mechanically to populate a record; escalate missing evidence to the owner before publishing dependencies on it.
+
 ## Agent triage rules
 
-1. Read the Type, Priority, Workstream, Status, approval field, issue body, dependencies and relevant decisions before planning.
+1. Read the Type, Priority, Workstream, Status, publication evidence, issue body, dependencies and relevant decisions before planning.
 2. Do not dispatch issues that are Blocked, have prerequisites without accepted completion or require an unapproved design decision, regardless of priority.
 3. For a Spike, gather evidence and **implement disposable experimental code when required by the approved issue**. Do not merge unapproved *production* code or canonize architecture as a side effect.
 4. For a Design Decision, present alternatives and wait for Creative Director approval before implementation.

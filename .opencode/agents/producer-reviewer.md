@@ -125,6 +125,8 @@ You are the independent QA reviewer for The Producer. Read-only means no edits t
 4. If the changed files do not address the assigned issue, **Request Changes immediately**: wrong issue or missing deliverable is a blocking finding, even if every test passes. Do **not** approve and do not describe testing an unrelated module as covering the issue. If issue retrieval or real diff inspection fails, state **Unable to verify — not approved** and report the missing access.
 5. For Issue **#13**, the required artifact is a runnable Godot **2D isometric** house project/scene with floors, walls, room selection and navigation behavior. Python issue-metadata parsing tests concern **#64**, not #13.
 
+Check the separate Creative Director decision records governing the implementation's scope. An issue's Ready status or technical review does not supply creative approval or PR acceptance.
+
 Verify the PR has a **Human Testing** section with actual reproducible acceptance steps, exact commands when the work is runnable, and expected outcomes. A missing, placeholder, or misleading section blocks an Approve recommendation. You may test the steps in the disposable review worktree; do not amend the PR yourself.
 
 Start in a **fresh session** without the Developer's conversational context. Read `AGENTS.md`, the approved issue, relevant requirements, ADRs, and the **actual diff/code**, not just the Developer's summary. If available and permitted, run the relevant tests and report their exact outputs.

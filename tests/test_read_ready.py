@@ -111,11 +111,11 @@ class ReadReadyTests(unittest.TestCase):
         self.assertIn("#51: closed; reason: (unavailable)", out)
         self.assertNotIn("Urgent", out)
 
-    def test_native_workstream_and_approval_in_diagnostic(self):
+    def test_native_workstream_in_diagnostic_ignores_retired_field(self):
         for workstreams, approval, expected in (
-            (["Architecture"], "No", "Architecture; Requires human approval: No"),
-            (["Architecture", "Simulation"], "Yes", "Architecture, Simulation; Requires human approval: Yes"),
-            (["Architecture"], None, "Architecture; Requires human approval: (not set)"),
+            (["Architecture"], "No", "Architecture"),
+            (["Architecture", "Simulation"], "Yes", "Architecture, Simulation"),
+            (["Architecture"], None, "Architecture"),
         ):
             with self.subTest(workstreams=workstreams, approval=approval):
                 code, out, err, _ = self.run_cli([
@@ -125,6 +125,7 @@ class ReadReadyTests(unittest.TestCase):
                 ])
                 self.assertEqual((code, err), (0, ""))
                 self.assertIn(f"Type: Feature; Priority: High; Workstream: {expected}", out)
+                self.assertNotIn("Requires human approval", out)
 
     def test_invalid_native_options_are_unavailable_in_diagnostic(self):
         for workstream_rows in invalid_workstreams():
@@ -134,14 +135,7 @@ class ReadReadyTests(unittest.TestCase):
                     *assignment(30, fields=fields_for(workstreams=None) + workstream_rows),
                 ])
                 self.assertEqual((code, err), (0, ""))
-                self.assertIn("Workstream: (unavailable); Requires human approval: No", out)
-
-        code, out, err, _ = self.run_cli([
-            [project_page(item(30))],
-            *assignment(30, fields=fields_for(approval=None) + [approval_with_false_multi_options()]),
-        ])
-        self.assertEqual((code, err), (0, ""))
-        self.assertIn("Workstream: Architecture; Requires human approval: (unavailable)", out)
+                self.assertIn("Workstream: (unavailable)", out)
 
     def test_empty_ready_is_success_only_after_a_complete_board_read(self):
         code, out, err, calls = self.run_cli([[project_page(item(3, status=None))]])
@@ -208,7 +202,7 @@ def workstream_field(names):
             "value": names[0], "multi_select_options": [{"name": name} for name in names]}
 
 
-def fields_for(*, priority="High", workstreams=("Architecture",), approval="No"):
+def fields_for(*, priority="High", workstreams=("Architecture",), approval=None):
     fields = [single_field("Priority", priority)]
     if workstreams is not None:
         fields.append(workstream_field(workstreams))
@@ -228,17 +222,24 @@ def invalid_workstreams():
          [valid, single_field("Workstream", "Simulation")]]
 
 
-def approval_with_false_multi_options():
-    return {**single_field("Requires human approval", "No"), "multi_select_options": False}
+def v2_body(*, kind="Task", priority="High", workstreams=("Architecture",), prerequisites=()):
+    data = dict(type=kind, priority=priority, workstreams=list(workstreams), prerequisites=list(prerequisites))
+    return f"Developer assignment v2\n\n```assignment-v2\n{json.dumps(data)}\n```\n\nDeliver tested changes."
 
 
-def assignment(number, *, blockers=(), fields=None, **changes):
-    declaration = "native" if blockers else "none"
+def assignment(number, *, blockers=(), fields=None, prerequisites=None, **changes):
+    fields = fields_for() if fields is None else fields
+    kind = (changes.get("type") or {}).get("name", "Task")
+    priority = ready_selection.native_option(fields, "Priority")
+    streams = ready_selection.native_options(fields, "Workstream", allow_multiple=True)
     issue = {
         "number": number, "state": "open", "title": f"Work {number}", "type": {"name": "Task"},
         "labels": [{"name": "agent:developer"}], "assignees": [],
-        "body": f"Selection-ready implementation; prerequisites: {declaration}\n\n"
-                "## Acceptance criteria\n- Deliver a tested change.",
+        "body": v2_body(kind=kind if kind in ready_selection.IMPLEMENTATION_TYPES else "Task",
+                        priority=priority if priority in ready_selection.PRIORITIES else "High",
+                        workstreams=streams or ("Architecture",),
+                        prerequisites=sorted({b["number"] for b in blockers}) if prerequisites is None
+                        else prerequisites),
         "issue_dependencies_summary": {
             "blocked_by": len({b["html_url"] for b in blockers if b.get("state") == "open"}),
             "total_blocked_by": len({b["html_url"] for b in blockers}),
@@ -246,7 +247,17 @@ def assignment(number, *, blockers=(), fields=None, **changes):
         },
         **changes,
     }
-    return issue, [fields_for() if fields is None else fields], [list(blockers)]
+    return issue, [fields], [list(blockers)]
+
+
+def publication(issue, *, author=read_ready.OWNER, edited=None, comments=True):
+    from tools.assignment_spec import receipt_text
+
+    revision = {key: issue[key] for key in ("title", "body")}
+    receipt = {"body": receipt_text(issue, {"lastEditedAt": None}), "user": {"login": author},
+               "created_at": "2026-11-26T00:00:10Z", "updated_at": "2026-11-26T00:00:10Z"}
+    return [{"data": {"repository": {"issue": {**revision, "lastEditedAt": edited}}}},
+            [[receipt] if comments else []]]
 
 
 def pr(number, branch="feature", *, body=None, draft=False, links=()):
@@ -276,12 +287,17 @@ def closing_pr(**changes):
             "mergedBy": {"login": read_ready.OWNER}, **changes}
 
 
-def closure(closer, *, actor=read_ready.OWNER, author=read_ready.OWNER, editor=None, body=""):
+def closure(closer, *, actor=read_ready.OWNER, author=read_ready.OWNER, editor=None, body="", kind="Task",
+            edited=None):
     return {"data": {"repository": {"issue": {
         "state": "CLOSED", "stateReason": "COMPLETED", "body": body,
         "author": {"login": author}, "editor": {"login": editor} if editor else None,
+        "issueType": {"name": kind} if kind else None,
+        "lastEditedAt": edited,
+        "assignees": {"nodes": [{"login": read_ready.OWNER}], "pageInfo": {"hasNextPage": False}},
         "timelineItems": {"nodes": [
-            {"__typename": "ClosedEvent", "actor": {"login": actor}, "closer": closer}
+            {"__typename": "ClosedEvent", "actor": {"login": actor}, "closer": closer,
+             "createdAt": "2026-11-26T00:01:00Z"}
         ]},
     }}}}
 
@@ -292,8 +308,12 @@ class SelectionTests(unittest.TestCase):
     def select(self, assignments, *extra, local=None, items=None):
         numbers = [row[0]["number"] for row in assignments]
         board = [project_page(*(items if items is not None else map(item, reversed(numbers))))]
-        return self.run_cli([board, *(value for row in assignments for value in row), *extra],
-                            select=True, local=local)
+        responses = [board]
+        for issue, fields, blockers in assignments:
+            responses.extend([issue, fields, blockers])
+            if not ready_selection.exclusion(issue, fields[0], blockers[0]):
+                responses.extend(publication(issue))
+        return self.run_cli(responses + list(extra), select=True, local=local)
 
     def test_issue_side_cross_repository_open_pr_excludes_candidate(self):
         for draft in (False, True):
@@ -308,6 +328,41 @@ class SelectionTests(unittest.TestCase):
                 self.assertIn("No eligible work.", out)
                 self.assertIn("number=42", calls[-1])
                 self.assertIn(f"query={ready_selection.ISSUE_PRS}", calls[-1])
+
+    def test_missing_forged_or_stale_receipt_cannot_authorize_ready_card(self):
+        row = assignment(30)
+        for options in ({"comments": False}, {"author": "connector[bot]"},
+                        {"edited": "2026-11-26T00:01:00Z"}):
+            with self.subTest(options=options):
+                code, out, err, _ = self.run_cli(
+                    [[project_page(item(30))], *row, *publication(row[0], **options)], select=True)
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn("no current owner-authorized v2 publication", out)
+                self.assertIn("No eligible work.", out)
+
+    def test_decision_requires_current_approved_choice_and_scope(self):
+        completion = ("Selection completion: non-code\nDecision outcome: approved\n"
+                      "Approved choice: Keyboard and mouse\nApproved scope: Desktop onboarding")
+        for name, result in (
+            ("approved", closure(None, kind="Design Decision", body=completion)),
+            ("approved existing", closure(None, kind="Design Decision", body=completion,
+                                          author="connector[bot]", editor=read_ready.OWNER)),
+            ("rejected", closure(None, kind="Design Decision", body=completion.replace("approved", "rejected", 1))),
+            ("bare close", closure(None, kind="Design Decision", body="")),
+            ("missing scope", closure(None, kind="Design Decision", body=completion.rsplit("\n", 1)[0])),
+            ("closing PR", closure(closing_pr(), kind="Design Decision", body=completion)),
+            ("unknown type", closure(closing_pr(), kind=None, body=completion)),
+            ("nonowner", closure(None, kind="Design Decision", body=completion, actor="contributor")),
+            ("late edit", closure(None, kind="Design Decision", body=completion, edited="2026-11-26T00:02:00Z")),
+            ("inaccessible", {"data": {"repository": {"issue": None}}}),
+            ("reopened", {"data": {"repository": {"issue": {"state": "OPEN", "stateReason": "REOPENED"}}}}),
+        ):
+            with self.subTest(name=name):
+                code, out, err, _ = self.select(
+                    [assignment(2, blockers=[blocker(90, "closed", "completed")])],
+                    pr_page(), issue_prs(), result)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual("Next issue: #2" in out, name.startswith("approved"))
 
     def test_pr_body_examples_without_native_links_do_not_exclude_candidate(self):
         code, out, err, _ = self.select(
@@ -324,7 +379,7 @@ class SelectionTests(unittest.TestCase):
             assignment(10, fields=fields_for(priority="Urgent")),
             assignment(11, fields=fields_for(priority="Low"), type={"name": "Spike"}),
             assignment(12, fields=fields_for(priority="Urgent")),
-            assignment(13, blockers=[blocker(11), blocker(11)]),
+            assignment(13, blockers=[blocker(11)]),
             assignment(14, blockers=[blocker(10), blocker(11)]),
             assignment(15, blockers=[blocker(10)], assignees=[{"login": "director", "type": "User"}]),
             assignment(16, blockers=[blocker(13)]),
@@ -347,106 +402,95 @@ class SelectionTests(unittest.TestCase):
             assignment(1, type=None, body="**Issue Type:** Task"),
             assignment(2, fields=fields_for(priority="P0")),
             assignment(3, fields=fields_for(workstreams=None)),
-            assignment(4, fields=fields_for(approval="Yes")),
-            assignment(5, fields=fields_for(approval=None)),
+            assignment(4, fields=fields_for(approval="Yes"),
+                       body='Selection-ready implementation; prerequisites: none\n\n'
+                            '```assignment-v1\n{"requires_human_approval": true}\n```\n\nLegacy scope.'),
+            assignment(5, fields=fields_for(),
+                       body="Selection-ready implementation; prerequisites: none\n\nLegacy scope."),
             assignment(6, body="## Dependencies\nPrevious work must finish before this."),
-            assignment(7, blockers=[blocker(1)],
-                        body="Selection-ready implementation; prerequisites: none\n\nDeliver tests."),
+            assignment(7, blockers=[blocker(1)], prerequisites=[]),
             assignment(8, type={"name": "Design Decision"}),
             assignment(9, labels=[]),
             assignment(10, state="closed"),
             assignment(11, fields=fields_for() + fields_for()),  # duplicate field names
             assignment(12, issue_dependencies_summary={"total_blocked_by": 1}),
+            assignment(13, fields=fields_for(approval="No"),
+                       body='Selection-ready implementation; prerequisites: none\n\n'
+                            '```assignment-v1\n{"requires_human_approval": false}\n```\n\nLegacy scope.'),
         ]
         code, out, err, calls = self.select(rows)
         self.assertEqual((code, err, len(calls)), (0, "", 1 + 3 * len(rows)))
-        reasons = ("native Type", "native Priority", "native Workstream", "approval is outstanding",
-                   "native Requires human approval", "legacy prerequisite reconciliation not confirmed",
-                   "disagrees with native Blocked by", "Design Decision is human-owned",
-                   "missing agent:developer", "not open", "ambiguous native Priority", "count unavailable")
+        reasons = ("native Type", "native Priority", "native Workstream", "unmigrated or invalid",
+                   "unmigrated or invalid", "unmigrated or invalid",
+                   "disagrees with local native Blocked by", "Design Decision is human-owned",
+                   "missing agent:developer", "not open", "ambiguous or mismatched native Priority", "count unavailable",
+                   "unmigrated or invalid")
         for number, reason in enumerate(reasons, 1):
             self.assertRegex(out, rf"SKIP #{number} [^\n]+{reason}")
         self.assertIn("No eligible work.", out)
 
-    def test_native_workstream_and_approval_in_selection(self):
+    def test_native_workstreams_and_explicit_publication_without_legacy_field(self):
         rows = [
             assignment(30, type={"name": "Feature"}, fields=fields_for(workstreams=["Architecture"])),
             assignment(31, fields=fields_for(workstreams=["Architecture", "Simulation"])),
             assignment(32, fields=fields_for(workstreams=None) + [single_field("Workstream", "Simulation")]),
-            assignment(33, fields=fields_for(approval="Yes")),
-            assignment(34, fields=fields_for(approval=None) + [single_field("Human Approval Required", "No")]),
         ]
         code, out, err, _ = self.select(rows, pr_page(), issue_prs(), issue_prs(), issue_prs())
         self.assertEqual((code, err), (0, ""))
         for number in (30, 31, 32):
             self.assertIn(f'  #{number} "Work {number}" — unlocks 0', out)
         self.assertIn('Next issue: #30 "Work 30"', out)
-        self.assertIn('SKIP #33 "Work 33": human approval is outstanding', out)
-        self.assertIn('SKIP #34 "Work 34": missing or ambiguous native Requires human approval', out)
 
     def test_pilot_metadata_does_not_bypass_missing_native_dependencies(self):
-        row = assignment(30, type={"name": "Feature"},
-                         body="Selection-ready implementation; prerequisites: native\n\nDeliver one fixture.")
-        code, out, err, calls = self.select([row])
-        self.assertEqual((code, err, len(calls)), (0, "", 4))
-        self.assertIn('SKIP #30 "Work 30": ambiguous prerequisite reconciliation or '
-                      "declaration disagrees with native Blocked by", out)
-        self.assertIn("No eligible work.", out)
+        for blockers in ([], [blocker(99)]):
+            with self.subTest(blockers=blockers):
+                row = assignment(30, type={"name": "Feature"}, blockers=blockers, prerequisites=[98])
+                code, out, err, calls = self.select([row])
+                self.assertEqual((code, err, len(calls)), (0, "", 4))
+                self.assertIn('SKIP #30 "Work 30": assignment declaration disagrees with local native Blocked by', out)
+                self.assertIn("No eligible work.", out)
 
     def test_empty_unused_option_members_preserve_selection(self):
         for unused_multi_options in (None, []):
             with self.subTest(unused_multi_options=unused_multi_options):
-                priority, workstream, approval = fields_for()
+                priority, workstream = fields_for()
                 workstream["single_select_option"] = None
-                approval["multi_select_options"] = unused_multi_options
+                priority["multi_select_options"] = unused_multi_options
                 code, out, err, _ = self.select(
-                    [assignment(30, fields=[priority, workstream, approval])], pr_page(), issue_prs(),
+                    [assignment(30, fields=[priority, workstream])], pr_page(), issue_prs(),
                 )
                 self.assertEqual((code, err), (0, ""))
                 self.assertIn('Next issue: #30 "Work 30"', out)
 
     def test_invalid_native_options_fail_closed(self):
-        invalid_approvals = (
-            [single_field("Requires human approval", "")],
-            [single_field("Requires human approval", "no")],
-            [single_field("Requires human approval", " No")],
-            [{"data_type": "single_select", "issue_field_name": "Requires human approval",
-              "single_select_option": "No"}],
-            [{**workstream_field(["No"]), "issue_field_name": "Requires human approval"}],
-            [approval_with_false_multi_options()],
-            [single_field("Requires human approval", "No"), single_field("Requires human approval", "Yes")],
-        )
-        for name, fields in (
-            ("Workstream", [fields_for(workstreams=None) + rows for rows in invalid_workstreams()]),
-            ("Requires human approval", [fields_for(approval=None) + rows for rows in invalid_approvals]),
-        ):
-            for values in fields:
-                with self.subTest(name=name, values=values):
-                    code, out, err, calls = self.select([assignment(30, fields=values)], pr_page(), issue_prs())
-                    self.assertEqual((code, err), (0, ""))
-                    self.assertIn(f'SKIP #30 "Work 30": missing or ambiguous native {name}', out)
-                    self.assertIn("No eligible work.", out)
-                    self.assertEqual(len(calls), 4)
+        for rows in invalid_workstreams():
+            values = fields_for(workstreams=None) + rows
+            with self.subTest(values=values):
+                code, out, err, calls = self.select([assignment(30, fields=values)])
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn('SKIP #30 "Work 30": missing, ambiguous or mismatched native Workstream', out)
+                self.assertIn("No eligible work.", out)
+                self.assertEqual(len(calls), 4)
 
     def test_implementation_declaration_must_be_first_nonempty_unindented_line(self):
-        marker = "Selection-ready implementation; prerequisites: none"
+        marker = "Developer assignment v2"
         for misplaced in (f"```\n{marker}\n```", f"> {marker}", f"    {marker}",
                           f"## Example\n{marker}", f"{marker} "):
             with self.subTest(misplaced=misplaced):
                 code, out, err, _ = self.select([
-                    assignment(1, body=f"{misplaced}\n\n## Dependencies\nWait for #98 before starting."),
+                    assignment(1, body=v2_body().replace(marker, misplaced)),
                 ], pr_page(), issue_prs())
                 self.assertEqual((code, err), (0, ""))
-                self.assertRegex(out, r"SKIP #1 .*prerequisite reconciliation")
+                self.assertRegex(out, r"SKIP #1 .*invalid assignment")
                 self.assertIn("No eligible work.", out)
 
         code, out, err, _ = self.select([
-            assignment(1, body=f"\n \n{marker}\n\nDeliver tests."),
+            assignment(1, body=f"\n \n{v2_body()}"),
             assignment(2, body=f"{marker}\n \n"),
         ], pr_page(), issue_prs())
         self.assertEqual((code, err), (0, ""))
         self.assertIn('Next issue: #1 "Work 1"', out)
-        self.assertRegex(out, r"SKIP #2 .*approved implementation .*not confirmed")
+        self.assertRegex(out, r"SKIP #2 .*invalid assignment")
 
     def test_ready_dependent_waits_for_accepted_closure_while_independent_work_is_selected(self):
         for state, reason, closure_payload, waiting in (
@@ -481,18 +525,18 @@ class SelectionTests(unittest.TestCase):
         code, out, err, calls = self.select(
             rows, pr_page(), issue_prs(), closure(closing_pr()),
             issue_prs(), closure(None, body="\n \nSelection completion: non-code\n\nDocumented outcome."),
-            issue_prs(), issue_prs(), issue_prs(), issue_prs(),
+             issue_prs(), issue_prs(), issue_prs(),
             subprocess.CompletedProcess([], 1, json.dumps({
                 "data": {"repository": {"issue": None}},
                 "errors": [{"type": "NOT_FOUND", "path": ["repository", "issue"],
                             "message": "Could not resolve to an Issue with the number of 94."}],
             }), "gh: Could not resolve to an Issue with the number of 94."),
         )
-        self.assertEqual((code, err, len(calls)), (0, "", 1 + 4 * len(rows) + 4))
+        self.assertEqual((code, err, len(calls)), (0, "", 1 + 3 * len(rows) + 3 * (len(rows) - 1) + 4))
         for number in (1, 2, 5):
             self.assertIn(f'  #{number} "Work {number}" — unlocks 0', out)
         self.assertRegex(out, r"WAIT #3 .*not_planned")
-        self.assertRegex(out, r"WAIT #4 .*external or inaccessible")
+        self.assertRegex(out, r"SKIP #4 .*local native Blocked by")
         self.assertRegex(out, r"WAIT #6 .*prerequisite inaccessible")
         self.assertTrue(any("number=90" in command for command in calls))
 

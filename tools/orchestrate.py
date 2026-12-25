@@ -911,6 +911,7 @@ def correct_existing_pr(args: argparse.Namespace, repo: Path, run_home: Path) ->
     if run_cmd(["git", "status", "--porcelain", "--untracked-files=all"], repo):
         raise Blocked("Correction requires a clean primary checkout on main.")
     scope = preflight(repo, issue, model, allow_open_pr=True)
+    authorization = verify_assignment(issue, scope)
     origin_url = rf"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:){re.escape(REPOSITORY)}(?:\.git)?"
     for purpose, options in (("fetch", []), ("push", ["--push"])):
         remote = run_cmd(["git", "remote", "get-url", *options, "--all", "origin"], repo)
@@ -956,6 +957,8 @@ def correct_existing_pr(args: argparse.Namespace, repo: Path, run_home: Path) ->
             raise Blocked("Correction checkout must be clean at the authorized PR head.")
         if issue_details(issue, repo) != scope:
             raise Blocked("Issue scope changed while preparing the correction; reconfirm authorization.")
+        if verify_assignment(issue, scope) != authorization:
+            raise Blocked("Assignment changed while preparing the correction; reconfirm authorization.")
         if correctable_pr(repo, issue, number, require_evidence=False) != pr:
             raise Blocked("PR changed while preparing the correction; reconfirm before launching Build.")
         write_state(state_file, phase="correcting")
@@ -1019,6 +1022,23 @@ def correct_existing_pr(args: argparse.Namespace, repo: Path, run_home: Path) ->
     return 0
 
 
+def verify_assignment(issue, details, *, require_ready=False):
+    # Import here: the read-only selector also uses the runner's Git helpers.
+    if __package__:
+        from . import read_ready as board
+    else:
+        import read_ready as board
+    try:
+        scope = board.verified_scope(issue, details)
+        if require_ready:
+            _, _, statuses = board.project_issues(board.configured_project())
+            if statuses["Ready"].count(issue) != 1:
+                raise Blocked(f"#{issue}: expected exactly one native Ready card")
+        return scope
+    except (board.ReadError, board.SelectionError, ValueError, AttributeError, KeyError, TypeError) as error:
+        raise Blocked(f"Cannot verify assignment #{issue}: {error}") from error
+
+
 def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> int:
     repo = Path(args.repo).expanduser().resolve()
     if not repo.is_dir():
@@ -1032,6 +1052,8 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
         raise Blocked(f"Existing run for Issue #{issue}: {state_dir}. "
                       "For a previous blocked run with no PR, use --retry-blocked "
                       "with --approve-issue after inspecting its last error.")
+    if claim is None:
+        verify_assignment(issue, info, require_ready=True)
     if args.dry_run:
         print(f"DRY RUN: would create a separate worktree from origin/{BASE_BRANCH}, "
               "launch OpenCode Build and Reviewer as fresh sessions, and leave PR unmerged.")
@@ -1040,12 +1062,13 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
     if not args.approve_issue:
         raise Blocked("Execution requires --approve-issue, explicitly authorizing "
                       "this open issue for the supervised pilot. Use --dry-run first.")
-    if args.retry_blocked:
-        if not state_dir.is_dir():
-            raise Blocked("--retry-blocked requires an existing blocked run state.")
-        archive_blocked_run(repo, issue, state_dir)
+    if args.retry_blocked and not state_dir.is_dir():
+        raise Blocked("--retry-blocked requires an existing blocked run state.")
     run_cmd(["git", "fetch", "origin", BASE_BRANCH], repo, timeout=120)
     run_cmd(["git", "rev-parse", "--verify", f"origin/{BASE_BRANCH}"], repo)
+    if args.retry_blocked:
+        verify_assignment(issue, info, require_ready=True)
+        archive_blocked_run(repo, issue, state_dir)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_id = f"{issue}-{stamp}-{secrets.token_hex(3)}"
     branch = f"agent/issue-{issue}-{stamp.lower()}-{secrets.token_hex(2)}"
@@ -1072,6 +1095,7 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
         prompt = developer_prompt(issue, branch, dev) + board_instruction
         if verify_status is not None:
             verify_status(issue, "In Progress")
+        verify_assignment(issue, info, require_ready=not board_managed)
         run_agent(["opencode", "run", "--standalone", "--agent", "build", "--model", model,
                    prompt], dev, state_dir / "developer-0.log", args.timeout_minutes * 60)
         verify_checkout(dev, expected_branch=branch)
@@ -1125,6 +1149,7 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
                               "specific reason. Do not rerun development; PR remains open.")
             if attempt:
                 raise Blocked("Independent review still requests changes after one correction cycle.")
+            verify_assignment(issue, info)
             write_state(state_file, phase="correcting")
             verify_checkout(dev, expected_branch=branch)
             prompt = correction_prompt(issue, pr, review_text) + board_instruction

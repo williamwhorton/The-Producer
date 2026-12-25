@@ -101,22 +101,7 @@ def retained_run(run_home, issue, model):
 
 def approved_scope(repo, issue):
     details = runner.issue_details(issue, repo)
-    native, fields, blockers = board.ready_issue(issue)
-    url = f"https://github.com/{runner.REPOSITORY}/issues/{issue}"
-    if (details["url"] != url or native["html_url"] != url or native["number"] != issue
-            or any(native[key] != details[key] for key in ("title", "body"))):
-        raise runner.Blocked("GitHub issue identity or scope could not be verified across reads.")
-    reason = selector.exclusion(native, fields, blockers)
-    if reason:
-        raise runner.Blocked(f"#{issue} is not authorized for implementation: {reason}")
-    links = {blocker.get("html_url") for blocker in blockers}
-    if len(links) != len(blockers) or url in links:
-        raise runner.Blocked(f"#{issue}: ambiguous or self-referencing native prerequisites.")
-    waits = selector.dependency_waits(blockers, board.gh_json, {})
-    if waits:
-        raise runner.Blocked("; ".join(f"{label}: {reason}" for (_, label), reason in waits.items()))
-    return (details, native["type"]["name"], selector.native_option(fields, "Priority"),
-            selector.native_options(fields, "Workstream", allow_multiple=True), sorted(links))
+    return board.verified_scope(issue, details)
 
 
 def refuse_prs(repo, issue, branch):
