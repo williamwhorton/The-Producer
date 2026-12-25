@@ -46,16 +46,18 @@ class RecoveryTests(unittest.TestCase):
         (self.dev / "tracked").write_text("unstaged\n")
         (self.dev / "untracked").write_text("keep the new file\n")
         self.details = dict(number=164, url=self.repo_url + "/issues/164", state="OPEN",
-                            title="Recovery fixture", body="Selection-ready implementation; prerequisites: none\n\nTest scope.")
+                            title="Recovery fixture", body='Developer assignment v2\n\n```assignment-v2\n'
+                            '{"type":"Task","priority":"High","workstreams":["Infrastructure"],"prerequisites":[]}'
+                            '\n```\n\nTest scope.')
         self.native = {**self.details, "state": "open", "html_url": self.details["url"],
                        "type": {"name": "Task"}, "assignees": [], "labels": ["agent:developer"],
                        "issue_dependencies_summary": {"total_blocked_by": 0}}
         self.fields = [
             {"issue_field_name": name, "data_type": "single_select", "single_select_option": {"name": value}}
-            for name, value in (("Priority", "High"), ("Workstream", "Infrastructure"),
-                                ("Requires human approval", "No"))
+            for name, value in (("Priority", "High"), ("Workstream", "Infrastructure"))
         ]
         self.blockers = []
+        self.unpublished = False
         self.old_state = dict(issue=164, phase="blocked", branch=self.branch,
                               development_worktree=str(self.dev), model=self.model, approved_by_human=True,
                               title=self.details["title"], reason="OpenCode exited 1; inspect transcript.")
@@ -192,6 +194,8 @@ class RecoveryTests(unittest.TestCase):
             patch.object(recovery.runner, "run_agent", side_effect=self.agent),
             patch.object(recovery.board, "ready_issue", return_value=(self.native, self.fields, self.blockers)),
             patch.object(recovery.board, "gh_json", side_effect=self.github),
+            patch.object(recovery.board, "publication_exclusion",
+                         return_value="no current owner-authorized v2 publication" if self.unpublished else None),
             patch.object(recovery.selector, "open_prs", return_value=self.open_prs, side_effect=read_prs),
             patch.object(recovery.selector, "issue_pr_exclusion", return_value=self.linked_pr),
             contextlib.redirect_stdout(output), contextlib.redirect_stderr(output),
@@ -379,15 +383,16 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.status_writes, [])
 
     def test_prerequisite_approval_and_board_refusals(self):
-        self.native["body"] = self.details["body"] = self.details["body"].replace("none", "native")
+        self.native["body"] = self.details["body"] = self.details["body"].replace('"prerequisites":[]', '"prerequisites":[42]')
         self.native["issue_dependencies_summary"]["total_blocked_by"] = 1
         self.blockers.append({"number": 42, "html_url": self.repo_url + "/issues/42", "state": "open"})
         self.assertIn("prerequisite is open", self.cli("--dry-run")[1])
         self.blockers.clear()
-        self.native["body"] = self.details["body"] = self.details["body"].replace("native", "none")
+        self.native["body"] = self.details["body"] = self.details["body"].replace('"prerequisites":[42]', '"prerequisites":[]')
         self.native["issue_dependencies_summary"]["total_blocked_by"] = 0
-        with patch.dict(self.fields[-1]["single_select_option"], {"name": "Yes"}):
-            self.assertIn("human approval is outstanding", self.cli("--dry-run")[1])
+        self.unpublished = True
+        self.assertIn("no current owner-authorized", self.cli("--dry-run")[1])
+        self.unpublished = False
         self.card = "Ready"
         self.assertIn("Ready, not Blocked", self.cli("--dry-run")[1])
         self.assertEqual(self.attempt_states(), [])

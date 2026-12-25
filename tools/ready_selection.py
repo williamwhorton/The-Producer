@@ -6,14 +6,19 @@ from pathlib import Path
 import re
 
 if __package__:
+    from .assignment_spec import IMPLEMENTATION_TYPES, ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, valid_name
     from .orchestrate import BASE_BRANCH, REPOSITORY, Blocked, registered_worktrees, run_cmd
+    from .sync_issue_metadata import MetadataError
 else:
+    from assignment_spec import IMPLEMENTATION_TYPES, ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, valid_name
     from orchestrate import BASE_BRANCH, REPOSITORY, Blocked, registered_worktrees, run_cmd
+    from sync_issue_metadata import MetadataError
 
 OWNER, REPO = REPOSITORY.split("/")
 PRIORITIES = ("Urgent", "High", "Medium", "Low")
-IMPLEMENTATION_TYPES = {"Feature", "Bug", "Task", "Spike"}
-APPROVAL_FIELD = "Requires human approval"
+HISTORICAL_CLOSURE = "Historical decision closure:"
+# Limit this exception to closures predating the #241 migration inventory.
+DECISION_MIGRATION_CUTOFF = "2026-12-25T00:00:00Z"
 
 OPEN_PRS = """
 query ($owner: String!, $repo: String!, $endCursor: String) {
@@ -48,12 +53,15 @@ CLOSURE = """
 query ($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     issue(number: $number) {
-      state stateReason body author { login } editor { login }
+      state stateReason body lastEditedAt author { login } editor { login }
+      issueType { name }
+      assignees(first: 2) { nodes { login } pageInfo { hasNextPage } }
       timelineItems(last: 1, itemTypes: [CLOSED_EVENT, REOPENED_EVENT]) {
         nodes {
           __typename
           ... on ClosedEvent {
             actor { login }
+            id createdAt
             closer {
               __typename
               ... on PullRequest {
@@ -204,10 +212,6 @@ def native_options(fields, name, *, allow_multiple=False):
     return tuple(names)
 
 
-def valid_name(value):
-    return isinstance(value, str) and bool(value.strip()) and value.strip() == value
-
-
 def native_option(fields, name):
     names = native_options(fields, name)
     return names[0] if names else None
@@ -217,9 +221,11 @@ def nonempty_body_lines(body):
     return [line for line in (body or "").splitlines() if line.strip()]
 
 
-def exclusion(issue, fields, blockers):
+def implementation_exclusion(issue):
     if issue.get("state") != "open":
         return "issue is not open or state is unavailable"
+    if (issue.get("type") or {}).get("name") == "Design Decision":
+        return "Design Decision is human-owned"
     if not isinstance(issue.get("labels"), list):
         return "Developer assignment is unavailable"
     if not any((label if isinstance(label, str) else label.get("name")) == "agent:developer"
@@ -229,29 +235,36 @@ def exclusion(issue, fields, blockers):
         return "assignees are unavailable"
     if any(user.get("type") != "Bot" for user in issue["assignees"]):
         return "human or unverified assignee"
+    return None
+
+
+def exclusion(issue, fields, blockers):
+    if reason := implementation_exclusion(issue):
+        return reason
     kind = (issue.get("type") or {}).get("name")
     if kind not in IMPLEMENTATION_TYPES:
-        return "Design Decision is human-owned" if kind == "Design Decision" else "missing or invalid native Type"
-    if native_option(fields, "Priority") not in PRIORITIES:
-        return "missing, invalid or ambiguous native Priority"
-    if not native_options(fields, "Workstream", allow_multiple=True):
-        return "missing or ambiguous native Workstream"
-    approval = native_option(fields, APPROVAL_FIELD)
-    if approval != "No":
-        return ("human approval is outstanding" if approval == "Yes"
-                else f"missing or ambiguous native {APPROVAL_FIELD}")
-
-    body = nonempty_body_lines(issue.get("body"))
-    prefix = "Selection-ready implementation;"
-    if (not body or not body[0].startswith(prefix)
-            or not any(not line.startswith(prefix) for line in body[1:])):
-        return "approved implementation or legacy prerequisite reconciliation not confirmed; Lead triage"
-    expected = "native" if blockers else "none"
-    if body[0] != f"{prefix} prerequisites: {expected}":
-        return "ambiguous prerequisite reconciliation or declaration disagrees with native Blocked by; Lead triage"
+        return "missing or invalid native Type"
+    try:
+        data = declaration(issue.get("body"))
+    except MetadataError as error:
+        return f"unmigrated or invalid assignment: {error}; Lead triage"
+    if kind != data["type"]:
+        return "native Type disagrees with assignment declaration"
+    if native_option(fields, "Priority") != data["priority"]:
+        return "missing, invalid, ambiguous or mismatched native Priority"
+    streams = native_options(fields, "Workstream", allow_multiple=True)
+    if not streams or set(streams) != set(data["workstreams"]):
+        return "missing, ambiguous or mismatched native Workstream"
     total = (issue.get("issue_dependencies_summary") or {}).get("total_blocked_by")
-    if type(total) is not int or total != len({b.get("html_url") or b.get("number") for b in blockers}):
+    numbers = {b.get("number") for b in blockers}
+    if type(total) is not int or total != len(blockers) or total != len(numbers):
         return "native prerequisite count unavailable or disagrees with visible dependencies; Lead triage"
+    if (numbers != set(data["prerequisites"]) or issue["number"] in numbers
+            or any(type(b.get("number")) is not int
+                   or (b.get("html_url") or "").casefold() !=
+                   f"https://github.com/{REPOSITORY}/issues/{b['number']}".casefold()
+                   for b in blockers)):
+        return "assignment declaration disagrees with local native Blocked by; Lead triage"
     return None
 
 
@@ -259,11 +272,36 @@ def owner_login(actor):
     return (actor or {}).get("login", "").casefold() == OWNER.casefold()
 
 
+def publication_exclusion(issue, read, read_comments):
+    number = issue["number"]
+    context = f"Assignment publication for #{number}"
+    revision = repository_result(repository_query(read, context, ISSUE_REVISION, "-F", f"number={number}"),
+                                 context)["issue"]
+    if not published(issue, revision, read_comments(number), OWNER):
+        return "no current owner-authorized v2 publication; review scope and run /assignment sync-v2"
+    return None
+
+
 def accepted_closure(read, number):
     context = f"Closure of prerequisite #{number}"
     result = repository_result(repository_query(read, context, CLOSURE, "-F", f"number={number}",
                                                 missing_issue_ok=True), context)
     return closure_exclusion(result["issue"])
+
+
+def decision_record_matches_closure(issue, event, lines):
+    closed_at, edited = event["createdAt"], issue["lastEditedAt"]
+    if not UTC_TIMESTAMP.fullmatch(closed_at) or (edited is not None and not UTC_TIMESTAMP.fullmatch(edited)):
+        return False
+    historical = [line for line in lines if line.startswith(HISTORICAL_CLOSURE)]
+    if not historical:
+        return edited is None or edited < closed_at
+    # An explicit migration record binds the owner's approved scope to the
+    # original closing event. Reopening and reclosing cannot reuse that record.
+    event_id = event.get("id")
+    return (bool(event_id) and closed_at < DECISION_MIGRATION_CUTOFF
+            and edited is not None and edited > closed_at and owner_login(issue["editor"])
+            and historical == lines[4:5] == [f"{HISTORICAL_CLOSURE} {event_id}"])
 
 
 def closure_exclusion(issue):
@@ -277,15 +315,32 @@ def closure_exclusion(issue):
     if not event or event["__typename"] != "ClosedEvent":
         return "no current closing event; Lead triage"
     closer = event["closer"]
+    lines = nonempty_body_lines(issue["body"])
+    owner_closed_non_code = (closer is None and owner_login(event["actor"])
+                             and lines[:1] == ["Selection completion: non-code"])
+    kind = (issue.get("issueType") or {}).get("name")
+    if kind not in IMPLEMENTATION_TYPES and kind != "Design Decision":
+        return "prerequisite native Type unavailable; Lead triage"
+    if kind == "Design Decision":
+        assignees = issue["assignees"]
+        if (owner_closed_non_code and owner_login(issue["editor"] or issue["author"])
+                and assignees["pageInfo"]["hasNextPage"] is False
+                and len(assignees["nodes"]) == 1 and owner_login(assignees["nodes"][0])
+                and lines[1:2] == ["Decision outcome: approved"]
+                and len(lines) >= 4
+                and all(line.startswith(prefix) and line[len(prefix):].strip()
+                        for line, prefix in zip(lines[2:4], ("Approved choice: ", "Approved scope: ")))
+                and decision_record_matches_closure(issue, event, lines)):
+            return None
+        return "decision lacks owner-accepted approval with recorded choice and scope; Creative Director action"
     if closer is not None:
         if (closer["__typename"] == "PullRequest" and closer["merged"] is True
                 and closer["baseRefName"] == BASE_BRANCH
                 and closer["repository"]["nameWithOwner"].casefold() == REPOSITORY.casefold()
                 and owner_login(closer["mergedBy"])):
             return None
-    elif (owner_login(event["actor"]) and owner_login(issue["author"])
-          and (issue["editor"] is None or owner_login(issue["editor"]))
-          and nonempty_body_lines(issue["body"])[:1] == ["Selection completion: non-code"]):
+    elif (owner_closed_non_code and owner_login(issue["author"])
+          and (issue["editor"] is None or owner_login(issue["editor"]))):
         return None
     return "no owner-accepted closing merge to main or explicit owner-completed non-code work; Lead triage"
 
@@ -317,14 +372,14 @@ class Selection:
     lines: list[str]
 
 
-def select(numbers, read_issue, read):
+def select(numbers, read_issue, read, read_comments):
     labels, skipped, candidates, waits = {}, {}, {}, {}
     for number in sorted(set(numbers)):
         issue, fields, blockers = read_issue(number)
         if issue["number"] != number:
             raise SelectionError(f"Fetched issue does not match Ready issue #{number}")
         labels[number] = f"#{number} {json.dumps(issue['title'], ensure_ascii=False)}"
-        reason = exclusion(issue, fields, blockers)
+        reason = exclusion(issue, fields, blockers) or publication_exclusion(issue, read, read_comments)
         if reason:
             skipped[number] = reason
         else:

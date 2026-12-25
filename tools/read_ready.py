@@ -9,9 +9,13 @@ import subprocess
 import sys
 
 if __package__:
-    from .ready_selection import APPROVAL_FIELD, SelectionError, native_options, select
+    from .ready_selection import (
+        SelectionError, dependency_waits, exclusion, native_option, native_options, publication_exclusion, select,
+    )
 else:
-    from ready_selection import APPROVAL_FIELD, SelectionError, native_options, select
+    from ready_selection import (
+        SelectionError, dependency_waits, exclusion, native_option, native_options, publication_exclusion, select,
+    )
 
 OWNER = "williamwhorton"
 REPOSITORY = f"{OWNER}/The-Producer"
@@ -155,6 +159,27 @@ def ready_issue(number):
     return issue, fields, blockers
 
 
+def issue_comments(number):
+    return issue_data(number, "/comments", paginate=True)
+
+
+def verified_scope(number, details):
+    native, fields, blockers = ready_issue(number)
+    url = f"https://github.com/{REPOSITORY}/issues/{number}"
+    if (details["url"] != url or native["html_url"] != url or native["number"] != number
+            or any(native[key] != details[key] for key in ("title", "body"))):
+        raise SelectionError("GitHub issue identity or scope could not be verified across reads.")
+    reason = exclusion(native, fields, blockers) or publication_exclusion(native, gh_json, issue_comments)
+    if reason:
+        raise SelectionError(f"#{number} is not authorized for implementation: {reason}")
+    waits = dependency_waits(blockers, gh_json, {})
+    if waits:
+        raise SelectionError("; ".join(f"{label}: {reason}" for (_, label), reason in waits.items()))
+    return (details, native["type"]["name"], native_option(fields, "Priority"),
+            native_options(fields, "Workstream", allow_multiple=True),
+            sorted(blocker["html_url"] for blocker in blockers))
+
+
 def issue_lines(number):
     issue, values, blockers = ready_issue(number)
 
@@ -180,7 +205,7 @@ def issue_lines(number):
         f"#{number} {json.dumps(issue['title'], ensure_ascii=False)}",
         f"  agent:developer: {developer}; human assignees: {assignees}",
         f"  Type: {issue_type}; Priority: {option('Priority')}; "
-        f"Workstream: {option('Workstream', allow_multiple=True)}; {APPROVAL_FIELD}: {option(APPROVAL_FIELD)}",
+        f"Workstream: {option('Workstream', allow_multiple=True)}",
         "  Blocked by:" if blockers else "  Blocked by: (none)",
     ]
     for blocker in blockers:
@@ -207,7 +232,7 @@ def main():
         numbers = statuses["Ready"]
         # Do not print a successful-looking partial report if a later read fails.
         if args.select:
-            lines = select(numbers, ready_issue, gh_json).lines
+            lines = select(numbers, ready_issue, gh_json, issue_comments).lines
         else:
             lines = [line for issue in numbers for line in issue_lines(issue)]
     except (ReadError, SelectionError) as error:

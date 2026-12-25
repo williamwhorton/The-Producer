@@ -1,23 +1,20 @@
 """Owner-command reconciliation of one assignment's native issue metadata."""
-import json
-import re
-
 if __package__:
+    from .assignment_spec import ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, receipt_text, revision_matches
     from .ready_selection import (
-        APPROVAL_FIELD, ISSUE_PRS, exclusion, native_options, valid_name,
+        ISSUE_PRS, exclusion, implementation_exclusion, native_options,
     )
-    from .sync_issue_metadata import MetadataError, VALID_PRIORITIES, VALID_TYPES, current_type
+    from .sync_issue_metadata import MetadataError, current_type
 else:
+    from assignment_spec import ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, receipt_text, revision_matches
     from ready_selection import (
-        APPROVAL_FIELD, ISSUE_PRS, exclusion, native_options, valid_name,
+        ISSUE_PRS, exclusion, implementation_exclusion, native_options,
     )
-    from sync_issue_metadata import MetadataError, VALID_PRIORITIES, VALID_TYPES, current_type
+    from sync_issue_metadata import MetadataError, current_type
 
 
-COMMAND = "/assignment sync"
+COMMAND = "/assignment sync-v2"
 REPLACE_COMMAND = COMMAND + " --replace"
-FENCE = "```assignment-v1"
-KEYS = {"type", "priority", "workstreams", "requires_human_approval", "prerequisites"}
 EDITABLE = (None, "Backlog", "Blocked", "Ready")
 
 
@@ -25,59 +22,11 @@ class ProtectedAssignment(MetadataError):
     """A closed, claimed, or superseded assignment must be left alone."""
 
 
-def unique_object(pairs):
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            raise MetadataError("Duplicate assignment declaration key")
-        obj[key] = value
-    return obj
-
-
-def declaration(body):
-    lines = (body or "").splitlines()
-    first_lines = [i for i, line in enumerate(lines) if line.strip()]
-    begins = [i for i, line in enumerate(lines)
-              if re.match(r"^\s*(?:`{3,}|~{3,})\s*assignment\b", line, re.I)]
-    if len(first_lines) < 2 or begins != first_lines[1:2] or lines[begins[0]] != FENCE:
-        raise MetadataError("Expected one standalone assignment-v1 fence immediately after the selection marker")
-    start = begins[0] + 1
-    try:
-        end = lines.index("```", start)
-        data = json.loads("\n".join(lines[start:end]), object_pairs_hook=unique_object)
-    except ValueError as error:
-        raise MetadataError("Invalid assignment-v1 JSON or closing fence") from error
-    if not isinstance(data, dict) or data.keys() != KEYS:
-        raise MetadataError("Assignment declaration must contain exactly the five documented keys")
-    for key, values in (("type", VALID_TYPES), ("priority", VALID_PRIORITIES)):
-        if not isinstance(data[key], str) or data[key] not in values:
-            raise MetadataError(f"Unknown assignment {key}")
-    workstreams = data["workstreams"]
-    if (not isinstance(workstreams, list) or not workstreams
-            or not all(valid_name(name) for name in workstreams)
-            or len({name.casefold() for name in workstreams}) != len(workstreams)):
-        raise MetadataError("Workstreams must be a nonempty list of distinct option names")
-    if type(data["requires_human_approval"]) is not bool:
-        raise MetadataError("requires_human_approval must be a JSON boolean")
-    prerequisites = data["prerequisites"]
-    if (not isinstance(prerequisites, list)
-            or not all(type(number) is int and 0 < number < 2**31 for number in prerequisites)
-            or len(set(prerequisites)) != len(prerequisites)):
-        raise MetadataError("Prerequisites must be a list of distinct positive local issue numbers")
-    marker = "native" if prerequisites else "none"
-    if lines[first_lines[0]] != f"Selection-ready implementation; prerequisites: {marker}":
-        raise MetadataError("Selection marker disagrees with the declared prerequisites")
-    if not any(line.strip() for line in lines[end + 1:]):
-        raise MetadataError("Issue scope must follow the assignment declaration")
-    return data
-
-
 def resolve_fields(api, data):
     definitions = api.request("/user/issue-fields")
     targets = {
         "Priority": [data["priority"]],
         "Workstream": data["workstreams"],
-        APPROVAL_FIELD: ["Yes" if data["requires_human_approval"] else "No"],
     }
     result = {}
     for name, values in targets.items():
@@ -176,12 +125,13 @@ def check_cycles(api, path, target_id, roots):
         stack.append((issue_id, iter(blockers(api, path, current).values())))
 
 
-def synchronize(api, project, number, body, *, replace=False):
+def synchronize(api, project, number, body, *, title, commanded_at, replace=False):
     """Apply a pinned declaration; resolve every conflict before writing metadata."""
     path = f"/repos/{project.owner}/{project.repo}/issues"
     issue_path = f"{path}/{number}"
     fields_path = issue_path + "/issue-field-values"
     dependencies_path = issue_path + "/dependencies/blocked_by"
+    comments_path = issue_path + "/comments"
     variables = {"owner": project.owner, "repo": project.repo, "number": number}
 
     def check_editable():
@@ -199,11 +149,22 @@ def synchronize(api, project, number, body, *, replace=False):
             raise ProtectedAssignment(f"#{number}: open linked PR")
         return issue, status
 
+    def check_revision(issue):
+        revision = project.api.graphql(ISSUE_REVISION, variables)["repository"]["issue"]
+        if (not revision_matches(issue, revision)
+                or not isinstance(commanded_at, str) or not UTC_TIMESTAMP.fullmatch(commanded_at)
+                or (revision["lastEditedAt"] is not None and revision["lastEditedAt"] >= commanded_at)):
+            raise ProtectedAssignment(f"#{number}: issue revision changed; review it and post a fresh command")
+        return revision
+
     try:
         issue, _ = check_editable()
-        if issue["body"] != body:
-            raise ProtectedAssignment(f"#{number}: issue body changed; review it and post a fresh command")
+        if issue["body"] != body or issue["title"] != title:
+            raise ProtectedAssignment(f"#{number}: issue scope changed; review it and post a fresh command")
+        if reason := implementation_exclusion(issue):
+            raise ProtectedAssignment(f"#{number}: {reason}")
         data = declaration(body)
+        revision = check_revision(issue)
         if number in data["prerequisites"]:
             raise MetadataError("Self or cyclic native prerequisite")
         requested_type = data["type"]
@@ -262,16 +223,25 @@ def synchronize(api, project, number, body, *, replace=False):
         for issue_id, row in actual.items():
             if (row["url"], row["number"]) != (wanted[issue_id]["url"], wanted[issue_id]["number"]):
                 raise MetadataError(f"#{number}: native prerequisite identity did not match")
-        print(f"#{number}: native Type, Priority, Workstream, approval field and prerequisites verified")
+        print(f"#{number}: native Type, Priority, Workstream and prerequisites verified")
         reason = exclusion(current, actual_fields, list(actual.values()))
         if reason:
             raise MetadataError(f"#{number}: native metadata verified; not Ready: {reason}")
         # Ready publishes approved scope and valid links. Dispatch checks accepted completion.
         check_cycles(api, path, current["id"], actual.values())
         latest, latest_status = check_editable()
-        if latest["body"] != body or latest["updated_at"] != current["updated_at"]:
+        if (latest["body"] != body or latest["title"] != title or latest["updated_at"] != current["updated_at"]
+                or check_revision(issue) != revision):
             raise MetadataError(f"#{number}: issue changed before Ready")
         project.update(number, "Ready", only_from=(latest_status,))
+        if not published(issue, revision, api.list_all(comments_path), project.owner):
+            api.request(comments_path, method="POST", payload={"body": receipt_text(issue, revision)})
+            if not published(issue, revision, api.list_all(comments_path), project.owner):
+                raise MetadataError(f"#{number}: owner publication receipt could not be verified")
+        verified_revision = project.api.graphql(ISSUE_REVISION, variables)["repository"]["issue"]
+        if verified_revision != revision:
+            raise MetadataError(f"#{number}: issue changed during publication; review it and post a fresh command")
+        print(f"#{number}: assignment v2 publication verified")
     except ProtectedAssignment:
         raise
     except Exception:
