@@ -17,7 +17,8 @@ const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
 const FLOOR_HEIGHT := 3.3
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
-const STAIR_RISE_FRACTION := 0.9 # The final half-cell is the flat upper landing.
+const STAIR_START := 0.1
+const STAIR_END := 0.9 # Both landings have half a cell beyond their centers.
 const EffectSounds = preload("res://world/effect_sounds.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ParticipantFigure = preload("res://world/participant_figure.gd")
@@ -124,6 +125,8 @@ func show_plan(plan: Dictionary) -> void:
 	for edge: Array in plan.exits:
 		_draw_threshold(edge[0], edge[1], "EXIT")
 	_draw_threshold(plan.back_door[0], plan.back_door[1], "BACK DOOR")
+	for door: Array in House.DOORS:
+		_draw_interior_casing(door[0], door[1])
 	_stairs = plan.stairs
 	for flight: Array in _stairs:
 		_draw_stairs(flight, plan.rooms)
@@ -671,8 +674,13 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(1.01, 1.026, -0.03), Vector3(0.72, 0.012, 0.51), basin],
 		[Vector3(1.01, 1.12, -0.32), Vector3(0.09, 0.20, 0.10), Color("#677782")],
 	])
+	for cabinet: float in [-1.12, -0.66, 0.66, 1.12]:
+		_place_furniture(obstacles.kitchen_counter, rooms, [
+			[Vector3(cabinet, 0.43, 0.28), Vector3(0.42, 0.72, 0.05), pine],
+			[Vector3(cabinet, 0.69, 0.32), Vector3(0.14, 0.035, 0.04), oak],
+		])
 	_place_furniture(obstacles.refrigerator, rooms, [
-		[Vector3(-0.07, 1.02, 0), Vector3(0.82, 2.04, 0.90), Color("#9ba6a8")],
+		[Vector3(-0.05, 1.02, 0), Vector3(0.79, 2.04, 0.90), Color("#9ba6a8")],
 		[Vector3(0.35, 0.70, 0), Vector3(0.09, 1.32, 0.88), porcelain],
 		[Vector3(0.35, 1.71, 0), Vector3(0.09, 0.65, 0.88), porcelain],
 		[Vector3(0.43, 1.21, 0.28), Vector3(0.10, 0.23, 0.05), Color("#555b5f")],
@@ -725,13 +733,13 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	_place_furniture(obstacles.primary_wardrobe, rooms, wardrobe)
 
 	_place_furniture(obstacles.bathtub, rooms, [
-		[Vector3(0, 0.13, 0), Vector3(0.83, 0.26, 1.82), porcelain],
-		[Vector3(0, 0.27, 0), Vector3(0.60, 0.04, 1.58), basin],
-		[Vector3(-0.36, 0.35, 0), Vector3(0.12, 0.19, 1.82), porcelain],
-		[Vector3(0.36, 0.35, 0), Vector3(0.12, 0.19, 1.82), porcelain],
-		[Vector3(0, 0.35, -0.85), Vector3(0.62, 0.19, 0.12), porcelain],
-		[Vector3(0, 0.35, 0.85), Vector3(0.62, 0.19, 0.12), porcelain],
-		[Vector3(0, 0.49, -0.85), Vector3(0.12, 0.10, 0.13), Color("#677782")],
+		[Vector3(0, 0.13, 0), Vector3(0.83, 0.26, 1.88), porcelain],
+		[Vector3(0, 0.27, 0), Vector3(0.60, 0.04, 1.64), basin],
+		[Vector3(-0.36, 0.35, 0), Vector3(0.12, 0.19, 1.88), porcelain],
+		[Vector3(0.36, 0.35, 0), Vector3(0.12, 0.19, 1.88), porcelain],
+		[Vector3(0, 0.35, -0.88), Vector3(0.62, 0.19, 0.12), porcelain],
+		[Vector3(0, 0.35, 0.88), Vector3(0.62, 0.19, 0.12), porcelain],
+		[Vector3(0, 0.49, -0.88), Vector3(0.12, 0.10, 0.12), Color("#677782")],
 	])
 	var toilet := [
 		[Vector3(0, 0.32, -0.25), Vector3(0.57, 0.64, 0.28), porcelain], # cistern
@@ -802,9 +810,9 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 	var lower: Vector3i = flight[0]
 	var upper: Vector3i = flight[1]
 	var along_x := lower.x != upper.x
-	const RISERS := 16
+	const RISERS := 15
 	const TREADS := RISERS - 1 # The upper floor is the last step.
-	var tread_run := (House.STAIR_SPAN * STAIR_RISE_FRACTION) / TREADS
+	var tread_run := House.STAIR_SPAN * (STAIR_END - STAIR_START) / TREADS
 	var tread_rise := FLOOR_HEIGHT / RISERS
 	var size := Vector3(tread_run, tread_rise * 2, 0.98) if along_x \
 			else Vector3(0.98, tread_rise * 2, tread_run)
@@ -820,19 +828,29 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 		# The upper cutaway shows the top of the flight disappearing below
 		# the landing rather than drawing a staircase floating outside the view.
 		var first_visible := 0 if landing == lower else TREADS - 6
+		var start := lerpf(STAIR_START, STAIR_END, float(first_visible) / TREADS)
+		var view := _floor_views[landing.y]
+		var rail_color := Color("#795c46")
+		# Show the cut edge of the exterior wall around the upper stair opening.
+		if landing == upper:
+			var down := Vector3(lower - upper + Vector3i.UP).normalized()
+			var outer_end := _cell_center(upper) + down * (House.STAIR_SPAN + 0.5) + Vector3.UP * 0.12
+			var rim := Color("#252c3a")
+			var side_size := Vector3(House.STAIR_SPAN, 0.24, 0.10) if along_x \
+					else Vector3(0.10, 0.24, House.STAIR_SPAN)
+			var return_size := Vector3(0.10, 0.24, 1.10) if along_x else Vector3(1.10, 0.24, 0.10)
+			_mesh_box(view, outer_end - down * House.STAIR_SPAN / 2 - rail_side * 0.50, side_size, rim)
+			_mesh_box(view, outer_end, return_size, rim)
 		for step in range(first_visible, TREADS):
-			var center := _stair_position(lower, upper,
-					STAIR_RISE_FRACTION * (step + 0.5) / TREADS)
+			var progress := lerpf(STAIR_START, STAIR_END, (step + 0.5) / TREADS)
+			var center := _stair_position(lower, upper, progress)
 			center.y = _cell_center(lower).y + tread_rise * step
 			var tread := _box(center, size, Color("#a8825e"), room_id, false, landing.y)
 			_tag_target(tread, room_id, &"stairs")
 		# The open side borders the hall below and the edge of the cutaway upstairs.
 		# Draw the banister without adding new pick targets on the flight.
-		var view := _floor_views[landing.y]
-		var rail_start := _stair_position(lower, upper,
-				STAIR_RISE_FRACTION * first_visible / TREADS) + rail_offset
-		var rail_end := _stair_position(lower, upper, STAIR_RISE_FRACTION) + rail_offset
-		var rail_color := Color("#795c46")
+		var rail_start := _stair_position(lower, upper, start) + rail_offset
+		var rail_end := _stair_position(lower, upper, STAIR_END) + rail_offset
 		var rail := _mesh_box(view, (rail_start + rail_end) / 2,
 				Vector3(0.09, 0.09, rail_start.distance_to(rail_end)), rail_color)
 		rail.look_at(rail_end, Vector3.UP)
@@ -855,7 +873,8 @@ func _stair_position(lower: Vector3i, upper: Vector3i, progress: float) -> Vecto
 	var first := _cell_center(lower)
 	var last := _cell_center(upper)
 	var position := first.lerp(last, progress)
-	position.y = lerpf(first.y, last.y, minf(progress / STAIR_RISE_FRACTION, 1.0))
+	var rise := clampf(inverse_lerp(STAIR_START, STAIR_END, progress), 0.0, 1.0)
+	position.y = lerpf(first.y, last.y, rise)
 	return position
 
 
@@ -886,6 +905,25 @@ func _draw_threshold(inside: Vector3i, outside: Vector3i, text: String) -> void:
 	signpost.position = center + Vector3(outside - inside) * 0.48 \
 			+ Vector3.UP * (2.46 if text == "BACK DOOR" else 0.12)
 	view.add_child(signpost)
+
+
+func _draw_interior_casing(first: Vector3i, second: Vector3i) -> void:
+	var from_room := House.room_at(first)
+	var to_room := House.room_at(second)
+	if from_room == &"stair_hall" or to_room == &"stair_hall":
+		# The foyer and rear hall are open to the stair, without door leaves.
+		return
+	var view := _floor_views[first.y]
+	var center := _cell_center(first).lerp(_cell_center(second), 0.5)
+	var axis := Vector3.RIGHT if first.x == second.x else Vector3.BACK
+	var casing := Color("#9d8065")
+	for side: float in [-1.0, 1.0]:
+		# Cut jambs at the same section as the partition; omit lintel and leaf.
+		_mesh_box(view, center + axis * side * 0.46 + Vector3.UP * 0.12,
+				Vector3(0.10, 0.24, 0.10), casing)
+	var sill := Vector3(0.82, 0.018, 0.10) if first.x == second.x \
+			else Vector3(0.10, 0.018, 0.82)
+	_mesh_box(view, center, sill, casing)
 
 
 func _draw_route(cells: Array[Vector3i]) -> void:

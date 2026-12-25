@@ -147,8 +147,8 @@ func _test_live_scene(main: Main) -> Array:
 						"the visible stair animation cannot be picked as a room occupant")
 				var start: Vector3 = world._cell_center(prior)
 				var landing: Vector3 = world._cell_center(cell)
+				# The straight flight has the same flat approach at either end.
 				var midpoint := start.lerp(landing, 0.5)
-				midpoint.y = lerpf(minf(start.y, landing.y), maxf(start.y, landing.y), 0.5 / 0.9)
 				main._process(STEP * (0.5 - main._clock.tick_progress()))
 				_check(marker.position.is_equal_approx(midpoint),
 						"the marker moves continuously between stair landings")

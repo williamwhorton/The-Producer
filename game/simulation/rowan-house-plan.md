@@ -12,6 +12,13 @@ set the type and room program. These additional plans inform scale and use:
   deductions. The reception hall is about 13 × 12 ft and includes the stair;
   the 13 × 12 ft kitchen is smaller than the 13 × 16½ ft dining room and has
   a rear entry. The stair arrives at shared bedroom and bath circulation.
+- [Sears Americus, 1921 catalog, p. 55](https://clearcutcustomlab.com/pages/house-plans/americus-sears-1921):
+  the smaller 26 ft square model (about 1,350 sq ft over two complete floors)
+  groups the stair and coat storage with the reception room and gives the
+  kitchen (11 ft 6 in × 10 ft 5 in) less area than the dining room (11 ft
+  8 in × 14 ft 5 in). It has three bedrooms and one hall bath upstairs.
+  Rowan needs more area for a separate study and the added baths; it retains
+  the smaller kitchen, shared stair and separation of public and private uses.
 - [City of Roanoke Foursquare pattern book](https://www.roanokeva.gov/DocumentCenter/View/1470/Architectural-Patterns---American-Foursquare-PDF):
   gives 28–30 ft as typical square footprints and illustrates an existing and
   altered two-story plan, including a 9 × 12 ft kitchen, 12 × 12 ft dining
@@ -74,18 +81,22 @@ and circulation, with no exterior, attic or basement allowance.
 | Landing | 5.1 × 3.4 |
 
 The nominal floor-to-floor rise is about 2.8 m, consistent with ceilings
-around 2.55–2.65 m plus framing. The handrailed stair uses 16 risers
-(about 175 mm each) and 15 treads (about 255 mm each) over 3.8 m of run.
-The opening is continuous above the flight. One-cell doorways represent
-approximately 0.75 m of clear width after returns; the front casing and
-rear door show the approximate 2.04 m opening height. Full-height walls,
-interior door leaves and ceilings are cut away for visibility. Room width,
-stair rise and furnishing heights use the same scale as the adult figures.
+around 2.55–2.65 m plus framing. The handrailed stair uses 15 risers
+(about 187 mm each) and 14 treads (about 243 mm each) over 3.4 m of run.
+The flight starts half a cell beyond the lower landing center, keeping the
+full front landing clear for a turn from the foyer. The top tread meets the
+upper landing at its floor edge. The section shows the outer edge of the
+stairwell on the upper floor so the opening reads inside the house envelope.
+The front casing and rear door show an approximate 2.04 m opening height;
+cut-down interior jambs indicate approximately 0.70 m of clear width. Full
+wall heights, interior leaves and ceilings are omitted for visibility.
+Room widths, stair rise and furnishings use the same scale as the adult figures.
 
-The approximately 1.65–1.80 m adult figures can be compared directly with
+The approximately 1.57–1.65 m adult figures have a standing pick width of
+about 0.38–0.45 m. Compare them directly with
 the 1.73 m refrigerator, 2.04 m rear door, 0.76 m dining table, 0.76 m desk
-(Reading Room), 0.88 m kitchen counter, 1.53 × 2.06 m double bed frame,
-and 0.71 × 1.55 m tub. Furniture envelopes are rounded up to navigation
+(Reading Room), 0.87 m kitchen worktop, 1.53 × 2.06 m double bed frame,
+and 0.71 × 1.60 m tub. Furniture envelopes are rounded up to navigation
 cells. The figures' visual spacing in a shared cell is a picking aid;
 the game does not simulate a person's full body or door and drawer swings.
 
@@ -97,14 +108,18 @@ the game does not simulate a person's full body or door and drawer swings.
   the Parlor-to-Dining opening is beyond the end of the sofa.
 - **Cooking and serving:** The refrigerator faces into the kitchen, where
   the next cell is free for its door and a separate route remains along the
-  rear-door side. A pulled-back chair by the dining table (allowing 0.45 m
-  additional depth) still leaves about 1.25 m clear between the chair back
-  and the east partition. The serving opening is south of the table.
+  rear-door side. A full row in front of the worktop is free for cabinet
+  and oven doors; the serving doorway is in a separate lane south of the
+  refrigerator. A pulled-back
+  chair by the dining table (allowing 0.45 m additional depth) still leaves
+  about 1.2 m between the chair back and the east partition. The serving
+  opening is south of the table.
 - **Privacy and daily use:** The compact baths have a clear approach row
   in front of the fixtures, about 0.85 m deep where the tub does not occupy
-  the end. The half bath door can swing out into the two-cell rear hall
-  instead of onto a fixture. The full baths can use sliding doors at their
-  openings. Each bed has a full grid lane along either side beyond the
+  the end. A pocket door can retract into the dry partition at each bath:
+  east for the Powder Room, west for the Shared Bathroom, and north for the
+  Master Bathroom. This keeps the hall and fixture approaches clear. Each
+  bed has a full grid lane along either side beyond the
   nightstand, and the Reading Room keeps a clear row in front of its desk
   and tucked chair so the chair can be pulled back.
 
@@ -117,8 +132,8 @@ See [`house_layout.gd`](house_layout.gd) for the authored coordinates.
 ```text
 GROUND  -5 -4 -3 -2 -1  0  1  2  3  4  5
    -7   D  Db Db D  D  Kc Kc Kc K+ Ws Wt
-   -6   D  Dt Dt D  D  Kf K  K  K  W  W
-   -5   D  Dt Dt D  D  K  K  K  K  H  H
+   -6   D  Dt Dt D  D  K  K  K  K  W  W
+   -5   D  Dt Dt D  D  Kf K  K  K  H  H
    -4   D  D  D  D  D  K  K  K  K  H  H
    -3   D  D  D  D  D  T  T  T  T  H  H
    -2   P  Ps Ps Ps P  T  Tb Tb Tb S  S

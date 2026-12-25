@@ -191,8 +191,17 @@ func _test_furniture() -> void:
 	for row in range(-6, -2):
 		_check(Layout.is_walkable(Vector3i(-1, 0, row)), "dining serving lane at row %d" % row)
 	_check(Layout.find_route(Vector3i(3, 0, -4), Layout.BACK_DOOR[0],
-			[Vector3i(1, 0, -6)]).size() == 4,
+			[Vector3i(1, 0, -5)]).size() == 4,
 			"the kitchen keeps a clear rear approach while the fridge is in use")
+	for column in range(3):
+		_check(Layout.is_walkable(Vector3i(column, 0, -6))
+				and Layout.is_walkable(Vector3i(column + 1, 0, -4)),
+				"the counter approach and separate serving lane remain clear")
+		_check(Layout.is_walkable(Vector3i(column, 1, -6)),
+				"the Master Bathroom has a separate approach to each fixture")
+	_check(Layout.can_step(Vector3i(4, 1, -6), Vector3i(3, 1, -6))
+			and not Layout.is_walkable(Vector3i(5, 1, -6)),
+			"the Shared Bathroom keeps its sink and toilet approach beside the tub")
 	for row in [-6, -5, -1, 0]:
 		_check(Layout.is_walkable(Vector3i(-5, 1, row)) and Layout.is_walkable(Vector3i(-2, 1, row)),
 				"each bed has open side approaches beyond its nightstand at row %d" % row)

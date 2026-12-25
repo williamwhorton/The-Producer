@@ -219,7 +219,7 @@ func _check_furniture(camera: Camera3D, mic: Label) -> void:
 	await physics_frame
 	await physics_frame
 	await _check_decorative_pick(camera, "powder_sink", Vector3(4.5, 0.96, -6.97), mic)
-	await _check_decorative_pick(camera, "refrigerator", Vector3(0.83, 1.75, -6), mic)
+	await _check_decorative_pick(camera, "refrigerator", Vector3(0.83, 1.75, -5), mic)
 	await _screenshot("ground-alt", 167)
 	floor_menu.select(House.UPPER)
 	floor_menu.item_selected.emit(House.UPPER)

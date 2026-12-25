@@ -58,7 +58,7 @@ const OBSTACLES := {
 	&"parlor_chair": {"room": &"parlor", "bounds": Rect2i(-5, 1, 1, 1)},
 	&"foyer_bench": {"room": &"entry_hall", "bounds": Rect2i(0, 3, 2, 1)},
 	&"kitchen_counter": {"room": &"kitchen", "bounds": Rect2i(0, -7, 3, 1)},
-	&"refrigerator": {"room": &"kitchen", "bounds": Rect2i(0, -6, 1, 1)},
+	&"refrigerator": {"room": &"kitchen", "bounds": Rect2i(0, -5, 1, 1)},
 	&"dining_table": {"room": &"dining", "bounds": Rect2i(-4, -6, 2, 2)},
 	&"sideboard": {"room": &"dining", "bounds": Rect2i(-4, -7, 2, 1)},
 	&"powder_toilet": {"room": &"powder_room", "bounds": Rect2i(5, -7, 1, 1)},
