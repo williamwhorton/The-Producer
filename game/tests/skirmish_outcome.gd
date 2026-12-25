@@ -10,7 +10,7 @@ const BRIEFING := "Briefing/Center/Card/Content/"
 const NIGHTLY := "RoundCheckpoint/Center/Card/Content/"
 const PREP := "NightlyPreparation/Content/"
 # Exposed floor, clear of the Study participant's starting silhouette.
-const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.5, 0, 1.2)}
+const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.50, 0, 1.0)}
 
 var _main: Main
 var _hud: CanvasLayer
@@ -286,7 +286,7 @@ func _check_victory_during_preparation_hour() -> void:
 	await _click_control(NIGHTLY + "Continue")
 	var doll: Button = _hud.get_node(PREP + "Doll")
 	_mouse_button(doll.get_global_rect().get_center(), true)
-	var tabletop := root.get_camera_3d().unproject_position(Vector3(-2.5, 0.445, -1))
+	var tabletop := root.get_camera_3d().unproject_position(Vector3(-2.72, 0.445, -0.75))
 	var motion := InputEventMouseMotion.new()
 	motion.position = tabletop
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
@@ -386,6 +386,7 @@ func _choose_action(action: StringName) -> void:
 
 
 func _pick_room(room: StringName) -> void:
+	await _click(Vector2(10, 100))
 	await _click(root.get_camera_3d().unproject_position(FLOOR_POINTS[room]))
 
 

@@ -176,13 +176,13 @@ func _check_minor_change(scene: PackedScene) -> void:
 	_check(main._doll_proposal.get("cell") == Vector3i(0, 0, 1), "redrag can move the proposal across rooms")
 	await _screenshot("study-floor", "218")
 	await _start_drag(doll)
-	await _drop_at(Vector3(2.5, 0.72, -1))
+	await _drop_at(Vector3(2.5, 0.93, -1))
 	_check(main._doll_proposal.get("cell") == House.furniture_center_cell(&"desk")
 			and main._doll_proposal.on_furniture, "the Study desk supports the same interaction")
 	await _press_key(KEY_ESCAPE)
 	_check(main._doll_proposal.is_empty() and not world._portable_preview.visible, "Escape clears the proposal")
 	await _start_drag(doll)
-	await _drop_at(Vector3(-2.5, 0.445, -1))
+	await _drop_at(Vector3(-2.72, 0.445, -0.75))
 	main._process(3_600.0)
 	_check(main._doll_proposal.get("cell") == table_cell and main._doll_proposal.on_furniture
 			and hud.get_node(PREP + "Date").text.begins_with("Day 1 · 02:00")
@@ -243,7 +243,8 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	var camera := root.get_camera_3d()
 	var original_position := camera.position
 	var original_size := camera.size
-	var point := camera.unproject_position(Vector3(1.5, 2, 0))
+	var upper_site := Vector3(1.5, 3.3, 0)
+	var point := camera.unproject_position(upper_site)
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.relative = Vector2(28, 16)
@@ -251,7 +252,7 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	root.push_input(motion, true)
 	_mouse(point, true, MOUSE_BUTTON_WHEEL_UP)
 	var upper_cell := Vector3i(1, 1, 0)
-	await _drop_at(Vector3(1.5, 2, 0))
+	await _drop_at(upper_site)
 	_check(camera.position != original_position and camera.size < original_size
 			and world._displayed_floor == 1 and hud.get_node("Floor").selected == 1
 			and main._doll_proposal.get("cell") == upper_cell,
@@ -260,7 +261,7 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	await _screenshot("upper-floor", "218")
 	await _click(hud.get_node(PREP + "Resume"))
 	var model: Node3D = world.get_node_or_null("Floor1/StagedDoll")
-	_check(model != null and model.position.is_equal_approx(Vector3(1.5, 2, 0)),
+	_check(model != null and model.position.is_equal_approx(upper_site),
 			"the committed mesh uses the snapped upstairs position")
 	await _screenshot("upper-committed", "218")
 	# Deterministic witness positions: the same X/Z downstairs cannot see

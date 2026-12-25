@@ -6,8 +6,8 @@ const STUDY_DOOR := Vector3i(0, 0, 0)
 const START := Vector3i(-3, 0, 2)
 const THRESHOLD := Vector3i(3, 0, 3)
 const EXTERIOR := Vector3i(3, 0, 4)
-const LOWER := Vector3i(5, 0, -1)
-const UPPER := Vector3i(5, 1, -3)
+const LOWER := Vector3i(5, 0, 3)
+const UPPER := Vector3i(5, 1, -2)
 
 var _failures := 0
 
@@ -28,18 +28,23 @@ func _test_plan() -> void:
 	for row in range(-2, 3):
 		for column in range(-4, 4):
 			var cell := Vector3i(column, 0, row)
-			var room_id := &"parlor" if column < 0 else &"study"
+			var room_id := &"parlor" if column < 0 else (&"study" if row < 2 else &"entry_hall")
 			_check(Layout.room_at(cell) == room_id, "expected room at %s" % cell)
 			var walkable: bool = rows[row + 2][column + 4] == "."
 			_check(Layout.is_walkable(cell) == walkable, "expected occupancy at %s" % cell)
 		var west := Vector3i(-1, 0, row)
 		var east := Vector3i(0, 0, row)
-		_check(Layout.can_step(west, east) == (row == 0), "east partition at row %d" % row)
-		_check(Layout.can_step(east, west) == (row == 0), "west partition at row %d" % row)
+		_check(Layout.can_step(west, east) == (row in [0, 2]), "east partition at row %d" % row)
+		_check(Layout.can_step(east, west) == (row in [0, 2]), "west partition at row %d" % row)
 	_check(not Layout.can_step(START, START + Vector3i(1, 0, -1)), "no diagonal shortcuts")
 	_check(not Layout.can_step(START, START + Vector3i(2, 0, 0)), "no skipped cells")
 	_check(not Layout.can_step(THRESHOLD, EXTERIOR), "exit is not outdoor traversal")
 	_check(not Layout.can_step(START, START + Vector3i.UP), "no approved floor connection")
+	var back: Array = Layout.BACK_DOOR
+	_check(Layout.room_at(back[0]) == &"kitchen" and Layout.is_walkable(back[0])
+			and Layout.room_at(back[1]) == &"" and not Layout.can_step(back[0], back[1])
+			and back not in Layout.wall_edges() and not Layout.EXITS.has(&"back"),
+			"the kitchen rear door is an architectural opening without outdoor traversal")
 
 
 func _test_routes() -> void:
@@ -53,17 +58,19 @@ func _test_routes() -> void:
 		_check(Layout.can_step(route[index - 1], route[index]), "exit route uses valid steps")
 
 	var reversed := Layout.find_route(THRESHOLD, START)
-	route.reverse()
-	_check(reversed == route, "doorway can be crossed in reverse")
-	var detour_exit := Layout.route_to_exit(START, &"front", [Vector3i(-2, 0, 2)])
+	_check(reversed.size() == route.size() and reversed.front() == THRESHOLD and reversed.back() == START
+			and _rooms_on_route(reversed) == [&"entry_hall", &"parlor"],
+			"the doorway can be crossed in reverse on an equally short path")
+	var detour_exit := Layout.route_to_exit(START, &"front", [Vector3i(-1, 0, 2)])
 	_check(PARLOR_DOOR in detour_exit and STUDY_DOOR in detour_exit,
 			"the Study doorway is a usable detour when the direct path is blocked")
-	_check(Layout.route_to_exit(START, &"front", [Vector3i(-2, 0, 2), PARLOR_DOOR]).is_empty(),
-			"blocking both Parlor doors isolates the room")
+	_check(Layout.route_to_exit(START, &"front",
+			[Vector3i(-1, 0, 2), PARLOR_DOOR, Vector3i(-1, 0, -2)]).is_empty(),
+			"blocking the Parlor openings isolates the room")
 	_check(Layout.route_to_exit(START, &"front", [THRESHOLD]).is_empty(), "blocked exit threshold")
 	_check(Layout.route_to_exit(START, &"missing").is_empty(), "unknown exit")
 	_check(Layout.find_route(START, EXTERIOR).is_empty(), "out-of-bounds goal")
-	_check(Layout.find_route(START, Vector3i(5, 1, -2)).is_empty(), "stairwell void is not a goal")
+	_check(Layout.find_route(START, Vector3i(5, 1, -1)).is_empty(), "stairwell void is not a goal")
 	_check(Layout.find_route(START, Vector3i(2, 0, -1)).is_empty(), "furniture-blocked goal")
 	_check(Layout.find_route(Vector3i(-3, 0, -2), START).is_empty(), "furniture-blocked start")
 	_check(Layout.find_route(START, START) == [START], "valid zero-step route")
@@ -80,12 +87,12 @@ func _test_routes() -> void:
 
 
 func _test_expansion() -> void:
-	var bathroom := Vector3i(2, 1, -5)
-	var en_suite := Vector3i(-3, 1, -3)
-	var kitchen := Vector3i(-1, 0, -4)
-	var dining := Vector3i(0, 0, -4)
-	var hall := Vector3i(4, 0, -3)
-	var powder := Vector3i(4, 0, -4)
+	var bathroom := Vector3i(4, 1, -6)
+	var en_suite := Vector3i(0, 1, -6)
+	var kitchen := Vector3i(0, 0, -4)
+	var dining := Vector3i(-1, 0, -4)
+	var hall := Vector3i(4, 0, -5)
+	var powder := Vector3i(4, 0, -6)
 	var bedroom_rooms := [&"primary_bedroom", &"bedroom"]
 	for index in bedroom_rooms.size():
 		var bedroom: Vector3i = Layout.BEDSIDE_SPOTS[index]
@@ -99,16 +106,17 @@ func _test_expansion() -> void:
 				"each bedroom reaches the exit without crossing another private room")
 	_check(_rooms_on_route(Layout.find_route(Layout.BEDSIDE_SPOTS[0], en_suite))
 			== [&"primary_bedroom", &"en_suite"], "en-suite access is private")
-	_check(Layout.find_route(Layout.BEDSIDE_SPOTS[1], en_suite, [Vector3i(-2, 1, -2)]).is_empty(),
+	_check(Layout.find_route(Layout.BEDSIDE_SPOTS[1], en_suite, [Vector3i(-1, 1, -3)]).is_empty(),
 			"en-suite cannot be reached from the landing without the primary bedroom")
 	_check(Layout.find_route(kitchen, dining) == [kitchen, dining],
 			"kitchen and dining have a direct serving door")
-	_check(_rooms_on_route(Layout.find_route(hall, kitchen)) == [&"stair_hall", &"rear_hall", &"kitchen"],
+	_check(_rooms_on_route(Layout.find_route(THRESHOLD, kitchen))
+			== [&"entry_hall", &"stair_hall", &"rear_hall", &"kitchen"],
 			"kitchen is reachable from circulation without passing the dining furniture")
 	_check(Layout.find_route(hall, powder) == [hall, powder],
 			"powder room opens directly onto shared circulation")
-	_check(not Layout.can_step(Vector3i(-1, 0, -2), Vector3i(-1, 0, -3)),
-			"the Kitchen shares a wall with Parlor, not a doorway")
+	_check(not Layout.can_step(Vector3i(3, 0, 1), Vector3i(4, 0, 1)),
+			"the Study is screened from the stair")
 	_check(Layout.rooms_are_adjacent(&"landing", &"bathroom")
 			and Layout.rooms_are_adjacent(&"primary_bedroom", &"en_suite")
 			and not Layout.rooms_are_adjacent(&"bedroom", &"bathroom")
@@ -149,14 +157,14 @@ func _test_stairs() -> void:
 	_check(Layout.find_route(Layout.READING_CHAIR_ACCESS, THRESHOLD, [LOWER]).is_empty(),
 			"blocking the only lower landing cuts off the upper floor")
 	_check(Layout.room_at(Vector3i(1, 0, -2)) == &"study"
-			and Layout.room_at(Vector3i(1, 1, -2)) == &"bedroom"
+			and Layout.room_at(Vector3i(1, 1, -2)) == &"landing"
 			and not Layout.is_walkable(Vector3i(1, 0, -2))
 			and Layout.is_walkable(Vector3i(1, 1, -2)),
 			"stacked rooms and furniture have independent occupancy")
 	_check(not Layout.can_step(UPPER, UPPER - Vector3i.UP)
 			and not Layout.can_step(LOWER, UPPER + Vector3i.LEFT)
-			and not Layout.is_walkable(Vector3i(5, 0, -2))
-			and Layout.room_at(Vector3i(5, 1, -2)) == &""
+			and not Layout.is_walkable(Vector3i(5, 0, -1))
+			and Layout.room_at(Vector3i(5, 1, -1)) == &""
 			and Layout.rooms_are_adjacent(&"stair_hall", &"landing")
 			and not Layout.rooms_are_adjacent(&"study", &"bedroom"),
 			"vertical adjacency and movement require an authored stair")
@@ -181,7 +189,7 @@ func _test_furniture() -> void:
 		_check(Layout.can_step(door[0], door[1]) and Layout.can_step(door[1], door[0]),
 				"furniture leaves the doorway clear: %s" % [door])
 	_check(_rooms_on_route(Layout.find_route(Layout.BOOKSHELF_ACCESS, Layout.READING_CHAIR_ACCESS))
-			== [&"study", &"stair_hall", &"landing", &"reading_room"],
+			== [&"study", &"entry_hall", &"stair_hall", &"landing", &"reading_room"],
 			"the Study book pickup reaches the Reading Room via common circulation")
 
 

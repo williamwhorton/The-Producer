@@ -101,7 +101,7 @@ func _test_motives(scenario: Dictionary) -> void:
 
 	var plan := Preview.floor_plan(true, scenario.parameters.navigation_example_start,
 			scenario.parameters.required_exit_id)
-	_check(plan.keys() == ["rooms", "walls", "exits", "stairs", "obstacles", "example_route"],
+	_check(plan.keys() == ["rooms", "walls", "exits", "back_door", "stairs", "obstacles", "example_route"],
 			"the player projection only contains static plan fields")
 	_check(plan.example_route == House.route_to_exit(Vector3i(-3, 0, 2), &"front"),
 			"the preview route is the fixed exit example, not either contestant's route")
@@ -114,7 +114,7 @@ func _test_avoiding_blocked_door(default_cast: Dictionary[StringName, Dictionary
 	var runtime := Runtime.new(cast, clock, SWAPPED)
 	var start: Vector3i = runtime._actors[A].cell
 	# The only crossing to the refuge would go through the cue.
-	_check(runtime.present_disturbance(Vector3i(2, 1, -2)), "doorway cue is walkable")
+	_check(runtime.present_disturbance(Vector3i(-1, 1, -2)), "doorway cue is walkable")
 	clock.advance(TICK_USEC)
 	_check(runtime._actors[A].activity == &"avoid" and runtime._actors[A].route.is_empty()
 			and runtime._actors[A].cell == start, "avoider stays put if no safe route exists")

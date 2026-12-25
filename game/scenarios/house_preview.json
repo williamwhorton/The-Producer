@@ -48,6 +48,6 @@
   "parameters": {
     "required_exit_id": "front",
     "navigation_example_start": [-3, 0, 2],
-    "additional_reading_spots": [[1, 0, -5], [-3, 1, -5]]
+    "additional_reading_spots": [[-2, 0, -5], [3, 1, 2]]
   }
 }

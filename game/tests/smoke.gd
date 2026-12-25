@@ -7,8 +7,8 @@ const Projector = preload("res://observation/observation_projector.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
 const DINING := &"dining"
 const KITCHEN := &"kitchen"
-const DINING_FLOOR := Vector3(0.5, 0, -4)
-const KITCHEN_FLOOR := Vector3(-1.5, 0, -4)
+const DINING_FLOOR := Vector3(-1.5, 0, -5)
+const KITCHEN_FLOOR := Vector3(1.5, 0, -5)
 const EXPANSION_SEED := 22
 
 var _failures := 0
@@ -44,7 +44,7 @@ func _run() -> void:
 	_check(room.text == "Mic · Parlor", "parlor floor is selectable")
 	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
 	_check(room.text == "Mic · Study", "study floor is selectable through the route overlay")
-	await _click(camera.unproject_position(Vector3(2.50, 0.72, -1)))
+	await _click(camera.unproject_position(Vector3(2.50, 0.93, -1)))
 	_check(room.text == "Mic · Study" and not current_scene.get_node("HouseHUD/Interventions").visible,
 			"desk blocks a floor pick and dismisses the menu while focus stays put")
 	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
@@ -62,8 +62,9 @@ func _run() -> void:
 			"front exit is an opening")
 	_check(_hits_wall(space, Vector3(2.5, 0.1, 3.3), Vector3(2.5, 0.1, 3.8)),
 			"front wall still blocks the adjacent crossing")
-	_check(not _hits_wall(space, Vector3(3.7, 0.1, 1), Vector3(4.3, 0.1, 1)),
-			"the Study–Stair Hall doorway is open")
+	_check(not _hits_wall(space, Vector3(3.7, 0.1, 2), Vector3(4.3, 0.1, 2))
+			and not _hits_wall(space, Vector3(3.7, 0.1, 3), Vector3(4.3, 0.1, 3)),
+			"the foyer has an open two-cell connection to the stair")
 	_check(not _hits_wall(space, Vector3(-0.3, 0.1, -4), Vector3(0.3, 0.1, -4))
 			and _hits_wall(space, Vector3(-0.3, 0.1, -5), Vector3(0.3, 0.1, -5)),
 			"the Kitchen–Dining doorway is open next to a cutaway wall")
@@ -169,7 +170,7 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 		pause.button_pressed = false
 
 	# Controlled QA cue from Dining: same source, different microphone reach.
-	var source := {"kind": &"knock", "cell": Vector3i(1, 0, -5), "tick": main._clock.current_tick()}
+	var source := {"kind": &"knock", "cell": Vector3i(-2, 0, -5), "tick": main._clock.current_tick()}
 	var projector := main._runtime._observations
 	await _click(camera.unproject_position(DINING_FLOOR))
 	projector._capture_sound(source, source.tick, Projector.Loudness.ORDINARY)
@@ -186,13 +187,15 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 	_check(sounds.size() == 1 and not sounds[0].has("location"),
 			"the adjacent Kitchen captures a loud cue without its location")
 	await _click(Vector2(10, 10))
-	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
-	_check(mic.text == "Mic · Parlor", "Parlor still offers deliberate selection")
+	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
+	_check(mic.text == "Mic · Study", "Study still offers deliberate selection")
 	projector._capture_sound(source, source.tick, Projector.Loudness.LOUD)
-	_check(main._runtime.take_audible_events().is_empty(), "the nonadjacent Parlor misses the loud cue")
+	_check(main._runtime.take_audible_events().is_empty(), "the nonadjacent Study misses the loud cue")
 	projector._capture_sound(source, source.tick, Projector.Loudness.VERY_LOUD)
 	sounds = main._runtime.take_audible_events()
-	_check(sounds.size() == 1 and not sounds[0].has("location"), "the house-wide cue reaches Parlor without attribution")
+	_check(sounds.size() == 1 and not sounds[0].has("location"), "the house-wide cue reaches Study without attribution")
+	await _click(Vector2(10, 10))
+	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
 	main._confirm_action(&"ring")
 	main._confirm_action(&"pop_bulb")
 	await _click(Vector2(10, 10))
@@ -215,19 +218,20 @@ func _check_furniture(camera: Camera3D, mic: Label) -> void:
 	root.push_input(alt)
 	await physics_frame
 	await physics_frame
-	await _check_decorative_pick(camera, "powder_sink", Vector3(4.5, 0.64, -5.97), mic)
+	await _check_decorative_pick(camera, "powder_sink", Vector3(4.5, 0.96, -6.97), mic)
+	await _check_decorative_pick(camera, "refrigerator", Vector3(0.83, 1.75, -6), mic)
 	await _screenshot("ground-alt", 167)
 	floor_menu.select(House.UPPER)
 	floor_menu.item_selected.emit(House.UPPER)
 	await physics_frame
 	await physics_frame
 	for fixture: Array in [
-		["bed", Vector3(4.5, 2.50, 0.9)],
-		["wardrobe", Vector3(0.5, 3.12, -2.12)],
-		["bathtub", Vector3(5.5, 2.29, -5.5)],
-		["toilet", Vector3(4.5, 2.45, -5.87)],
-		["sink", Vector3(3.5, 2.64, -5.97)],
-		["reading_bookcase", Vector3(-3.61, 2.93, -6)],
+		["bed", Vector3(-3, 3.92, -0.55)],
+		["wardrobe", Vector3(-0.5, 4.42, 2.88)],
+		["bathtub", Vector3(5.5, 3.59, -6.5)],
+		["toilet", Vector3(4.5, 3.75, -6.87)],
+		["sink", Vector3(3.5, 4.26, -6.97)],
+		["reading_bookcase", Vector3(4.39, 4.23, 3)],
 	]:
 		await _check_decorative_pick(camera, fixture[0], fixture[1], mic)
 	_check(mic.text == "Mic · Kitchen" and not context.visible

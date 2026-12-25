@@ -9,63 +9,22 @@ the known floor plan and authorized live camera observations.
 
 ### Rowan House floor plans (#167)
 
-Original geometry in [`house_layout.gd`](house_layout.gd), based on
-[#186](../../docs/issue-186-residential-layout-research.md#rowan-house-concept-for-167)
-and amended by [#239](https://github.com/williamwhorton/The-Producer/issues/239).
-Each letter is one cell of the drawn footprint, including furniture cells.
-Coordinates are `(column, floor, row)`; the street is at the bottom.
-
-```text
-          Ground (0)              Upper (1)
- column   -4 -3 -2 -1 0 1 2 3 4 5  -4 -3 -2 -1 0 1 2 3 4 5
- row -6    K  K  K  K D D D D W W   R  R  R  R B B B B B B
-     -5    K  K  K  K D D D D W W   R  R  R  R B B B B B B
-     -4    K  K  K  K D D D D W W   N  N  L  L L L L L L L
-     -3    K  K  K  K H H H H S S   N  N  L  L L L L L L ^
-     -2    P  P  P  P T T T T S /   M  M  M  M G G G G G .
-     -1    P  P  P  P T T T T S v   M  M  M  M G G G G G .
-      0    P  P  P  P T T T T S S   M  M  M  M G G G G G .
-      1    P  P  P  P T T T T S S   M  M  M  M G G G G G .
-      2    P  P  P  P T T T T S S   M  M  M  M G G G G G .
-      3    .  .  E  E E E E E E E   .  .  .  . . . . . . .
-      4                 exit
-```
-
-Ground: **P** Parlor, **T** Study, **E** Entry Hall, **S** Stair Hall,
-**H** Rear Hall, **K** Kitchen, **D** Dining Room, **W** Powder Room.
-Upper: **L** Landing, **M** Primary Bedroom, **G** Bedroom,
-**N** en-suite, **R** Reading Room, **B** Shared Bathroom.
-`v` and `^` are the lower and upper landings; `/` is the stair run below the
-upper opening; `.` is outside the floor.
-
-Doorways follow the front gallery into Parlor and Stair Hall. Parlor also
-opens into Study, which has its own Stair Hall door. The back of the Stair
-Hall serves the powder room and Rear Hall; Rear Hall reaches Kitchen and
-Dining independently, and Kitchen and Dining also share a serving doorway.
-Upstairs the Landing serves both bedrooms, Reading Room and Shared Bathroom;
-the en-suite opens only into the Primary Bedroom. The ground powder room and
-upstairs shared bath cluster on the right at the rear. The compact en-suite
-sits directly above the Kitchen and uses a shower and combined WC/basin.
-
-The default paid study suits two unrelated adults, each with a separate
-bedroom and access to a shared bathroom. Four participants are an opt-in
-occupancy and behavior test; this plan has no four-adult overnight arrangement.
-The cutaway compresses floor height and renders the single flight on both
-views. Furniture and architecture are original Godot primitives; doorway
-gaps represent openings without a door-swing or latch simulation.
+See the [dimensioned furnished plans and architectural rationale](rowan-house-plan.md)
+for the as-built geometry in [`house_layout.gd`](house_layout.gd).
 
 `find_route()` returns a shortest route by step count, including both endpoints,
 or an empty array for invalid, blocked or unreachable endpoints. Callers can
 exclude obstructed cells for a query without mutating the plan. The `front`
-exit in the Entry Hall is an opening from `(3, 0, 3)` toward `(3, 0, 4)`;
+exit in the Foyer is an opening from `(3, 0, 3)` toward `(3, 0, 4)`;
 `route_to_exit()` ends at the interior cell. An exterior cell is never a route
 destination, and reaching the threshold does not decide whether someone leaves.
+The kitchen back door is visible architecture, with no added departure rule.
 
-The single authored flight connects the Stair Hall `(5, 0, -1)` to the
-Landing `(5, 1, -3)` in both directions.
+The single authored flight connects the Stair Hall `(5, 0, 3)` to the
+Landing `(5, 1, -2)` in both directions.
 Both landings must be walkable, one floor apart and connected by the prototype's
-two-cell cardinal stair run with a clear approach and upper opening. Only that
-edge changes floors. The cell under the rising treads cannot be traversed.
+five-cell landing-to-landing span with a clear approach and upper opening.
+Only that edge changes floors. Cells under the rising treads cannot be traversed.
 Simulation ticks move occupancy from one landing to the
 other as a legal route step; the dollhouse animates the traverse between
 consecutive camera observations and allows picking again after arrival.
@@ -76,9 +35,10 @@ authored blocked footprints. Door mouths, stair approaches and reading
 destinations stay walkable; decorative furniture adds no activity destination.
 
 Both authored casts authorize camera and deliberately selectable microphone
-coverage for every interior room and all four circulation zones (Entry Hall,
-Stair Hall, Rear Hall and Landing). The exit threshold is part of the Entry
-Hall; there is no exterior feed. An open stair flight is one acoustic adjacency, with the
+coverage for every interior room and all four circulation zones (Foyer,
+Stair Hall, Rear Hall and Landing). The front threshold is part of the Foyer;
+the back threshold is part of the Kitchen. There is no exterior feed.
+An open stair flight is one acoustic adjacency, with the
 same thresholds as a door. Ordinary cues stay local; loud cues cross one
 connection without remote source attribution; very loud cues can reach the
 house without attribution. Rooms do not become adjacent by stacking or through

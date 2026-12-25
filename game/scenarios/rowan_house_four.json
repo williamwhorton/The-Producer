@@ -43,7 +43,7 @@
       }
     },
     {
-      "id": "leena_rao", "room_id": "reading_room", "start_cell": [-3, 1, -5],
+      "id": "leena_rao", "room_id": "reading_room", "start_cell": [3, 1, 2],
       "motive": "understand_cue",
       "trusted_contacts": ["owen_price"],
       "dossier": {
@@ -53,7 +53,7 @@
       }
     },
     {
-      "id": "owen_price", "room_id": "reading_room", "start_cell": [-2, 1, -5],
+      "id": "owen_price", "room_id": "reading_room", "start_cell": [2, 1, 2],
       "motive": "keep_distance",
       "trusted_contacts": ["leena_rao"],
       "dossier": {
@@ -68,6 +68,6 @@
   "parameters": {
     "required_exit_id": "front",
     "navigation_example_start": [-3, 0, 2],
-    "additional_reading_spots": [[1, 0, -5], [-3, 1, -5]]
+    "additional_reading_spots": [[-2, 0, -5], [3, 1, 2]]
   }
 }

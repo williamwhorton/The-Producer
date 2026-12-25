@@ -96,6 +96,10 @@ func _quiet() -> void:
 	_press("PreparationControls/StartPaused")
 	await physics_frame
 	await physics_frame
+	await _screenshot("ground-cast")
+	if _four:
+		_main._show_floor(House.UPPER)
+		await _screenshot("upper-cast")
 	var ids := _main._dossiers.keys()
 	for id: StringName in ids:
 		var marker: Node3D = _main.get_node("Dollhouse")._contestant_markers[id]
@@ -374,7 +378,9 @@ func _reporters(runtime: Runtime, id: StringName) -> Array:
 func _test_counterplay() -> void:
 	var wards := []
 	var suppressed := []
-	var clock := Scheduler.new(67, 100, 2, 4, func(entry: Dictionary) -> void:
+	# The new circulation changes when Daniel has company in the Parlor.
+	var seed := 65 if _four else 67
+	var clock := Scheduler.new(seed, 100, 2, 4, func(entry: Dictionary) -> void:
 		if entry.kind == &"ward_attempt":
 			wards.append([entry.tick, entry.details.contestant_id, entry.details.reason])
 		if entry.kind == &"entity_wait" and entry.details.reason == &"ward_active":
@@ -384,7 +390,7 @@ func _test_counterplay() -> void:
 	var runtime := Runtime.new(scenario.cast, clock, scenario.motives, scenario.trusted_contacts,
 			{}, &"front", {"thermostat_rooms": [PARLOR]})
 	_check(runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT) > 0, "heat order accepted")
-	var success_tick := 99 if _four else 59
+	var success_tick := 85 if _four else 59
 	for tick in range(success_tick + 8):
 		clock.advance(100)
 	_check(wards.has([success_tick, B, &"territorial_entity_suppressed"])
@@ -393,12 +399,12 @@ func _test_counterplay() -> void:
 			"local company allows eight quiet opportunities after a successful ward")
 	# The longer stair trip changes the order of accompanied and lone encounters.
 	if _four:
-		for tick in range(22):
+		for tick in range(2):
 			clock.advance(100)
-	_check(wards.has([129 if _four else 16, B, &"alone"]),
+	_check(wards.has([95 if _four else 16, B, &"alone"]),
 			"an investigator cannot ward while alone")
-	print("Counterplay %d seed 67 Parlor heat at tick %d: wards %s; suppressions %s" %
-			[_names.size(), clock.current_tick(), wards, suppressed])
+	print("Counterplay %d seed %d Parlor heat at tick %d: wards %s; suppressions %s" %
+			[_names.size(), seed, clock.current_tick(), wards, suppressed])
 
 
 func _cells() -> Dictionary:
@@ -450,7 +456,8 @@ func _press(path: NodePath) -> void:
 func _screenshot(label: String) -> void:
 	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
 		return
-	await RenderingServer.frame_post_draw
+	await process_frame
+	RenderingServer.force_draw(false)
 	var path := "res://.godot/issue-168-%d-%s.png" % [_names.size(), label]
 	_check(root.get_texture().get_image().save_png(path) == OK, "save " + path)
 

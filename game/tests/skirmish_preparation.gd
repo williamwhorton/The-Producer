@@ -74,7 +74,7 @@ func _check_phone_loadout() -> void:
 			and not _main._preparations.runtime_setup().has("telephone"),
 			"invalid placements cannot create a second phone or an off-house board")
 
-	await _pick_world(Vector3(-1.5, 0.20, 1.0))
+	await _pick_world(Vector3(-2.10, 0.58, -0.81))
 	_check(_main._selected_target == &"phone" and _actions() == [&"phone"],
 			"the physical telephone offers only its own preparation")
 	await _apply(&"phone")
@@ -85,7 +85,7 @@ func _check_phone_loadout() -> void:
 	await _pick_world(PARLOR_FLOOR)
 	_check(_main._targeting_bulb and not _main._preparations.is_prepared(&"bulb", PARLOR),
 			"the armed preparation rejects an ordinary floor pick")
-	await _pick_world(Vector3(-1.5, 0.20, 1.0))
+	await _pick_world(Vector3(-2.10, 0.58, -0.81))
 	_check(_main._targeting_bulb and not _main._preparations.is_prepared(&"bulb", PARLOR),
 			"another fixture cannot be targeted as a bulb")
 	await _pick_world(PARLOR_BULB)

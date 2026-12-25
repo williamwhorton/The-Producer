@@ -25,10 +25,11 @@ godot --path game
    story and private production objective, open **Participant dossiers** for
    Mara Ellis and Daniel Shaw, then choose **Continue to preparation**.
    The Parlor and Study are in front; the Kitchen, Dining Room and Powder Room
-   are behind them. Find **EXIT** in the front Entry Hall and **STAIRS UP**
-   in the connecting Stair Hall. Use the floor selector to inspect the common
-   Landing, two bedrooms, Shared Bathroom, en-suite and Reading Room.
-   See the [as-built diagrams and coverage](simulation/README.md#rowan-house-floor-plans-167).
+   are behind them. Find **EXIT** in the furnished Foyer beside **STAIRS UP**
+   and **BACK DOOR** in the Kitchen. Use the floor selector to inspect both
+   bedrooms, the Shared Bathroom off the Landing, the Master Bathroom
+   off the Master Bedroom, and the Reading Room furnished as a home office.
+   See the [dimensioned as-built plans](simulation/rowan-house-plan.md).
    The clock and live camera markers appear when you choose **Start skirmish**
    or **Start paused**.
 2. After starting, the footer reads **Mic off**. Mara wears a rust-colored coat
@@ -58,7 +59,7 @@ results show the run's seed. For reproduction, launch with
 `godot --path game -- --scenario-seed=21` and repeat the same orders at the
 same ticks. The override also applies to **New skirmish** in that launch.
 On seed 22 with no orders, Mara takes a book from the Study and reads in Dining
-around 08:21. Daniel reads upstairs around 08:56. Bathroom fixtures are scenery.
+around 08:16. Daniel reads upstairs around 08:56. Bathroom fixtures are scenery.
 
 For QA, bypass the title screen with `godot --path game res://main.tscn`.
 The import command prepares the local dossier portraits. No asset downloads,
@@ -82,10 +83,10 @@ flag, the game starts the two-participant residential study.
 
 | Replay | Two participants | Four participants |
 | --- | --- | --- |
-| Seed 21, no equipment, through tick 160 | Both read or rest; first shared cell at tick 32; active | All four read or rest; Owen and Leena descend at ticks 11 and 12; first shared cell at tick 16; active |
+| Seed 21, no equipment, through tick 160 | Both read or rest; first shared cell at tick 32; active | All four read or rest; Owen and Leena descend at ticks 11 and 12; first shared cell at tick 18; active |
 | Seed 21, five orders from the skirmish outcome walkthrough below | Study speech at ticks 9–11; first manifestation at tick 10; victory at tick 34 | Same observed speech and outcome timing |
-| Controlled voluntary departure, seed 21 | Mara exits through the Entry Hall at tick 8 | Leena descends and leaves by the Entry Hall at tick 18 |
-| Seed 67, Parlor heat only | Daniel's lone ward fails at tick 16; successful ward at 59 | Daniel wards successfully at tick 99 with company, then fails alone at tick 129 |
+| Controlled voluntary departure, seed 21 | Mara exits through the Foyer at tick 8 | Leena descends and leaves by the Foyer at tick 14 |
+| Parlor heat only | Seed 67: Daniel's lone ward fails at tick 16; successful ward at 59 | Seed 65: Daniel wards successfully at tick 85 with company, then fails alone at tick 95 |
 
 In both casts' ward replays, a successful ward suppresses the following eight
 entity opportunities. In the seed-21 quiet comparison, every participant ended at
@@ -332,8 +333,8 @@ godot --path game res://main.tscn -- --show-navigation
 ```
 
 Follow the cyan line from near the front of the Parlor through its front
-doorway into the Entry Hall to the marked exit. Click the line inside the
-Entry Hall: room selection works through the overlay. The ordinary launch shows the same openings
+doorway into the Foyer to the marked exit. Click the line inside the
+Foyer: room selection works through the overlay. The ordinary launch shows the same openings
 without the line. This is a fixed route example, not an actor's intent or a
 player movement control. See the [authored layout](simulation/README.md#house-layout-and-routing-29).
 

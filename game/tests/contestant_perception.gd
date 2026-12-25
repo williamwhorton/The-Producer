@@ -136,7 +136,7 @@ func _test_public_projection(scenario: Dictionary) -> void:
 			and private_state.supernatural_belief > 0 and private_state.staging_suspicion > 0,
 			"the synthetic no-capture fixture actually populates all private fields")
 	var public_view := Preview.floor_plan(true, start, exit_id)
-	_check(public_view.keys() == ["rooms", "walls", "exits", "stairs", "obstacles", "example_route"]
+	_check(public_view.keys() == ["rooms", "walls", "exits", "back_door", "stairs", "obstacles", "example_route"]
 			and JSON.stringify(public_view) == JSON.stringify(with_route)
 			and JSON.stringify(Preview.floor_plan(false, start, exit_id)) == JSON.stringify(plain),
 			"neither preview mode reveals a private change, event record, or actor route")

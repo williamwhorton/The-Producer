@@ -8,14 +8,14 @@ const Runtime = preload("res://simulation/contestant_runtime.gd")
 const Scheduler = preload("res://simulation/event_scheduler.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
-const LOWER := Vector3i(5, 0, -1)
-const UPPER := Vector3i(5, 1, -3)
+const LOWER := Vector3i(5, 0, 3)
+const UPPER := Vector3i(5, 1, -2)
 const READING_ROOM := &"reading_room"
 const STAIR_HALL := &"stair_hall"
 const LANDING := &"landing"
 const STUDY := &"study"
 const STAIR_SEED := 22
-const READING_FLOOR := Vector3(-1.5, 2, -5)
+const READING_FLOOR := Vector3(1.5, 3.3, 0)
 
 var _failures := 0
 
@@ -82,7 +82,7 @@ func _test_live_scene(main: Main) -> Array:
 			and world._floors[STUDY].material_override == null,
 			"upper room floor can be selected over the hidden ground floor")
 	await _click(Vector2(10, 10))
-	await _click(camera.unproject_position(Vector3(-2.5, 2.46, -6)))
+	await _click(camera.unproject_position(Vector3(3.5, 3.76, 3)))
 	_check(mic.text == "Mic · Reading Room" and details.text == "Reading chair",
 			"upstairs chair is selectable")
 	await _screenshot("upper-chair")
@@ -148,7 +148,7 @@ func _test_live_scene(main: Main) -> Array:
 				var start: Vector3 = world._cell_center(prior)
 				var landing: Vector3 = world._cell_center(cell)
 				var midpoint := start.lerp(landing, 0.5)
-				midpoint.y = lerpf(minf(start.y, landing.y), maxf(start.y, landing.y), 2.0 / 3.0)
+				midpoint.y = lerpf(minf(start.y, landing.y), maxf(start.y, landing.y), 0.5 / 0.9)
 				main._process(STEP * (0.5 - main._clock.tick_progress()))
 				_check(marker.position.is_equal_approx(midpoint),
 						"the marker moves continuously between stair landings")
