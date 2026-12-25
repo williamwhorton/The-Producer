@@ -17,7 +17,7 @@
   },
   "briefing": {
     "title": "The Rowan House Study — Four Participants",
-    "premise": "Four adults have agreed to a paid residential study of everyday routines in a shared house. Their final interview is planned for Sunday. The Study has original timber flooring.",
+    "premise": "QA fixture: Four adults are on site to exercise participation and surveillance during the Rowan House study. This fixture does not assign overnight accommodations for four. The Study has original timber flooring.",
     "surveillance": "The participants consented to room cameras and microphones so study staff could observe routines without staying in the house.",
     "objective": "The study is your cover. Use the prepared house to provoke a permanent haunting that can sustain itself after everyone leaves."
   },
@@ -43,7 +43,7 @@
       }
     },
     {
-      "id": "leena_rao", "room_id": "reading_room", "start_cell": [0, 1, -1],
+      "id": "leena_rao", "room_id": "reading_room", "start_cell": [3, 1, 2],
       "motive": "understand_cue",
       "trusted_contacts": ["owen_price"],
       "dossier": {
@@ -53,7 +53,7 @@
       }
     },
     {
-      "id": "owen_price", "room_id": "reading_room", "start_cell": [0, 1, 0],
+      "id": "owen_price", "room_id": "reading_room", "start_cell": [2, 1, 2],
       "motive": "keep_distance",
       "trusted_contacts": ["leena_rao"],
       "dossier": {
@@ -63,11 +63,11 @@
       }
     }
   ],
-  "surveillance": {"camera_rooms": ["parlor", "study", "bedroom", "bathroom", "reading_room"]},
+  "surveillance": {"camera_rooms": ["parlor", "study", "entry_hall", "stair_hall", "rear_hall", "kitchen", "dining", "powder_room", "primary_bedroom", "bedroom", "en_suite", "landing", "reading_room", "bathroom"]},
   "nightly_doll_for": "test_a",
   "parameters": {
     "required_exit_id": "front",
     "navigation_example_start": [-3, 0, 2],
-    "additional_reading_spots": [[2, 0, -4], [0, 1, -1]]
+    "additional_reading_spots": [[-2, 0, -5], [3, 1, 2]]
   }
 }

@@ -89,9 +89,18 @@ func _briefing() -> void:
 
 func _quiet() -> void:
 	_press(BRIEFING + "Continue")
+	await _screenshot("ground-plan")
+	_main._show_floor(House.UPPER)
+	await _screenshot("upper-plan")
+	_main._show_floor(House.GROUND)
 	_press("PreparationControls/StartPaused")
 	await physics_frame
 	await physics_frame
+	await _screenshot("ground-cast")
+	if _four:
+		_main._show_floor(House.UPPER)
+		await _screenshot("upper-cast")
+		await _capture_upper_fronts()
 	var ids := _main._dossiers.keys()
 	for id: StringName in ids:
 		var marker: Node3D = _main.get_node("Dollhouse")._contestant_markers[id]
@@ -122,16 +131,40 @@ func _quiet() -> void:
 		for entry: Dictionary in _main._runtime.camera_snapshot().contestants:
 			if entry.activity in [&"resting", &"reading"]:
 				occupations[entry.contestant_id] = true
-		if overlap_tick == 0 and cells[A] == cells[B]:
-			overlap_tick = tick
-			_main._show_floor(cells[A].y)
-			await _pick_person(A)
-			await _pick_person(B)
-			await _screenshot("shared-cell")
+		if overlap_tick == 0:
+			for index in ids.size():
+				var first: StringName = ids[index]
+				for second: StringName in ids.slice(index + 1):
+					if cells[first] != cells[second]:
+						continue
+					overlap_tick = tick
+					_main._show_floor(cells[first].y)
+					await _pick_person(first)
+					await _pick_person(second)
+					await _screenshot("shared-cell")
+					break
+				if overlap_tick > 0:
+					break
 	_check(occupations.size() == ids.size() and overlap_tick > 0 and (not _four or not stairs.is_empty())
 			and _main._runtime.outcome() == Runtime.Outcome.ACTIVE and not manifested,
 			"quiet run exercises each ordinary actor, shared occupancy and four-person stair use without a haunting")
 	print("Quiet %d: overlap tick %d; stairs %s; %s" % [ids.size(), overlap_tick, stairs, _state()])
+
+
+func _capture_upper_fronts() -> void:
+	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
+		return
+	# The normal street-side view looks at the backs of the two cases.
+	var camera := root.get_camera_3d()
+	var saved_pose := camera.transform
+	var saved_size := camera.size
+	var target := Vector3(2, 3.3, 2.2)
+	camera.position = target + Vector3(0, 9, -6)
+	camera.look_at(target)
+	camera.size = 5.2
+	await _screenshot("upper-use-sides")
+	camera.transform = saved_pose
+	camera.size = saved_size
 
 
 func _disturbed() -> void:
@@ -362,7 +395,9 @@ func _reporters(runtime: Runtime, id: StringName) -> Array:
 func _test_counterplay() -> void:
 	var wards := []
 	var suppressed := []
-	var clock := Scheduler.new(67, 100, 2, 4, func(entry: Dictionary) -> void:
+	# The new circulation changes when Daniel has company in the Parlor.
+	var seed := 65 if _four else 67
+	var clock := Scheduler.new(seed, 100, 2, 4, func(entry: Dictionary) -> void:
 		if entry.kind == &"ward_attempt":
 			wards.append([entry.tick, entry.details.contestant_id, entry.details.reason])
 		if entry.kind == &"entity_wait" and entry.details.reason == &"ward_active":
@@ -372,17 +407,21 @@ func _test_counterplay() -> void:
 	var runtime := Runtime.new(scenario.cast, clock, scenario.motives, scenario.trusted_contacts,
 			{}, &"front", {"thermostat_rooms": [PARLOR]})
 	_check(runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT) > 0, "heat order accepted")
-	var success_tick := 72 if _four else 59
+	var success_tick := 85 if _four else 59
 	for tick in range(success_tick + 8):
 		clock.advance(100)
-	var investigator := C if _four else B
-	_check(wards.has([62 if _four else 16, investigator, &"alone"])
-			and wards.has([success_tick, investigator, &"territorial_entity_suppressed"])
+	_check(wards.has([success_tick, B, &"territorial_entity_suppressed"])
 			and suppressed == range(success_tick + 1, success_tick + 9)
 			and runtime._ward_until_tick == success_tick + 9,
-			"an investigator cannot ward while alone, and local company allows eight quiet opportunities")
-	print("Counterplay %d seed 67 Parlor heat at tick %d: wards %s; suppressions %s" %
-			[_names.size(), clock.current_tick(), wards, suppressed])
+			"local company allows eight quiet opportunities after a successful ward")
+	# The longer stair trip changes the order of accompanied and lone encounters.
+	if _four:
+		for tick in range(2):
+			clock.advance(100)
+	_check(wards.has([95 if _four else 16, B, &"alone"]),
+			"an investigator cannot ward while alone")
+	print("Counterplay %d seed %d Parlor heat at tick %d: wards %s; suppressions %s" %
+			[_names.size(), seed, clock.current_tick(), wards, suppressed])
 
 
 func _cells() -> Dictionary:
@@ -418,7 +457,8 @@ func _pick_person(id: StringName) -> void:
 	await physics_frame
 	await physics_frame
 	_check(_main._selected_contestant == id and _main._selected_room == House.room_at(marker.get_meta(&"cell")),
-			"visible target selects the correct participant and room: " + id)
+			"visible target selects %s at %s (picked %s in %s)" % [
+				id, marker.get_meta(&"cell"), _main._selected_contestant, _main._selected_room])
 	_press("Interventions/Dossier")
 	_check(_hud.get_node("DossierPanel").visible and
 			_hud.get_node("DossierPanel/Card/Name").text == _main._dossiers[id].name,
@@ -433,7 +473,8 @@ func _press(path: NodePath) -> void:
 func _screenshot(label: String) -> void:
 	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
 		return
-	await RenderingServer.frame_post_draw
+	await process_frame
+	RenderingServer.force_draw(false)
 	var path := "res://.godot/issue-168-%d-%s.png" % [_names.size(), label]
 	_check(root.get_texture().get_image().save_png(path) == OK, "save " + path)
 

@@ -57,7 +57,7 @@ func _run(prepared: bool, audio_rooms: Array, fast: bool) -> Dictionary:
 		NEARBY: {"start_cell": Vector3i(-4, 0, 0), "room_id": PARLOR},
 		DISTANT: {"start_cell": Vector3i(1, 0, 1), "room_id": STUDY},
 	}
-	var cells := [START, FIRST_BOARD, SECOND_BOARD, SECOND_BOARD, Vector3i(2, 0, 3), "invalid"]
+	var cells := [START, FIRST_BOARD, SECOND_BOARD, SECOND_BOARD, Vector3i(3, 0, 4), "invalid"]
 	var projector := Projector.new([PARLOR, STUDY], audio_rooms)
 	projector.focus_room(PARLOR if PARLOR in audio_rooms else STUDY)
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front", {

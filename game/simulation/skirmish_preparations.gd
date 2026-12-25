@@ -5,8 +5,8 @@ const House = preload("res://simulation/house_layout.gd")
 
 const SITES := {
 	&"floorboards": {&"parlor": Vector3i(-2, 0, 0), &"study": Vector3i(1, 0, 0)},
-	&"thermostat": {&"parlor": Vector3i(-4, 0, 1), &"study": Vector3i(3, 0, 0)},
-	&"phone": {&"parlor": Vector3i(-2, 0, 1)},
+	&"thermostat": {&"parlor": Vector3i(-5, 0, 2), &"study": Vector3i(3, 0, 0)},
+	&"phone": {&"parlor": House.PHONE_CELL},
 	&"bulb": {&"parlor": Vector3i(-3, 0, 1), &"study": Vector3i(3, 0, 1)},
 }
 
@@ -26,7 +26,10 @@ func is_prepared(effect: StringName, room: StringName) -> bool:
 
 func set_prepared(effect: StringName, room: StringName, enabled: bool) -> bool:
 	var cell: Variant = SITES.get(effect, {}).get(room)
-	if cell == null or not House.is_walkable(cell) or House.room_at(cell) != room:
+	if cell == null or House.room_at(cell) != room:
+		return false
+	var approach: Vector3i = House.PHONE_APPROACH if effect == &"phone" else cell
+	if not House.is_walkable(approach) or House.room_at(approach) != room:
 		return false
 	var rooms: Array = _installed.get_or_add(effect, [])
 	if enabled and room not in rooms:

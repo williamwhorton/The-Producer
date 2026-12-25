@@ -12,7 +12,7 @@ const B := &"test_b"
 const PARLOR := &"parlor"
 const STUDY := &"study"
 const PHONE_CELL := Vector3i(-2, 0, 1)
-const OUTSIDE := Vector3i(2, 0, 3)
+const OUTSIDE := Vector3i(3, 0, 4)
 const PREPARATIONS := {
 	"telephone": {"cell": PHONE_CELL, "disconnected": true, "ringer_prepared": true},
 }

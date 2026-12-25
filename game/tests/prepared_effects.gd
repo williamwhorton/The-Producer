@@ -30,7 +30,7 @@ func _initialize() -> void:
 		var cast: Dictionary[StringName, Dictionary] = loaded.scenario.cast
 		_test_invalid(cast)
 		_test_unwitnessed(cast)
-		_test_departed(cast)
+		_test_departed()
 		_test_relief(cast)
 		_test_bulb_lifecycle(cast)
 		_test_bulb_coverage(cast)
@@ -56,7 +56,7 @@ func _test_bulb_lifecycle(cast: Dictionary[StringName, Dictionary]) -> void:
 	var projector := Projector.new([PARLOR, STUDY], [PARLOR, STUDY])
 	projector.focus_room(PARLOR)
 	var runtime := Runtime.new(cast, clock, MOTIVES, {}, {}, &"front",
-			{"bulb_cells": [BULB, Vector3i(2, 0, 3)]}, projector)
+			{"bulb_cells": [BULB, House.EXITS[&"front"][1]]}, projector)
 	var control_clock := _clock()
 	var control := Runtime.new(cast, control_clock, MOTIVES)
 	_check(runtime.bulb_status(PARLOR) == Runtime.Bulb.READY
@@ -139,7 +139,7 @@ func _test_bulb_coverage(cast: Dictionary[StringName, Dictionary]) -> void:
 func _test_invalid(cast: Dictionary[StringName, Dictionary]) -> void:
 	for phone: Dictionary in [{}, {"cell": PHONE, "disconnected": true},
 			{"cell": PHONE, "disconnected": false, "ringer_prepared": true},
-			{"cell": Vector3i(2, 0, 3), "disconnected": true, "ringer_prepared": true}]:
+			{"cell": House.EXITS[&"front"][1], "disconnected": true, "ringer_prepared": true}]:
 		var clock := _clock()
 		var runtime := Runtime.new(cast, clock, MOTIVES, {}, {}, &"front",
 				{"thermostat_rooms": [PARLOR, &"missing"], "telephone": phone})
@@ -171,18 +171,22 @@ func _test_unwitnessed(cast: Dictionary[StringName, Dictionary]) -> void:
 			"an empty source room still rings, with no automatic effect in the next room")
 
 
-func _test_departed(cast: Dictionary[StringName, Dictionary]) -> void:
+func _test_departed() -> void:
 	var clock := _clock()
 	var exit_cell: Vector3i = House.EXITS[&"front"][0]
+	var exit_room := House.room_at(exit_cell)
+	# Isolate active and archived actors at the same test source. This is not
+	# an eligible device site in the authored scenario.
 	var at_exit: Dictionary[StringName, Dictionary] = {
-		A: {"start_cell": exit_cell, "room_id": STUDY}, B: cast[B]}
+		A: {"start_cell": exit_cell, "room_id": exit_room},
+		B: {"start_cell": exit_cell, "room_id": exit_room}}
 	var runtime := Runtime.new(at_exit, clock, MOTIVES, {}, {A: 1}, &"front",
-			{"thermostat_rooms": [STUDY],
+			{"thermostat_rooms": [exit_room],
 				"telephone": {"cell": exit_cell, "disconnected": true, "ringer_prepared": true}})
 	runtime.perceive_event(exit_cell, Runtime.Cue.STAGING_EVIDENCE, [A])
 	clock.advance(TICK_USEC)
 	var archived := runtime._departed.duplicate(true)
-	runtime.queue_temperature(STUDY, Runtime.Temperature.COLD)
+	runtime.queue_temperature(exit_room, Runtime.Temperature.COLD)
 	runtime.queue_telephone_ring()
 	clock.advance(TICK_USEC)
 	_check(archived.has(A) and runtime._departed == archived

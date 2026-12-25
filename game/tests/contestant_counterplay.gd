@@ -32,13 +32,14 @@ func _initialize() -> void:
 	_check_ward(run)
 	_check_observations(run)
 	if _failures == 0:
-		print("Seed 67: lone ward fails on tick 16; paired ward suppresses knocks on ticks 60–67; knock returns on tick 68.")
+		print("Seed 67: lone ward fails on tick 16; paired ward suppresses knocks on ticks 60–67; knock returns on tick 70.")
 		print("PASS: autonomous contestant counterplay, conditional ward, and observation isolation")
 	quit(0 if _failures == 0 else 1)
 
 
 func _run(camera_rooms: Array = House.ROOMS.keys(),
-		audio_rooms: Array = House.ROOMS.keys(), fast: bool = false) -> Dictionary:
+		audio_rooms: Array = House.ROOMS.keys(), fast: bool = false,
+		split_after_ward: bool = false) -> Dictionary:
 	var trace: Array[Dictionary] = []
 	var clock := Scheduler.new(SEED, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
 	var projector := Projector.new(camera_rooms, audio_rooms)
@@ -52,7 +53,13 @@ func _run(camera_rooms: Array = House.ROOMS.keys(),
 	runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
 	var sounds: Array[Dictionary] = []
 	var frames: Array[Dictionary] = []
-	for tick in range(PAIRED_ATTEMPT + 9):
+	for tick in range(70):
+		if split_after_ward and tick == PAIRED_ATTEMPT + 1:
+			# The revised layout naturally sends both actors out together.
+			# Isolate the lone-occupant opportunity while the real ward is active.
+			runtime._actors[A].cell = Vector3i(2, 0, 2)
+			runtime._actors[A].route.clear()
+			runtime._actors[B].route.clear()
 		clock.advance(elapsed)
 		sounds.append_array(runtime.take_audible_events())
 		frames.append(runtime.camera_snapshot())
@@ -92,10 +99,17 @@ func _check_ward(run: Dictionary) -> void:
 	_check(suppressed.map(func(entry: Dictionary) -> int: return entry.tick)
 			== range(PAIRED_ATTEMPT + 1, PAIRED_ATTEMPT + 9), "only the successful attempt grants eight quiet ticks")
 	var sound_ticks: Array = run.sounds.map(func(sound: Dictionary) -> int: return sound.tick)
-	_check(sound_ticks == [2, 6, 11, 15, 19, 23, 27, 36, 40, 44, 48, 52, 57, 68]
-			and run.frames[66].contestants[0].location.room_id == &"study"
-			and run.frames[66].contestants[1].location.room_id == PARLOR,
-			"knocks continue after failure, stay quiet even with a lone occupant after success, and return")
+	_check(sound_ticks == [2, 6, 11, 15, 19, 23, 27, 36, 40, 44, 48, 52, 57, 70],
+			"knocks continue after failure, stay quiet after success, and return")
+	var split := _run(House.ROOMS.keys(), House.ROOMS.keys(), false, true)
+	var lone_frame: Dictionary = split.frames[PAIRED_ATTEMPT + 1]
+	_check(lone_frame.contestants[0].location.room_id == &"entry_hall"
+			and lone_frame.contestants[1].location.room_id == PARLOR
+			and _events(split, &"entity_wait").any(func(entry: Dictionary) -> bool:
+				return entry.tick == PAIRED_ATTEMPT + 2 and entry.details.reason == &"ward_active")
+			and not split.sounds.any(func(sound: Dictionary) -> bool:
+				return sound.tick == PAIRED_ATTEMPT + 2),
+			"the active ward stays quiet with a lone occupant")
 	_check(_events(run, &"entity_emerged").size() == 1
 			and _events(run, &"live_trigger").size() == 1,
 			"one entity remains and the only producer order is the original heat order")

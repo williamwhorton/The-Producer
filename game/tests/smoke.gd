@@ -5,10 +5,10 @@ const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const House = preload("res://simulation/house_layout.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
-const BEDROOM := &"bedroom"
-const BATHROOM := &"bathroom"
-const BEDROOM_FLOOR := Vector3(2.5, 0, -4)
-const BATHROOM_FLOOR := Vector3(-1.5, 0, -4)
+const DINING := &"dining"
+const KITCHEN := &"kitchen"
+const DINING_FLOOR := Vector3(-1.5, 0, -5)
+const KITCHEN_FLOOR := Vector3(1.5, 0, -5)
 const EXPANSION_SEED := 22
 
 var _failures := 0
@@ -37,14 +37,14 @@ func _run() -> void:
 	var route_requested := "--show-navigation" in OS.get_cmdline_user_args()
 	_check((overlay != null) == route_requested, "static route is opt-in")
 	if overlay != null:
-		_check(overlay.get_child_count() == 19, "ten route cells and nine connecting segments")
+		_check(overlay.get_child_count() == 15, "eight route cells and seven connecting segments")
 	await _screenshot("overview")
 
 	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
 	_check(room.text == "Mic · Parlor", "parlor floor is selectable")
 	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
 	_check(room.text == "Mic · Study", "study floor is selectable through the route overlay")
-	await _click(camera.unproject_position(Vector3(2.50, 0.72, -1)))
+	await _click(camera.unproject_position(Vector3(2.50, 0.93, -1)))
 	_check(room.text == "Mic · Study" and not current_scene.get_node("HouseHUD/Interventions").visible,
 			"desk blocks a floor pick and dismisses the menu while focus stays put")
 	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
@@ -58,15 +58,16 @@ func _run() -> void:
 			"interior doorway is an opening")
 	_check(_hits_wall(space, Vector3(-0.4, 0.1, 1), Vector3(0.4, 0.1, 1)),
 			"the partition still blocks the adjacent crossing")
-	_check(not _hits_wall(space, Vector3(2.5, 0.1, 2.3), Vector3(2.5, 0.1, 2.8)),
+	_check(not _hits_wall(space, Vector3(3.5, 0.1, 3.3), Vector3(3.5, 0.1, 3.8)),
 			"front exit is an opening")
-	_check(_hits_wall(space, Vector3(1.5, 0.1, 2.3), Vector3(1.5, 0.1, 2.8)),
+	_check(_hits_wall(space, Vector3(2.5, 0.1, 3.3), Vector3(2.5, 0.1, 3.8)),
 			"front wall still blocks the adjacent crossing")
-	_check(not _hits_wall(space, Vector3(0.5, 0.1, -2.7), Vector3(0.5, 0.1, -2.3)),
-			"the Study–Bedroom doorway is open")
+	_check(not _hits_wall(space, Vector3(3.7, 0.1, 2), Vector3(4.3, 0.1, 2))
+			and not _hits_wall(space, Vector3(3.7, 0.1, 3), Vector3(4.3, 0.1, 3)),
+			"the foyer has an open two-cell connection to the stair")
 	_check(not _hits_wall(space, Vector3(-0.3, 0.1, -4), Vector3(0.3, 0.1, -4))
-			and _hits_wall(space, Vector3(-0.3, 0.1, -3), Vector3(0.3, 0.1, -3)),
-			"the Bedroom–Bathroom doorway is open next to a cutaway wall")
+			and _hits_wall(space, Vector3(-0.3, 0.1, -5), Vector3(0.3, 0.1, -5)),
+			"the Kitchen–Dining doorway is open next to a cutaway wall")
 
 	var original_position := camera.position
 	var original_size := camera.size
@@ -96,18 +97,18 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 	var world := main.get_node("Dollhouse")
 	var devices: Label = main.get_node("HouseHUD/Interventions/Devices")
 	var caption: Label = main.get_node("HouseHUD/Caption")
-	await _click(camera.unproject_position(BEDROOM_FLOOR))
-	_check(mic.text == "Mic · Bedroom" and devices.text.is_empty()
-			and world._floors[BEDROOM].material_override != null,
-			"Bedroom floor is selectable and highlighted with no prepared devices")
-	await _screenshot("bedroom")
+	await _click(camera.unproject_position(DINING_FLOOR))
+	_check(mic.text == "Mic · Dining Room" and devices.text.is_empty()
+			and world._floors[DINING].material_override != null,
+			"Dining floor is selectable and highlighted with no prepared devices")
+	await _screenshot("dining")
 	await _click(Vector2(10, 10))
-	await _click(camera.unproject_position(BATHROOM_FLOOR))
-	_check(mic.text == "Mic · Bathroom" and devices.text.is_empty()
-			and world._floors[BATHROOM].material_override != null
-			and world._floors[BEDROOM].material_override == null,
-			"Bathroom selection moves the highlight and does not offer Bedroom or Parlor actions")
-	await _screenshot("bathroom")
+	await _click(camera.unproject_position(KITCHEN_FLOOR))
+	_check(mic.text == "Mic · Kitchen" and devices.text.is_empty()
+			and world._floors[KITCHEN].material_override != null
+			and world._floors[DINING].material_override == null,
+			"Kitchen selection moves the highlight and does not offer Parlor actions")
+	await _screenshot("kitchen")
 	await _click(Vector2(10, 10))
 	var alt := InputEventKey.new()
 	alt.physical_keycode = KEY_ALT
@@ -115,14 +116,14 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 	root.push_input(alt)
 	await physics_frame
 	await physics_frame
-	_check(world._floors[BEDROOM].material_overlay != null
-			and world._floors[BATHROOM].material_overlay != null, "Alt highlights both added floors")
+	_check(world._floors[DINING].material_overlay != null
+			and world._floors[KITCHEN].material_overlay != null, "Alt highlights both added rooms")
 	alt.pressed = false
 	root.push_input(alt)
 	await physics_frame
 	await physics_frame
-	_check(world._floors[BEDROOM].material_overlay == null
-			and world._floors[BATHROOM].material_overlay == null, "releasing Alt clears both overlays")
+	_check(world._floors[DINING].material_overlay == null
+			and world._floors[KITCHEN].material_overlay == null, "releasing Alt clears both overlays")
 
 	var previous := {}
 	var picked_up := {}
@@ -139,19 +140,19 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 			previous[id] = cell
 			if actor.get("gesture") == &"picks_up_book" and actor.location.room_id == &"study":
 				picked_up[id] = tick
-			if actor.location.room_id == BEDROOM and actor.activity == &"reading":
+			if actor.location.room_id == DINING and actor.activity == &"reading":
 				_check(picked_up.has(id) and picked_up[id] < tick,
-						"the contestant reads in the Bedroom only after picking up a book")
+						"the contestant reads in Dining only after picking up a book")
 				reading_tick = tick
 				reader = id
-				print("Preview seed %d: %s picks up a book at tick %d and reads in the Bedroom at tick %d"
+				print("Preview seed %d: %s picks up a book at tick %d and reads in Dining at tick %d"
 						% [EXPANSION_SEED, id, picked_up.get(id, -1), tick])
 		if reading_tick >= 0:
 			await _screenshot("reading")
 			break
 		main._process(STEP)
-	_check(reading_tick >= 0 and mic.text == "Mic · Bathroom",
-			"the expansion seed reads in the Bedroom without retuning the microphone")
+	_check(reading_tick >= 0 and mic.text == "Mic · Kitchen",
+			"the expansion seed reads in Dining without retuning the microphone")
 	if reading_tick >= 0:
 		var initial_cell: Vector3i = previous[reader]
 		for tick in range(1, 11):
@@ -159,7 +160,7 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 			_check(main._runtime.camera_snapshot().contestants.any(func(actor: Dictionary) -> bool:
 				return (actor.contestant_id == reader and actor.location.cell == initial_cell
 					and actor.activity == &"reading")),
-				"reading is still visible in the Bedroom after %d Normal ticks" % tick)
+				"reading is still visible in Dining after %d Normal ticks" % tick)
 		var pause: Button = main.get_node("HouseHUD/TimeControls/Pause")
 		pause.button_pressed = true
 		main._process(STEP * 60)
@@ -168,41 +169,43 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 		await _screenshot("reading-paused", 183)
 		pause.button_pressed = false
 
-	# Controlled QA cue from the Bedroom: same source, different microphone reach.
-	var source := {"kind": &"knock", "cell": Vector3i(2, 0, -4), "tick": main._clock.current_tick()}
+	# Controlled QA cue from Dining: same source, different microphone reach.
+	var source := {"kind": &"knock", "cell": Vector3i(-2, 0, -5), "tick": main._clock.current_tick()}
 	var projector := main._runtime._observations
-	await _click(camera.unproject_position(Vector3(2.0, 0, -4.4)))
+	await _click(camera.unproject_position(DINING_FLOOR))
 	projector._capture_sound(source, source.tick, Projector.Loudness.ORDINARY)
 	var sounds := main._runtime.take_audible_events()
-	_check(mic.text == "Mic · Bedroom" and sounds.size() == 1
-			and sounds[0].get("location") == {"room_id": BEDROOM},
-			"the local Bedroom microphone captures and locates an ordinary cue")
+	_check(mic.text == "Mic · Dining Room" and sounds.size() == 1
+			and sounds[0].get("location") == {"room_id": DINING},
+			"the local Dining microphone captures and locates an ordinary cue")
 	await _click(Vector2(10, 10))
-	await _click(camera.unproject_position(BATHROOM_FLOOR))
+	await _click(camera.unproject_position(KITCHEN_FLOOR))
 	projector._capture_sound(source, source.tick, Projector.Loudness.ORDINARY)
-	_check(main._runtime.take_audible_events().is_empty(), "ordinary sound stays in the Bedroom")
+	_check(main._runtime.take_audible_events().is_empty(), "ordinary sound stays in Dining")
 	projector._capture_sound(source, source.tick, Projector.Loudness.LOUD)
 	sounds = main._runtime.take_audible_events()
 	_check(sounds.size() == 1 and not sounds[0].has("location"),
-			"the adjacent Bathroom captures a loud cue without its location")
+			"the adjacent Kitchen captures a loud cue without its location")
 	await _click(Vector2(10, 10))
-	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
-	_check(mic.text == "Mic · Parlor", "Parlor still offers deliberate selection")
+	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
+	_check(mic.text == "Mic · Study", "Study still offers deliberate selection")
 	projector._capture_sound(source, source.tick, Projector.Loudness.LOUD)
-	_check(main._runtime.take_audible_events().is_empty(), "the nonadjacent Parlor misses the loud cue")
+	_check(main._runtime.take_audible_events().is_empty(), "the nonadjacent Study misses the loud cue")
 	projector._capture_sound(source, source.tick, Projector.Loudness.VERY_LOUD)
 	sounds = main._runtime.take_audible_events()
-	_check(sounds.size() == 1 and not sounds[0].has("location"), "the house-wide cue reaches Parlor without attribution")
+	_check(sounds.size() == 1 and not sounds[0].has("location"), "the house-wide cue reaches Study without attribution")
+	await _click(Vector2(10, 10))
+	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
 	main._confirm_action(&"ring")
 	main._confirm_action(&"pop_bulb")
 	await _click(Vector2(10, 10))
-	await _click(camera.unproject_position(BATHROOM_FLOOR))
+	await _click(camera.unproject_position(KITCHEN_FLOOR))
 	main._process(STEP)
-	_check(mic.text == "Mic · Bathroom" and caption.text.is_empty()
+	_check(mic.text == "Mic · Kitchen" and caption.text.is_empty()
 			and world.get_node("BulbFlash").visible
 			and not world.get_node("PopAudio").playing
 			and main._runtime.bulb_status(&"parlor") == main.ContestantRuntime.Bulb.SPENT,
-			"Parlor effects execute and are visible without leaking sound to the nonadjacent Bathroom")
+			"Parlor effects execute and are visible without leaking sound to the nonadjacent Kitchen")
 
 
 func _check_furniture(camera: Camera3D, mic: Label) -> void:
@@ -215,27 +218,50 @@ func _check_furniture(camera: Camera3D, mic: Label) -> void:
 	root.push_input(alt)
 	await physics_frame
 	await physics_frame
-	for fixture: Array in [
-		["bed", Vector3(1.5, 0.50, -4.1)],
-		["wardrobe", Vector3(0.5, 1.12, -5.12)],
-		["bathtub", Vector3(-2.5, 0.29, -4.5)],
-		["toilet", Vector3(-0.5, 0.45, -4.87)],
-		["sink", Vector3(-1.5, 0.64, -4.97)],
-	]:
-		await _check_decorative_pick(camera, fixture[0], fixture[1], mic)
-	_check(mic.text == "Mic · Bathroom" and not context.visible,
-			"decorative clicks neither select a target nor retune the mic")
-	await _screenshot("ground-alt", 145)
+	await _check_decorative_pick(camera, "powder_sink", Vector3(4.5, 0.96, -6.97), mic)
+	await _check_decorative_pick(camera, "refrigerator", Vector3(0.83, 1.75, -5), mic)
+	await _screenshot("ground-alt", 167)
 	floor_menu.select(House.UPPER)
 	floor_menu.item_selected.emit(House.UPPER)
-	await _check_decorative_pick(camera, "reading_bookcase", Vector3(-0.61, 2.93, -3), mic)
-	_check(mic.text == "Mic · Bathroom" and not context.visible
+	await physics_frame
+	await physics_frame
+	_check_furniture_front(world, &"wardrobe", House.BEDROOM_WARDROBE_FRONT,
+			Vector3(0.08, 0.57, 0), 0.72)
+	_check_furniture_front(world, &"reading_bookcase", House.READING_BOOKCASE_FRONT,
+			Vector3(0, 0.50, 0), 0.855)
+	for fixture: Array in [
+		["bed", Vector3(-3, 3.92, -0.55)],
+		["wardrobe", Vector3(-0.5, 4.42, 3.12)],
+		["bathtub", Vector3(5.5, 3.59, -6.5)],
+		["toilet", Vector3(4.5, 3.75, -6.87)],
+		["sink", Vector3(3.5, 4.26, -6.97)],
+		["reading_bookcase", Vector3(4.5, 4.23, 3.28)],
+	]:
+		await _check_decorative_pick(camera, fixture[0], fixture[1], mic)
+	_check(mic.text == "Mic · Kitchen" and not context.visible
 			and world._floors[&"reading_room"].material_overlay != null
-			and world._floors[BATHROOM].material_overlay == null,
+			and world._floors[KITCHEN].material_overlay == null,
 			"upstairs Alt excludes ground targets and does not retune the mic")
-	await _screenshot("upper-alt", 145)
+	await _screenshot("upper-alt", 167)
 	alt.pressed = false
 	root.push_input(alt)
+
+
+func _check_furniture_front(world, id: StringName, front: Vector3i,
+		standing_offset: Vector3, reach: float) -> void:
+	var cell := House.furniture_center_cell(id)
+	var approach := cell + front
+	var origin: Vector3 = world._cell_center(approach) + standing_offset
+	var ray := PhysicsRayQueryParameters3D.create(origin, origin - Vector3(front) * (reach + 0.02),
+			1 << House.UPPER)
+	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(ray)
+	_check(House.room_at(approach) == House.room_at(cell)
+			and House.can_step(approach - Vector3i.BACK, approach)
+			and not hit.is_empty()
+			and absf(origin.distance_to(hit.position) - reach) < 0.02
+			and Vector2i(floori(hit.collider.position.x), roundi(hit.collider.position.z))
+					== Vector2i(cell.x, cell.z),
+			"%s has a reachable north use side with its rendered front within reach" % id)
 
 
 func _check_decorative_pick(camera: Camera3D, label: String, center: Vector3, mic: Label) -> void:

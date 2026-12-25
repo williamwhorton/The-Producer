@@ -8,12 +8,14 @@ const Runtime = preload("res://simulation/contestant_runtime.gd")
 const Scheduler = preload("res://simulation/event_scheduler.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
-const LOWER := Vector3i(3, 0, -5)
-const UPPER := Vector3i(1, 1, -5)
+const LOWER := Vector3i(5, 0, 3)
+const UPPER := Vector3i(5, 1, -2)
 const READING_ROOM := &"reading_room"
-const BEDROOM := &"bedroom"
+const STAIR_HALL := &"stair_hall"
+const LANDING := &"landing"
 const STUDY := &"study"
 const STAIR_SEED := 22
+const READING_FLOOR := Vector3(1.5, 3.3, 0)
 
 var _failures := 0
 
@@ -74,13 +76,13 @@ func _test_live_scene(main: Main) -> Array:
 			and not world.get_node("Floor0").visible and world.get_node("Floor1").visible,
 			"floor navigation hides ground and dismisses context without retuning")
 	await _screenshot("upper-offscreen-mic")
-	await _click(camera.unproject_position(Vector3(1.5, 2, 0)))
+	await _click(camera.unproject_position(READING_FLOOR))
 	_check(mic.text == "Mic · Reading Room" and context.visible and details.text.is_empty()
 			and world._floors[READING_ROOM].material_override != null
 			and world._floors[STUDY].material_override == null,
 			"upper room floor can be selected over the hidden ground floor")
 	await _click(Vector2(10, 10))
-	await _click(camera.unproject_position(Vector3(0.5, 2.46, -2)))
+	await _click(camera.unproject_position(Vector3(3.5, 3.76, 3)))
 	_check(mic.text == "Mic · Reading Room" and details.text == "Reading chair",
 			"upstairs chair is selectable")
 	await _screenshot("upper-chair")
@@ -145,8 +147,8 @@ func _test_live_scene(main: Main) -> Array:
 						"the visible stair animation cannot be picked as a room occupant")
 				var start: Vector3 = world._cell_center(prior)
 				var landing: Vector3 = world._cell_center(cell)
+				# The straight flight has the same flat approach at either end.
 				var midpoint := start.lerp(landing, 0.5)
-				midpoint.y = lerpf(minf(start.y, landing.y), maxf(start.y, landing.y), 2.0 / 3.0)
 				main._process(STEP * (0.5 - main._clock.tick_progress()))
 				_check(marker.position.is_equal_approx(midpoint),
 						"the marker moves continuously between stair landings")
@@ -158,7 +160,7 @@ func _test_live_scene(main: Main) -> Array:
 				await _screenshot("stairs-up" if prior.y < cell.y else "stairs-down")
 			else:
 				_check(marker.visible == (cell.y == House.UPPER), "other-floor markers are hidden")
-			if first_reading == -1 and cell.y == House.UPPER and actor.activity == &"reading":
+			if first_reading == -1 and actor.location.room_id == READING_ROOM and actor.activity == &"reading":
 				_check(last_retrieval.get(id, tick) < ascended.get(id, -1)
 						and ascended.get(id, tick) < tick, "reading followed pickup, ascent and arrival")
 				first_reading = tick
@@ -184,7 +186,7 @@ func _test_offscreen_order(main: Main, camera: Camera3D, menu: OptionButton, mic
 	_choose_floor(menu, House.UPPER)
 	_check(mic.text == "Mic · Parlor" and main._pending_orders.size() == 1,
 			"switching floors preserves the mic and queued intervention")
-	await _click(camera.unproject_position(Vector3(1.5, 2, 0)))
+	await _click(camera.unproject_position(READING_FLOOR))
 	main._set_paused(false)
 	main._process(STEP)
 	_check(mic.text == "Mic · Reading Room" and main._pending_orders.is_empty()
@@ -202,13 +204,13 @@ func _test_offscreen_order(main: Main, camera: Camera3D, menu: OptionButton, mic
 
 func _test_acoustics() -> void:
 	var projector := Projector.new([], House.ROOMS.keys())
-	var source := {"kind": &"knock", "cell": Vector3i(1, 1, 0), "tick": 1}
-	projector.focus_room(READING_ROOM)
+	var source := {"kind": &"knock", "cell": UPPER, "tick": 1}
+	projector.focus_room(LANDING)
 	projector._capture_sound(source, 1)
 	var sounds := projector._take_audible_events(1)
-	_check(sounds.size() == 1 and sounds[0].get("location") == {"room_id": READING_ROOM},
+	_check(sounds.size() == 1 and sounds[0].get("location") == {"room_id": LANDING},
 			"an ordinary sound is localizable on its own floor")
-	projector.focus_room(BEDROOM)
+	projector.focus_room(STAIR_HALL)
 	projector._capture_sound(source, 1)
 	_check(projector._take_audible_events(1).is_empty(), "ordinary sound does not cross the stairs")
 	projector._capture_sound(source, 1, Projector.Loudness.LOUD)
@@ -217,7 +219,7 @@ func _test_acoustics() -> void:
 			"loud sound crosses the stairs without its location")
 	projector.focus_room(STUDY)
 	projector._capture_sound(source, 1, Projector.Loudness.LOUD)
-	_check(projector._take_audible_events(1).is_empty(), "vertically aligned Study misses a loud sound")
+	_check(projector._take_audible_events(1).is_empty(), "Study misses the loud cue two connections away")
 	projector._capture_sound(source, 1, Projector.Loudness.VERY_LOUD)
 	sounds = projector._take_audible_events(1)
 	_check(sounds.size() == 1 and not sounds[0].has("location"),
@@ -226,14 +228,14 @@ func _test_acoustics() -> void:
 	var speech := {"kind": &"room_speech", "cell": UPPER, "tick": 2, "text": "missed words",
 		"recognized_voice": &"test_a"}
 	projector._capture_speech([speech], 2)
-	projector.focus_room(READING_ROOM)
+	projector.focus_room(LANDING)
 	speech.merge({"tick": 3, "loudness": Projector.Loudness.WHISPER}, true)
 	projector._capture_speech([speech], 3)
 	sounds = projector._take_audible_events(3)
 	_check(sounds.size() == 1 and sounds[0].kind == &"indistinct_speech"
 			and not sounds[0].has("text") and projector.attended_speech_history().is_empty(),
 			"neither missed speech nor an upstairs whisper enters the transcript")
-	projector.focus_room(BEDROOM)
+	projector.focus_room(STAIR_HALL)
 	speech.merge({"tick": 4, "loudness": Projector.Loudness.LOUD, "text": "attended words"}, true)
 	projector._capture_speech([speech], 4)
 	_check(projector.attended_speech_history() == [{"lines": [
@@ -247,14 +249,14 @@ func _test_witnesses() -> void:
 	var cast: Dictionary[StringName, Dictionary] = {
 		&"downstairs": {"start_cell": UPPER - Vector3i.UP},
 		&"upstairs": {"start_cell": UPPER},
-		&"parlor": {"start_cell": PreviewFixture.PREPARATIONS.telephone.cell},
+		&"parlor": {"start_cell": House.PHONE_APPROACH},
 	}
 	# Controlled bulb beside the stairs; the live Parlor preparations stay put.
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front",
 			{"telephone": PreviewFixture.PREPARATIONS.telephone, "bulb_cells": [LOWER]}, projector)
-	runtime.focus_room(READING_ROOM)
+	runtime.focus_room(LANDING)
 	runtime.queue_telephone_ring()
-	runtime.queue_bulb_pop(BEDROOM)
+	runtime.queue_bulb_pop(STAIR_HALL)
 	clock.advance(Main.TICK_USEC)
 	_check(runtime._actors[&"downstairs"].memory == [
 		{"tick": 1, "cell": LOWER, "cue": Runtime.Cue.BULB_POP},

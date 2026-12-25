@@ -70,7 +70,7 @@ func _check_placement(config: Dictionary) -> void:
 	_check(legacy.error.is_empty() and Loader.select_natural_floorboards(
 			legacy.scenario.natural_floorboards, SEED).is_empty(), "older fixtures have no natural boards")
 	var source: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Loader.DEFAULT_PATH))
-	for invalid: Array in [[0, 0, -2], [1, 0, -2], [-1, 0, -4], [2, 0, 3], [0.5, 0, 0]]:
+	for invalid: Array in [[0, 0, -2], [1, 0, -2], [-1, 0, -4], [3, 0, 4], [0.5, 0, 0]]:
 		# Duplicate, obstacle, non-timber floor, outside, and malformed coordinate.
 		source.natural_floorboards.candidates[1] = invalid
 		_check(Loader.parse(JSON.stringify(source)).error.begins_with("natural_floorboards.candidates"),

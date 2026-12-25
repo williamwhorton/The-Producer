@@ -39,15 +39,18 @@ func _test_authored_scenarios() -> void:
 	_check(second.cast == {
 		&"test_c": {"room_id": &"study", "start_cell": Vector3i(2, 0, 1)},
 	}, "modified cast and start were loaded")
-	_check(second.surveillance.camera_rooms == [&"study", &"parlor", &"bedroom", &"bathroom", &"reading_room"],
+	_check(second.surveillance.camera_rooms == [&"study", &"parlor", &"entry_hall", &"stair_hall",
+			&"rear_hall", &"kitchen", &"dining", &"powder_room", &"primary_bedroom", &"bedroom",
+			&"en_suite", &"landing", &"reading_room", &"bathroom"],
 			"authored surveillance values were retained")
-	_check(first.parameters.additional_reading_spots == [Vector3i(2, 0, -4), Vector3i(0, 1, -1)]
+	_check(first.parameters.additional_reading_spots == [Vector3i(-2, 0, -5), Vector3i(3, 1, 2)]
 			and second.parameters.additional_reading_spots.is_empty(),
 			"the live scenario adds validated reading spots on both floors; old scenarios need no extra field")
 	var start: Vector3i = second.parameters.navigation_example_start
 	var exit_id: StringName = second.parameters.required_exit_id
 	var plan := Preview.floor_plan(true, start, exit_id)
-	_check(plan.example_route == [Vector3i(2, 0, 1), Vector3i(2, 0, 2)],
+	_check(plan.example_route == [Vector3i(2, 0, 1), Vector3i(2, 0, 2), Vector3i(3, 0, 2),
+			Vector3i(3, 0, 3)],
 			"modified parameters change the preview projection without a new house")
 	_check(not plan.has("cast") and not plan.has("surveillance") and not plan.has("parameters"),
 			"the renderer gets the floor plan and example, not the scenario")
@@ -64,28 +67,32 @@ func _test_rejections() -> void:
 	_expect_error(Loader.parse(text.replace('"id": "test_b"', '"id": "test_a"')), "duplicate cast identifier")
 	_expect_error(Loader.parse(text.replace('"room_id": "study"', '"room_id": "attic"')),
 			"cast[1] (test_b).room_id: unknown room 'attic'")
-	for cell in ["[1, 0, -1]", "[1, 1, 1]", "[2, 0, 3]", "[-3, 0, 2]"]:
+	for cell in ["[1, 0, -1]", "[1, 1, 1]", "[3, 0, 4]", "[-3, 0, 2]"]:
 		_expect_error(Loader.parse(text.replace("[1, 0, 1]", cell)), "is not walkable in room 'study'")
 	for cell in ["[1.5, 0, 1]", "[4294967297, 0, 1]", "[1, 0]"]:
 		_expect_error(Loader.parse(text.replace("[1, 0, 1]", cell)), "expected three integers")
-	_expect_error(Loader.parse(text.replace('"study", "bedroom"', '"attic", "bedroom"')),
+	_expect_error(Loader.parse(text.replace('"study", "entry_hall"', '"attic", "entry_hall"')),
 			"surveillance.camera_rooms: unknown room 'attic'")
-	_expect_error(Loader.parse(text.replace('"study", "bedroom"', '"parlor", "bedroom"')),
+	_expect_error(Loader.parse(text.replace('"study", "entry_hall"', '"parlor", "entry_hall"')),
 			"surveillance.camera_rooms: duplicate room 'parlor'")
-	_expect_error(Loader.parse(text.replace('"study", "bedroom"', '"bedroom"')),
+	_expect_error(Loader.parse(text.replace('"study", "entry_hall"', '"entry_hall"')),
 			"surveillance.camera_rooms: missing coverage for room 'study'")
 	_expect_error(Loader.parse(text.replace(', "bathroom"', '')),
 			"surveillance.camera_rooms: missing coverage for room 'bathroom'")
 	_expect_error(Loader.parse(text.replace(', "reading_room"', '')),
 			"surveillance.camera_rooms: missing coverage for room 'reading_room'")
+	_expect_error(Loader.parse(text.replace(', "stair_hall"', '')),
+			"surveillance.camera_rooms: missing coverage for room 'stair_hall'")
 	var upper_cast := Loader.parse(text.replace('"room_id": "study", "start_cell": [1, 0, 1]',
-			'"room_id": "reading_room", "start_cell": [1, 1, 0]'))
+			'"room_id": "reading_room", "start_cell": [3, 1, 2]'))
 	_check(upper_cast.error.is_empty(), "an upstairs start with stair access to the exit is valid")
 	_expect_error(Loader.parse(text.replace('"navigation_example_start": [-3, 0, 2]',
-			'"navigation_example_start": [2, 0, 3]')), "expected a walkable cell with a route")
-	for invalid in ["{}", "[[2, 1, -4]]", "[[2, 0, -1]]", "[[2, 0, -4], [2, 0, -4]]",
-			"[[0, 1, -2]]", "[[0, 2, -1]]", "[[1, 0, -4]]", "[[-1, 1, -3]]"]:
-		_expect_error(Loader.parse(text.replace("[[2, 0, -4], [0, 1, -1]]", invalid)),
+			'"navigation_example_start": [3, 0, 4]')), "expected a walkable cell with a route")
+	var upper_landing := Loader.parse(text.replace("[[-2, 0, -5], [3, 1, 2]]", "[[5, 1, -2]]"))
+	_check(upper_landing.error.is_empty(), "the upper landing is a valid walkable cell")
+	for invalid in ["{}", "[[2, 0, -1]]", "[[-2, 0, -5], [-2, 0, -5]]",
+			"[[5, 1, -1]]", "[[0, 2, -1]]", "[[5, 0, -1]]", "[[-4, 1, -6]]"]:
+		_expect_error(Loader.parse(text.replace("[[-2, 0, -5], [3, 1, 2]]", invalid)),
 				"parameters.additional_reading_spots")
 
 

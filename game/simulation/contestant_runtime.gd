@@ -21,21 +21,14 @@ enum Outcome { ACTIVE, VICTORY, ABANDONED }
 
 # The shelf has one open end; the desk blocks its front. Interact from the
 # adjacent walkable cell, then read somewhere distinct from the shelf.
-const _BOOKSHELF_ACCESS := Vector3i(0, 0, -2)
 const _READING_SPOTS := [Vector3i(-2, 0, 1), Vector3i(2, 0, 0), Vector3i(0, 0, -1)]
 const _REST_SPOTS := [Vector3i(-3, 0, 0), Vector3i(-4, 0, 1), Vector3i(3, 0, 1)]
-const _REFUGES := {
-	&"parlor": Vector3i(2, 0, 0), &"study": Vector3i(-3, 0, 0),
-	&"bedroom": Vector3i(-3, 0, 0), &"bathroom": Vector3i(-3, 0, 0),
-	&"reading_room": Vector3i(-3, 0, 0),
-}
 # Provisional routine lengths in executed activity ticks, independent of travel,
 # calendar compression and the selected playback speed.
 const _DAY_DWELL := Vector2i(12, 20)
 const _NIGHT_DWELL := Vector2i(36, 56)
 const _REST_PRESSURE_LIMIT := 60
 const _NIGHT_REST_PRESSURE := 48
-const _BEDSIDE := Vector3i(2, 0, -4)
 const _LEAD_OFFSETS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 
 # Prototype values only: no final memory capacity, psychology scale, or balance.
@@ -89,7 +82,7 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 	_exit_id = exit_id
 	_observations = observations if observations != null else ObservationProjector.new([], [])
 	for spot: Vector3i in additional_reading_spots:
-		if spot != _BOOKSHELF_ACCESS and spot not in _reading_spots:
+		if spot != House.BOOKSHELF_ACCESS and spot not in _reading_spots:
 			_reading_spots.append(spot)
 	_emergence = SupernaturalEmergence.new(clock, anchor_threshold)
 	# Installed capabilities are supplied at setup; live commands cannot add them.
@@ -275,7 +268,9 @@ func _pop_bulb(room: StringName) -> void:
 
 func _can_ring() -> bool:
 	var cell: Variant = _telephone.get("cell")
-	return (cell is Vector3i and House.is_walkable(cell)
+	return (cell is Vector3i and (House.is_walkable(cell) or (
+			cell == House.PHONE_CELL and House.is_walkable(House.PHONE_APPROACH)
+			and House.room_at(House.PHONE_APPROACH) == House.room_at(cell)))
 			and _telephone.get("disconnected") == true and _telephone.get("ringer_prepared") == true)
 
 
@@ -348,9 +343,10 @@ func present_disturbance(cell: Vector3i) -> bool:
 # recipients or producer surveillance coverage. No player-facing command
 # supplies witnesses or cue appraisals.
 func perceive_event(cell: Vector3i, cue: Cue, witnesses: Array[StringName]) -> bool:
-	# A doll on top of furniture has a source cell that actors cannot stand in.
+	# A prop on furniture has a source cell that actors cannot stand in.
 	if (not House.is_walkable(cell) and not (
-			cue == Cue.DOLL_SEEN and House.supports_portable(cell, true))) or cue not in Cue.values():
+			(cue == Cue.DOLL_SEEN and House.supports_portable(cell, true))
+			or (cue == Cue.TELEPHONE_RING and cell == House.PHONE_CELL))) or cue not in Cue.values():
 		return false
 	for id: StringName in witnesses:
 		if not _actors.has(id):
@@ -651,6 +647,7 @@ func _step() -> void:
 				_finish_ordinary(id, actor, &"failed")
 				_begin(actor, &"", [])
 				actor.erase("knock_lead")
+				actor.erase("phone_lead")
 			elif _natural_creaky_cells.has(actor.cell) or _prepared_creaky_cells.has(actor.cell):
 				creaks.append(actor.cell)
 		else:
@@ -710,6 +707,9 @@ func _move_one_cell(actor: Dictionary) -> bool:
 		return false
 	_face_toward(actor, route.front())
 	actor.cell = route.pop_front()
+	if route.is_empty() and actor.has("phone_lead"):
+		_face_toward(actor, actor.phone_lead)
+		actor.erase("phone_lead")
 	actor["last_move_tick"] = _clock.current_tick()
 	return true
 
@@ -737,10 +737,13 @@ func _choose(id: StringName, actor: Dictionary, is_night: bool) -> StringName:
 		var activity := &"investigate"
 		var reaction: Array[Vector3i]
 		if actor.motive == Motive.UNDERSTAND_CUE:
-			reaction = _investigate(start, cue)
+			if pending.kind == Cue.TELEPHONE_RING and cue == House.PHONE_CELL:
+				reaction = House.find_route(start, House.PHONE_APPROACH)
+			else:
+				reaction = _investigate(start, cue)
 		else:
 			activity = &"avoid"
-			var refuge: Vector3i = _REFUGES[House.room_at(cue)]
+			var refuge := Vector3i(2, 0, 0) if House.room_at(cue) == &"parlor" else Vector3i(-3, 0, 0)
 			var blocked: Array[Vector3i] = []
 			if start != cue:
 				blocked.append(cue)
@@ -754,6 +757,12 @@ func _choose(id: StringName, actor: Dictionary, is_night: bool) -> StringName:
 				_face_toward(actor, cue)
 				_show_gesture(actor, &"turns_toward_sound")
 			_begin(actor, activity, reaction)
+			if activity == &"investigate" and pending.kind == Cue.TELEPHONE_RING \
+					and cue == House.PHONE_CELL:
+				if actor.route.is_empty():
+					_face_toward(actor, cue)
+				else:
+					actor["phone_lead"] = cue
 			if activity == &"investigate" and pending.kind == Cue.UNEXPLAINED_KNOCK:
 				actor["knock_lead"] = cue
 			return &"investigate_perceived_cue" if activity == &"investigate" else &"avoid_perceived_cue"
@@ -804,7 +813,7 @@ func _choose_ordinary(actor: Dictionary, is_night: bool) -> bool:
 	var night_rest: bool = is_night and actor.rest_pressure >= _NIGHT_REST_PRESSURE \
 			and actor.fear == 0 and actor.stress == 0
 	if night_rest:
-		var comfortable_spots := (_REST_SPOTS + [_BEDSIDE]).filter(func(spot: Vector3i) -> bool:
+		var comfortable_spots := (_REST_SPOTS + House.BEDSIDE_SPOTS).filter(func(spot: Vector3i) -> bool:
 			return _temperatures.get(House.room_at(spot), Temperature.COMFORTABLE) == Temperature.COMFORTABLE)
 		route = _nearest_rest_route(start, comfortable_spots)
 		night_rest = not route.is_empty()
@@ -812,7 +821,7 @@ func _choose_ordinary(actor: Dictionary, is_night: bool) -> bool:
 	if not night_rest:
 		# A completed book occupation makes another shelf trip less useful than
 		# taking a break. An interrupted one remains an available choice.
-		var shelf_route := House.find_route(start, _BOOKSHELF_ACCESS)
+		var shelf_route := House.find_route(start, House.BOOKSHELF_ACCESS)
 		var rest_route := _nearest_rest_route(start, _REST_SPOTS)
 		if not shelf_route.is_empty() and (rest_route.is_empty() or (
 				actor.last_occupation != &"read" and _clock.draw_int(0, 2) == 0)):
@@ -864,7 +873,7 @@ func _choose_reading_destination(id: StringName, actor: Dictionary) -> void:
 func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 	var action: Dictionary = actor.ordinary
 	if (actor.cell != action.target or not House.is_walkable(actor.cell)
-			or (action.phase == OrdinaryPhase.RETRIEVE and actor.cell != _BOOKSHELF_ACCESS)
+			or (action.phase == OrdinaryPhase.RETRIEVE and actor.cell != House.BOOKSHELF_ACCESS)
 			or (action.phase == OrdinaryPhase.SUSTAIN and actor.activity == &"read"
 				and (not action.holds_book or actor.cell not in _reading_spots))):
 		_finish_ordinary(id, actor, &"failed")
@@ -872,7 +881,7 @@ func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 	if action.phase == OrdinaryPhase.RETRIEVE:
 		action.holds_book = true
 		action.phase = OrdinaryPhase.BOOK_IN_HAND
-		_face_toward(actor, House.furniture_center_cell(&"bookshelf"))
+		_face_toward(actor, House.BOOKSHELF_ACCESS + Vector3i.RIGHT)
 		_show_gesture(actor, &"picks_up_book")
 		_clock._trace(&"book_retrieved", {"contestant_id": id, "cell": actor.cell})
 		return

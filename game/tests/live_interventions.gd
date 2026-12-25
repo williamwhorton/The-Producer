@@ -128,7 +128,7 @@ func _check_ordinary_poses() -> void:
 func _check_unavailable() -> void:
 	_check(_confirm.disabled and _action.disabled and _pending.disabled,
 			"the HUD needs a valid selected target and starts with an empty queue")
-	await _select_floor(Vector3(0.50, 0, 1.2))
+	await _select_floor(Vector3(0.50, 0, 1.0))
 	_check(_confirm.disabled and _devices.text.is_empty(),
 			"Study is selectable but neither intervention is prepared there")
 	_main._confirm_action(&"hot")
@@ -159,7 +159,7 @@ func _check_temperature() -> Vector3:
 	_click(_cancel)
 	_pending.get_popup().index_pressed.emit(1)
 	_click(_cancel)
-	await _select_floor(Vector3(0.50, 0, 1.2))
+	await _select_floor(Vector3(0.50, 0, 1.0))
 	_check(_pending.item_count == 1 and _pending.text == "Parlor: Set hot" and _confirm.disabled,
 			"changing selection leaves the confirmed target intact")
 	var initial := _main._runtime.camera_snapshot()
@@ -211,7 +211,7 @@ func _check_ring(ordinary_step: Vector3) -> void:
 	_check(not _ring.visible and _pose(A) == &"stationary", "queued ring is silent during pause")
 	_click(_pause)
 	_main._process(STEP)
-	_check(_ring.visible and _ring.position.is_equal_approx(Vector3(-1.5, 1.55, 1))
+	_check(_ring.visible and _ring.position.is_equal_approx(Vector3(-2.10, 1.55, -0.81))
 			and _ring.text == "BRRING!" and _pending.disabled,
 			"the captured ring is rendered at the prepared phone on the first tick")
 	_check(_pose(A) == &"turns_toward_sound" and _pose(B) == &"stationary",
@@ -219,7 +219,7 @@ func _check_ring(ordinary_step: Vector3) -> void:
 	var frame := _main._runtime.camera_snapshot()
 	var observation: Dictionary = frame.contestants.front()
 	_check(observation.size() == 7 and observation.gesture == &"turns_toward_sound"
-			and observation.facing == Vector2i(1, -1)
+			and observation.facing == Vector2i(0, -1)
 			and observation.activity == &"stationary" and observation.source == &"house_cameras"
 			and observation.location.size() == 2,
 			"the camera reveals a physical gesture alongside the existing fields, never the route")
@@ -267,14 +267,14 @@ func _check_knock() -> void:
 	_main._process(STEP)
 	_check("Knock" not in caption.text and _main._clock.current_tick() == 5, "the cue fades as time continues")
 
-	for tick in range(6, 69):
+	for tick in range(6, 71):
 		_main._process(STEP)
 		if tick in [16, 59]:
 			_check(_pose(B) == &"raises_hands" and _action.item_count == 5,
 					"ward at tick %d shows only a physical gesture and no producer control" % tick)
 			await process_frame
 			await process_frame
-		if tick in [19, 68]:
+		if tick in [19, 70]:
 			_check("Knock" in caption.text, "knocks continue after failure and return after suppression")
 			await process_frame
 			await process_frame
@@ -337,7 +337,7 @@ func _advance_until_pose(pose: StringName) -> bool:
 
 
 func _check_adjacent_effects() -> void:
-	await _select_floor(Vector3(-1.5, 0.20, 1.0))
+	await _select_floor(Vector3(-2.10, 0.58, -0.81))
 	_check(_main._selected_target == &"phone" and _action.item_count == 1,
 			"direct phone selection offers only the phone order")
 	_click(_pause)

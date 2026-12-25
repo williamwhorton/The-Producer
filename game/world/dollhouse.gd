@@ -15,8 +15,10 @@ const SHARED_CELL_SPACING := 0.58
 const SOUND_DISPLAY_SECONDS := 1.0
 const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
-const FLOOR_HEIGHT := 2.0
-const STAIR_RISE_FRACTION := 0.75 # The final half-cell is the flat upper landing.
+const FLOOR_HEIGHT := 3.3
+const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
+const STAIR_START := 0.1
+const STAIR_END := 0.9 # Both landings have half a cell beyond their centers.
 const EffectSounds = preload("res://world/effect_sounds.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ParticipantFigure = preload("res://world/participant_figure.gd")
@@ -70,7 +72,7 @@ var context_selection_enabled := true
 
 
 func _ready() -> void:
-	_camera.look_at(Vector3(0, 0.25, 0))
+	_camera.look_at(Vector3(0.5, 0.25, -1.8))
 	_selection_material.albedo_color = SELECTION_COLOR
 	_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -86,8 +88,13 @@ func show_plan(plan: Dictionary) -> void:
 	var rim := Color("#252c3a")
 	var room_colors := {
 		&"parlor": Color("#697d77"), &"study": Color("#867268"),
-		&"bedroom": Color("#77728a"), &"bathroom": Color("#567987"),
-		&"reading_room": Color("#587786"),
+		&"entry_hall": Color("#917d68"), &"stair_hall": Color("#917d68"),
+		&"rear_hall": Color("#917d68"), &"landing": Color("#917d68"),
+		&"kitchen": Color("#8c9d98"), &"dining": Color("#947468"),
+		&"powder_room": Color("#6e9393"), &"en_suite": Color("#6e9393"),
+		&"primary_bedroom": Color("#8b7378"), &"bedroom": Color("#77728a"),
+		&"bathroom": Color("#567987"),
+		&"reading_room": Color("#6e7b64"),
 	}
 	for room_id: StringName in plan.rooms:
 		var room: Dictionary = plan.rooms[room_id]
@@ -106,15 +113,19 @@ func show_plan(plan: Dictionary) -> void:
 				room_id, true, floor)
 	for edge: Array in plan.walls:
 		var outward: Vector3i = edge[1] - edge[0]
-		# The near walls and interior partition are cut down for floor visibility.
-		var tall := outward.x < 0 or outward.z < 0
-		var height := 1.6 if tall else 0.2
+		# Leave clipped exterior walls as a backdrop and cut partitions below eye level.
+		var outer_wall := House.room_at(edge[1]) == NO_ROOM
+		var tall := outer_wall and (outward.x < 0 or outward.z < 0)
+		var height := 1.65 if tall else 0.24
 		var center := _cell_center(edge[0]).lerp(_cell_center(edge[1]), 0.5)
-		var size := Vector3(1, height, 0.15) if outward.x == 0 else Vector3(0.15, height, 1)
+		var size := Vector3(1, height, 0.10) if outward.x == 0 else Vector3(0.10, height, 1)
 		_box(center + Vector3.UP * height / 2, size, Color("#566176") if tall else rim,
 				NO_ROOM, false, edge[0].y)
 	for edge: Array in plan.exits:
-		_draw_exit(edge[0], edge[1])
+		_draw_threshold(edge[0], edge[1], "EXIT")
+	_draw_threshold(plan.back_door[0], plan.back_door[1], "BACK DOOR")
+	for door: Array in House.DOORS:
+		_draw_interior_casing(door[0], door[1])
 	_stairs = plan.stairs
 	for flight: Array in _stairs:
 		_draw_stairs(flight, plan.rooms)
@@ -143,8 +154,8 @@ func show_floor(floor: int) -> void:
 func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
 	var details := {
 		&"floorboards": [Vector3(0.72, 0.018, 0.45), Color("#8e7664"), 0.01],
-		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.125],
-		&"thermostat": [Vector3(0.26, 0.32, 0.16), Color("#8ba9b7"), 0.36],
+		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.57],
+		&"thermostat": [Vector3(0.16, 0.32, 0.26), Color("#8ba9b7"), 1.32],
 		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), 0.96],
 	}
 	var fixture: Array = details[target]
@@ -154,7 +165,16 @@ func show_preparation_site(target: StringName, room: StringName, cell: Vector3i)
 				fixture[0], fixture[1])
 		return
 	# The fixture shares the observed room's lighting state.
-	var body := _box(_cell_center(cell) + Vector3.UP * fixture[2], fixture[0], fixture[1],
+	var anchor := _cell_center(cell)
+	if target == &"phone":
+		anchor += House.PHONE_OFFSET
+	if target == &"thermostat":
+		# Mount on the west Parlor / east Study partition, inside the site cell.
+		var wall_side := -1.0 if room == &"parlor" else 1.0
+		_box(anchor + Vector3(wall_side * 0.48, 0.76, 0), Vector3(0.10, 1.52, 0.36),
+				Color("#795f51"), room, false, cell.y)
+		anchor.x += wall_side * 0.36
+	var body := _box(anchor + Vector3.UP * fixture[2], fixture[0], fixture[1],
 			room, false, cell.y)
 	_tag_target(body, room, target)
 	_available_fixtures.get_or_add(target, []).append(room)
@@ -281,10 +301,10 @@ func show_contestants(observed: Array[Dictionary], participant_names: Dictionary
 		figure.set_pose(entry.activity, entry.get("gesture", &""), (cell.x + cell.z + cell.y) % 2 == 0)
 		figure.set_dimmed(entry.location.room_id in _dimmed_rooms)
 		var collider: CollisionShape3D = body.get_node("Shape")
-		collider.shape.size = figure.pick_size
-		collider.position = figure.pick_center
+		collider.shape.size = figure.pick_size * ADULT_SCALE
+		collider.position = figure.pick_center * ADULT_SCALE
 		var label: Label3D = marker.get_node("Identity")
-		label.position = body.position + Vector3.UP * (1.05 + (rank % 2) * 0.31)
+		label.position = body.position + Vector3.UP * (2.16 + (rank % 2) * 0.31)
 		_show_marker(marker)
 
 	for id: StringName in missing:
@@ -328,6 +348,8 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 		var cell: Variant = event.get("location", {}).get("cell")
 		if label != null and cell is Vector3i and cell.y == _displayed_floor:
 			var source := _cell_center(cell) + Vector3.UP * 1.55
+			if event.kind == &"telephone_ring" and cell == House.PHONE_CELL:
+				source += House.PHONE_OFFSET
 			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
 			if event.kind == &"bulb_pop":
@@ -440,6 +462,7 @@ func _add_contestant_marker(id: StringName, participant_name: String) -> Node3D:
 	body.set_meta(&"target", &"contestant")
 	var figure := ParticipantFigure.new(id)
 	figure.name = "Figure"
+	figure.scale = ADULT_SCALE
 	body.add_child(figure)
 	# Preserve the original placement obstruction at the real cell, independent
 	# of the rendered pose and same-cell separation.
@@ -601,93 +624,199 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	var oak := Color("#795c46")
 	var pine := Color("#bb9670")
 	var velvet := Color("#68374a")
+	var linen := Color("#d6ccc0")
+	var porcelain := Color("#c5d0ca")
+	var basin := Color("#78968f")
 
-	var sofa := _rect_center(obstacles.sofa.bounds)
-	_box(sofa + Vector3(0, 0.24, 0), Vector3(2.25, 0.48, 0.73), velvet, &"parlor")
-	_box(sofa + Vector3(0, 0.50, -0.26), Vector3(2.25, 0.55, 0.17), velvet, &"parlor")
-	var table := _rect_center(obstacles.table.bounds)
+	var sofa := _rect_center(obstacles.sofa.bounds) + Vector3(0, 0, -0.06)
+	_box(sofa + Vector3(0, 0.27, 0), Vector3(2.45, 0.54, 0.86), velvet, &"parlor")
+	_box(sofa + Vector3(0, 0.65, -0.32), Vector3(2.45, 0.68, 0.22), velvet, &"parlor")
+	for side: float in [-1.0, 1.0]:
+		_box(sofa + Vector3(side * 1.12, 0.36, 0.06), Vector3(0.21, 0.72, 0.69), velvet, &"parlor")
+	var table := _rect_center(obstacles.table.bounds) + Vector3(0, 0, 0.20)
+	var rug_color := Color("#75746e")
+	var rug := _mesh_box(_floor_views[House.GROUND], Vector3(-3.05, 0.008, -0.95),
+			Vector3(2.95, 0.012, 2.75), rug_color)
+	_room_materials[&"parlor"][rug.mesh.material] = rug_color
 	_box(table + Vector3(0, 0.18, 0), Vector3(0.74, 0.36, 0.31), oak, &"parlor")
-	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.64), pine, &"parlor") \
+	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.58), pine, &"parlor") \
 			.set_meta(&"portable_surface", &"table")
+	_place_furniture(obstacles.parlor_chair, rooms, [
+		[Vector3(0, 0.26, 0), Vector3(0.88, 0.52, 0.85), velvet],
+		[Vector3(-0.34, 0.64, 0), Vector3(0.20, 0.64, 0.83), velvet],
+	])
+	_place_furniture(obstacles.foyer_bench, rooms, [
+		[Vector3(0, 0.27, 0.19), Vector3(1.62, 0.09, 0.53), pine],
+		[Vector3(-0.68, 0.13, 0.19), Vector3(0.10, 0.27, 0.45), oak],
+		[Vector3(0.68, 0.13, 0.19), Vector3(0.10, 0.27, 0.45), oak],
+	])
 
-	var shelf := _rect_center(obstacles.bookshelf.bounds)
-	_box(shelf + Vector3(0, 0.55, -0.24), Vector3(1.88, 1.10, 0.28), oak, &"study")
-	_box(shelf + Vector3(0, 1.12, -0.18), Vector3(1.98, 0.12, 0.43), pine, &"study")
+	# A compact, west-facing case at the end of the reserved Study furniture row.
+	var shelf := _cell_center(House.BOOKSHELF_ACCESS + Vector3i.RIGHT)
+	_box(shelf + Vector3(0.19, 0.55, 0), Vector3(0.18, 1.10, 0.86), oak, &"study")
+	_box(shelf + Vector3(0.02, 0.55, 0), Vector3(0.51, 0.10, 0.86), pine, &"study")
+	_box(shelf + Vector3(0.02, 1.12, 0), Vector3(0.51, 0.12, 0.86), pine, &"study")
 	for i in range(6):
 		var cloth := velvet if i % 2 == 0 else Color("#b58952")
-		_box(shelf + Vector3(-0.62 + 0.22 * i, 0.76, -0.04), Vector3(0.17, 0.37, 0.16), cloth, &"study")
+		_box(shelf + Vector3(0, 0.76, -0.32 + 0.128 * i),
+				Vector3(0.31, 0.32, 0.10), cloth, &"study")
 	var desk := _rect_center(obstacles.desk.bounds)
-	_box(desk + Vector3(0, 0.31, 0), Vector3(1.31, 0.62, 0.61), oak, &"study")
-	_box(desk + Vector3(0, 0.66, 0), Vector3(1.55, 0.12, 0.83), pine, &"study") \
+	_box(desk + Vector3(0.60, 0.42, 0), Vector3(0.31, 0.84, 0.70), oak, &"study")
+	_box(desk + Vector3(-0.64, 0.42, 0), Vector3(0.11, 0.84, 0.70), oak, &"study")
+	_box(desk + Vector3(0, 0.88, 0), Vector3(1.55, 0.10, 0.83), pine, &"study") \
 			.set_meta(&"portable_surface", &"desk")
+	_box(desk + Vector3(0, 0.28, 0.23), Vector3(0.50, 0.11, 0.46), pine, &"study")
+	_box(desk + Vector3(0, 0.14, 0.24), Vector3(0.14, 0.27, 0.15), oak, &"study")
+	_box(desk + Vector3(0, 0.57, 0.41), Vector3(0.48, 0.49, 0.09), oak, &"study")
 
-	var linen := Color("#d6ccc0")
-	_place_furniture(obstacles.bed, rooms, [
-		[Vector3(0, 0.14, 0), Vector3(0.84, 0.28, 1.84), oak], # frame
-		[Vector3(0, 0.35, 0), Vector3(0.80, 0.22, 1.76), linen], # mattress
-		[Vector3(0, 0.47, 0.24), Vector3(0.82, 0.06, 1.20), velvet], # quilt
-		[Vector3(0, 0.50, -0.62), Vector3(0.61, 0.09, 0.39), Color("#e9dfd0")],
-		[Vector3(0, 0.35, -0.88), Vector3(0.88, 0.70, 0.13), pine], # headboard
+	_place_furniture(obstacles.kitchen_counter, rooms, [
+		[Vector3(0, 0.44, -0.09), Vector3(2.94, 0.88, 0.72), Color("#b0a386")],
+		[Vector3(0, 0.94, -0.07), Vector3(2.94, 0.16, 0.76), linen],
+		[Vector3(0, 0.51, 0.275), Vector3(0.76, 0.64, 0.04), Color("#41464b")],
+		[Vector3(0, 0.51, 0.30), Vector3(0.56, 0.34, 0.025), Color("#252c3a")],
+		[Vector3(0, 0.78, 0.31), Vector3(0.60, 0.05, 0.06), porcelain],
+		[Vector3(0, 1.027, -0.03), Vector3(0.78, 0.012, 0.57), Color("#41464b")],
+		[Vector3(-0.20, 1.04, -0.03), Vector3(0.24, 0.021, 0.24), Color("#646366")],
+		[Vector3(0.20, 1.04, -0.03), Vector3(0.24, 0.021, 0.24), Color("#646366")],
+		[Vector3(1.01, 1.026, -0.03), Vector3(0.72, 0.012, 0.51), basin],
+		[Vector3(1.01, 1.12, -0.32), Vector3(0.09, 0.20, 0.10), Color("#677782")],
 	])
-	_place_furniture(obstacles.wardrobe, rooms, [
+	for cabinet: float in [-1.12, -0.66, 0.66, 1.12]:
+		_place_furniture(obstacles.kitchen_counter, rooms, [
+			[Vector3(cabinet, 0.43, 0.28), Vector3(0.42, 0.72, 0.05), pine],
+			[Vector3(cabinet, 0.69, 0.32), Vector3(0.14, 0.035, 0.04), oak],
+		])
+	_place_furniture(obstacles.refrigerator, rooms, [
+		[Vector3(-0.05, 1.02, 0), Vector3(0.79, 2.04, 0.90), Color("#9ba6a8")],
+		[Vector3(0.35, 0.70, 0), Vector3(0.09, 1.32, 0.88), porcelain],
+		[Vector3(0.35, 1.71, 0), Vector3(0.09, 0.65, 0.88), porcelain],
+		[Vector3(0.43, 1.21, 0.28), Vector3(0.10, 0.23, 0.05), Color("#555b5f")],
+		[Vector3(0.43, 1.55, 0.28), Vector3(0.10, 0.17, 0.05), Color("#555b5f")],
+	])
+	_place_furniture(obstacles.dining_table, rooms, [
+		[Vector3(0, 0.83, 0), Vector3(1.02, 0.12, 1.86), pine],
+		[Vector3(0, 0.39, 0), Vector3(0.32, 0.79, 0.90), oak],
+	])
+	for side: float in [-1.0, 1.0]:
+		for end: float in [-1.0, 1.0]:
+			_place_furniture(obstacles.dining_table, rooms, [
+				[Vector3(side * 0.68, 0.27, end * 0.49), Vector3(0.54, 0.54, 0.50), oak],
+				[Vector3(side * 0.90, 0.56, end * 0.49), Vector3(0.09, 0.69, 0.50), pine],
+			])
+	_place_furniture(obstacles.sideboard, rooms, [
+		[Vector3(-0.15, 0.46, 0), Vector3(0.58, 0.92, 1.83), oak],
+		[Vector3(-0.15, 0.95, 0), Vector3(0.61, 0.08, 1.90), pine],
+		[Vector3(0.15, 0.67, -0.44), Vector3(0.05, 0.23, 0.80), pine],
+		[Vector3(0.15, 0.67, 0.44), Vector3(0.05, 0.23, 0.80), pine],
+	])
+	_place_furniture(obstacles.primary_bed, rooms, [
+		[Vector3(0, 0.16, -0.20), Vector3(1.80, 0.32, 2.42), oak],
+		[Vector3(0, 0.45, -0.20), Vector3(1.76, 0.28, 2.36), linen],
+		[Vector3(0, 0.61, 0.06), Vector3(1.77, 0.06, 1.78), Color("#4c6869")],
+		[Vector3(0, 0.65, -1.02), Vector3(1.58, 0.10, 0.40), Color("#e9dfd0")],
+		[Vector3(0, 0.49, -1.40), Vector3(1.83, 0.98, 0.13), pine],
+	])
+	_place_furniture(obstacles.bed, rooms, [
+		[Vector3(0, 0.16, -0.20), Vector3(1.24, 0.32, 2.36), oak],
+		[Vector3(0, 0.44, -0.20), Vector3(1.20, 0.24, 2.30), linen],
+		[Vector3(0, 0.59, 0.06), Vector3(1.22, 0.06, 1.74), velvet],
+		[Vector3(0, 0.62, -1.02), Vector3(0.86, 0.10, 0.40), Color("#e9dfd0")],
+		[Vector3(0, 0.49, -1.40), Vector3(1.29, 0.98, 0.13), pine],
+	])
+	var nightstand := [
+		[Vector3(0, 0.29, 0), Vector3(0.60, 0.58, 0.55), oak],
+		[Vector3(0, 0.62, 0), Vector3(0.64, 0.08, 0.59), pine],
+		[Vector3(0, 0.84, -0.04), Vector3(0.09, 0.34, 0.09), oak],
+		[Vector3(0, 1.13, -0.04), Vector3(0.33, 0.27, 0.33), linen],
+	]
+	_place_furniture(obstacles.master_nightstand, rooms, nightstand)
+	_place_furniture(obstacles.bedroom_nightstand, rooms, nightstand)
+	var wardrobe := [
 		[Vector3(0, 0.56, -0.12), Vector3(0.72, 1.12, 0.62), oak],
 		[Vector3(-0.17, 0.58, 0.21), Vector3(0.31, 0.93, 0.06), pine],
 		[Vector3(0.17, 0.58, 0.21), Vector3(0.31, 0.93, 0.06), pine],
 		[Vector3(-0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
 		[Vector3(0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
-	])
+	]
+	_place_furniture(obstacles.wardrobe, rooms, wardrobe, House.BEDROOM_WARDROBE_FRONT)
+	_place_furniture(obstacles.primary_wardrobe, rooms, wardrobe)
 
-	var porcelain := Color("#c5d0ca")
-	var basin := Color("#78968f")
 	_place_furniture(obstacles.bathtub, rooms, [
-		[Vector3(0, 0.13, 0), Vector3(0.83, 0.26, 1.82), porcelain],
-		[Vector3(0, 0.27, 0), Vector3(0.60, 0.04, 1.58), basin],
-		[Vector3(-0.36, 0.35, 0), Vector3(0.12, 0.19, 1.82), porcelain],
-		[Vector3(0.36, 0.35, 0), Vector3(0.12, 0.19, 1.82), porcelain],
-		[Vector3(0, 0.35, -0.85), Vector3(0.62, 0.19, 0.12), porcelain],
-		[Vector3(0, 0.35, 0.85), Vector3(0.62, 0.19, 0.12), porcelain],
-		[Vector3(0, 0.49, -0.85), Vector3(0.12, 0.10, 0.13), Color("#677782")],
+		[Vector3(0, 0.13, 0), Vector3(0.83, 0.26, 1.88), porcelain],
+		[Vector3(0, 0.27, 0), Vector3(0.60, 0.04, 1.64), basin],
+		[Vector3(-0.36, 0.35, 0), Vector3(0.12, 0.19, 1.88), porcelain],
+		[Vector3(0.36, 0.35, 0), Vector3(0.12, 0.19, 1.88), porcelain],
+		[Vector3(0, 0.35, -0.88), Vector3(0.62, 0.19, 0.12), porcelain],
+		[Vector3(0, 0.35, 0.88), Vector3(0.62, 0.19, 0.12), porcelain],
+		[Vector3(0, 0.49, -0.88), Vector3(0.12, 0.10, 0.12), Color("#677782")],
 	])
-	_place_furniture(obstacles.toilet, rooms, [
+	var toilet := [
 		[Vector3(0, 0.32, -0.25), Vector3(0.57, 0.64, 0.28), porcelain], # cistern
 		[Vector3(0, 0.17, 0.10), Vector3(0.32, 0.34, 0.39), porcelain], # pedestal
 		[Vector3(0, 0.36, 0.11), Vector3(0.47, 0.17, 0.52), porcelain], # seat and bowl
 		[Vector3(0, 0.448, 0.13), Vector3(0.29, 0.008, 0.30), basin],
-	])
-	_place_furniture(obstacles.sink, rooms, [
-		[Vector3(0, 0.26, 0), Vector3(0.25, 0.52, 0.27), porcelain],
-		[Vector3(0, 0.54, 0), Vector3(0.66, 0.18, 0.54), porcelain],
-		[Vector3(0, 0.634, 0.03), Vector3(0.43, 0.008, 0.28), basin],
-		[Vector3(0, 0.69, -0.20), Vector3(0.10, 0.12, 0.11), Color("#677782")],
+	]
+	_place_furniture(obstacles.toilet, rooms, toilet)
+	_place_furniture(obstacles.powder_toilet, rooms, toilet)
+	var sink := [
+		[Vector3(0, 0.40, 0), Vector3(0.25, 0.80, 0.27), porcelain],
+		[Vector3(0, 0.87, 0), Vector3(0.66, 0.18, 0.54), porcelain],
+		[Vector3(0, 0.964, 0.03), Vector3(0.43, 0.008, 0.28), basin],
+		[Vector3(0, 1.02, -0.20), Vector3(0.10, 0.12, 0.11), Color("#677782")],
+	]
+	_place_furniture(obstacles.sink, rooms, sink)
+	_place_furniture(obstacles.powder_sink, rooms, sink)
+	_place_furniture(obstacles.en_suite_toilet, rooms, toilet)
+	_place_furniture(obstacles.en_suite_vanity, rooms, sink)
+	_place_furniture(obstacles.en_suite_shower, rooms, [
+		[Vector3(0, 0.07, 0), Vector3(0.86, 0.14, 0.88), porcelain],
+		[Vector3(0, 0.145, 0), Vector3(0.70, 0.01, 0.72), basin],
+		[Vector3(0.39, 0.88, 0), Vector3(0.07, 1.70, 0.88), Color("#a7b8b5")],
+		[Vector3(0.34, 1.66, -0.31), Vector3(0.17, 0.07, 0.17), Color("#677782")],
 	])
 
+	_place_furniture(obstacles.reading_desk, rooms, [
+		[Vector3(0, 0.85, 0.10), Vector3(1.71, 0.11, 0.73), pine],
+		[Vector3(-0.65, 0.41, 0.10), Vector3(0.33, 0.82, 0.65), oak],
+		[Vector3(0.65, 0.41, 0.10), Vector3(0.10, 0.82, 0.65), oak],
+		# Tuck the desk chair under the worktop so the north approach stays clear.
+		[Vector3(0, 0.26, -0.16), Vector3(0.49, 0.52, 0.46), oak],
+		[Vector3(0, 0.77, -0.35), Vector3(0.49, 0.64, 0.09), pine],
+		[Vector3(0.37, 1.12, 0.20), Vector3(0.07, 0.43, 0.07), oak],
+		[Vector3(0.29, 1.35, 0.20), Vector3(0.34, 0.13, 0.24), linen],
+	])
 	# This case dresses the room; the existing Study shelf is still the book source.
 	_place_furniture(obstacles.reading_bookcase, rooms, [
-		[Vector3(-0.28, 0.45, 0), Vector3(0.18, 0.90, 0.82), oak],
-		[Vector3(-0.11, 0.14, 0), Vector3(0.51, 0.11, 0.82), pine],
-		[Vector3(-0.11, 0.50, 0), Vector3(0.51, 0.09, 0.82), pine],
-		[Vector3(-0.11, 0.88, 0), Vector3(0.51, 0.10, 0.82), pine],
-		[Vector3(-0.15, 0.32, -0.18), Vector3(0.30, 0.25, 0.27), velvet],
-		[Vector3(-0.12, 0.31, 0.11), Vector3(0.31, 0.23, 0.25), Color("#b58952")],
-		[Vector3(-0.14, 0.69, 0.08), Vector3(0.33, 0.29, 0.39), Color("#657773")],
-	])
+		[Vector3(0, 0.45, -0.28), Vector3(0.82, 0.90, 0.18), oak],
+		[Vector3(0, 0.14, -0.11), Vector3(0.82, 0.11, 0.51), pine],
+		[Vector3(0, 0.50, -0.11), Vector3(0.82, 0.09, 0.51), pine],
+		[Vector3(0, 0.88, -0.11), Vector3(0.82, 0.10, 0.51), pine],
+		[Vector3(-0.18, 0.32, -0.15), Vector3(0.27, 0.25, 0.30), velvet],
+		[Vector3(0.11, 0.31, -0.12), Vector3(0.25, 0.23, 0.31), Color("#b58952")],
+		[Vector3(0.08, 0.69, -0.14), Vector3(0.39, 0.29, 0.33), Color("#657773")],
+	], House.READING_BOOKCASE_FRONT)
 	var chair: Dictionary = obstacles.reading_chair
 	var floor: int = rooms[chair.room].floor
 	var center := _rect_center(chair.bounds, floor)
 	var seat := _box(center + Vector3.UP * 0.23, Vector3(0.74, 0.46, 0.73),
 			velvet, chair.room, false, floor)
 	_tag_target(seat, chair.room, &"reading_chair")
-	var back := _box(center + Vector3(0, 0.49, -0.29), Vector3(0.74, 0.54, 0.15),
+	var back := _box(center + Vector3(0, 0.61, 0.29), Vector3(0.74, 0.74, 0.15),
 			velvet, chair.room, false, floor)
 	_tag_target(back, chair.room, &"reading_chair")
 
 
-func _place_furniture(obstacle: Dictionary, rooms: Dictionary, parts: Array) -> void:
+func _place_furniture(obstacle: Dictionary, rooms: Dictionary, parts: Array,
+		front := Vector3i.BACK) -> void:
 	var floor: int = rooms[obstacle.room].floor
 	var center := _rect_center(obstacle.bounds, floor)
 	# Match the existing desk: solid for picking, without a selectable target.
 	for part: Array in parts:
 		var offset: Vector3 = part[0]
+		# Parts are authored with the front toward positive Z. A half-turn
+		# reverses both horizontal offsets without changing box dimensions.
+		if front == Vector3i.FORWARD:
+			offset = Vector3(-offset.x, offset.y, -offset.z)
 		_box(center + offset, part[1], part[2], obstacle.room, false, floor)
 
 
@@ -695,7 +824,14 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 	var lower: Vector3i = flight[0]
 	var upper: Vector3i = flight[1]
 	var along_x := lower.x != upper.x
-	var size := Vector3(0.26, 0.35, 0.82) if along_x else Vector3(0.82, 0.35, 0.26)
+	const RISERS := 15
+	const TREADS := RISERS - 1 # The upper floor is the last step.
+	var tread_run := House.STAIR_SPAN * (STAIR_END - STAIR_START) / TREADS
+	var tread_rise := FLOOR_HEIGHT / RISERS
+	var size := Vector3(tread_run, tread_rise * 2, 0.98) if along_x \
+			else Vector3(0.98, tread_rise * 2, tread_run)
+	var rail_side := Vector3.FORWARD if along_x else Vector3.LEFT
+	var rail_offset := rail_side * 0.43 + Vector3.UP * 1.05
 	for landing: Vector3i in flight:
 		var room_id: StringName
 		for room: StringName in rooms:
@@ -703,11 +839,39 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 					and rooms[room].bounds.has_point(Vector2i(landing.x, landing.z)):
 				room_id = room
 				break
-		for step in range(7):
-			var center := _stair_position(lower, upper, STAIR_RISE_FRACTION * step / 6.0)
-			center.y -= size.y / 2
+		# The upper cutaway shows the top of the flight disappearing below
+		# the landing rather than drawing a staircase floating outside the view.
+		var first_visible := 0 if landing == lower else TREADS - 6
+		var start := lerpf(STAIR_START, STAIR_END, float(first_visible) / TREADS)
+		var view := _floor_views[landing.y]
+		var rail_color := Color("#795c46")
+		# Show the cut edge of the exterior wall around the upper stair opening.
+		if landing == upper:
+			var down := Vector3(lower - upper + Vector3i.UP).normalized()
+			var outer_end := _cell_center(upper) + down * (House.STAIR_SPAN + 0.5) + Vector3.UP * 0.12
+			var rim := Color("#252c3a")
+			var side_size := Vector3(House.STAIR_SPAN, 0.24, 0.10) if along_x \
+					else Vector3(0.10, 0.24, House.STAIR_SPAN)
+			var return_size := Vector3(0.10, 0.24, 1.10) if along_x else Vector3(1.10, 0.24, 0.10)
+			_mesh_box(view, outer_end - down * House.STAIR_SPAN / 2 - rail_side * 0.50, side_size, rim)
+			_mesh_box(view, outer_end, return_size, rim)
+		for step in range(first_visible, TREADS):
+			var progress := lerpf(STAIR_START, STAIR_END, (step + 0.5) / TREADS)
+			var center := _stair_position(lower, upper, progress)
+			center.y = _cell_center(lower).y + tread_rise * step
 			var tread := _box(center, size, Color("#a8825e"), room_id, false, landing.y)
 			_tag_target(tread, room_id, &"stairs")
+		# The open side borders the hall below and the edge of the cutaway upstairs.
+		# Draw the banister without adding new pick targets on the flight.
+		var rail_start := _stair_position(lower, upper, start) + rail_offset
+		var rail_end := _stair_position(lower, upper, STAIR_END) + rail_offset
+		var rail := _mesh_box(view, (rail_start + rail_end) / 2,
+				Vector3(0.09, 0.09, rail_start.distance_to(rail_end)), rail_color)
+		rail.look_at(rail_end, Vector3.UP)
+		for step in range(first_visible, TREADS + 1):
+			var top := rail_start.lerp(rail_end, float(step - first_visible) / (TREADS - first_visible))
+			var width := 0.08 if step == first_visible or step == TREADS else 0.035
+			_mesh_box(view, top - Vector3.UP * 0.51, Vector3(width, 1.02, width), rail_color)
 		var signpost := Label3D.new()
 		signpost.text = "STAIRS UP" if landing == lower else "STAIRS DOWN"
 		signpost.font_size = 30
@@ -715,7 +879,7 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 		signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		signpost.modulate = Color("#f7cc8f")
 		var side := Vector3.BACK if along_x else Vector3.LEFT
-		signpost.position = _cell_center(landing) + side * 0.6 + Vector3.UP * 0.45
+		signpost.position = _cell_center(landing) + side * 0.85 + Vector3.UP * 0.30
 		_floor_views[landing.y].add_child(signpost)
 
 
@@ -723,22 +887,57 @@ func _stair_position(lower: Vector3i, upper: Vector3i, progress: float) -> Vecto
 	var first := _cell_center(lower)
 	var last := _cell_center(upper)
 	var position := first.lerp(last, progress)
-	position.y = lerpf(first.y, last.y, minf(progress / STAIR_RISE_FRACTION, 1.0))
+	var rise := clampf(inverse_lerp(STAIR_START, STAIR_END, progress), 0.0, 1.0)
+	position.y = lerpf(first.y, last.y, rise)
 	return position
 
 
-func _draw_exit(inside: Vector3i, outside: Vector3i) -> void:
+func _draw_threshold(inside: Vector3i, outside: Vector3i, text: String) -> void:
 	var center := _cell_center(inside).lerp(_cell_center(outside), 0.5)
 	var size := Vector3(0.9, 0.04, 0.24) if inside.x == outside.x else Vector3(0.24, 0.04, 0.9)
-	_mesh_box(_floor_views[inside.y], center, size, Color("#d4a563"))
+	var view := _floor_views[inside.y]
+	_mesh_box(view, center, size, Color("#d4a563"))
 	var signpost := Label3D.new()
-	signpost.text = "EXIT"
+	if text == "BACK DOOR":
+		# Draw the rear leaf in the exterior plane, without camera or navigation cells.
+		_mesh_box(view, center + Vector3.UP * 1.20,
+				Vector3(0.91, 2.40, 0.09), Color("#765940"))
+		_mesh_box(view, center + Vector3(0.32, 1.14, 0.065),
+				Vector3(0.09, 0.09, 0.09), Color("#d4a563"))
+	else:
+		# An open, adult-scale front doorway makes the arrival visible in the cutaway.
+		var casing := Color("#9d8065")
+		for side: float in [-1.0, 1.0]:
+			_mesh_box(view, center + Vector3(side * 0.48, 1.20, 0),
+					Vector3(0.08, 2.40, 0.13), casing)
+		_mesh_box(view, center + Vector3.UP * 2.44, Vector3(1.04, 0.08, 0.13), casing)
+	signpost.text = text
 	signpost.font_size = 25
 	signpost.pixel_size = 0.009
 	signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	signpost.modulate = Color("#f7cc8f")
-	signpost.position = center + Vector3(outside - inside) * 0.48 + Vector3.UP * 0.12
-	_floor_views[inside.y].add_child(signpost)
+	signpost.position = center + Vector3(outside - inside) * 0.48 \
+			+ Vector3.UP * (2.46 if text == "BACK DOOR" else 0.12)
+	view.add_child(signpost)
+
+
+func _draw_interior_casing(first: Vector3i, second: Vector3i) -> void:
+	var from_room := House.room_at(first)
+	var to_room := House.room_at(second)
+	if from_room == &"stair_hall" or to_room == &"stair_hall":
+		# The foyer and rear hall are open to the stair, without door leaves.
+		return
+	var view := _floor_views[first.y]
+	var center := _cell_center(first).lerp(_cell_center(second), 0.5)
+	var axis := Vector3.RIGHT if first.x == second.x else Vector3.BACK
+	var casing := Color("#9d8065")
+	for side: float in [-1.0, 1.0]:
+		# Cut jambs at the same section as the partition; omit lintel and leaf.
+		_mesh_box(view, center + axis * side * 0.46 + Vector3.UP * 0.12,
+				Vector3(0.10, 0.24, 0.10), casing)
+	var sill := Vector3(0.82, 0.018, 0.10) if first.x == second.x \
+			else Vector3(0.10, 0.018, 0.82)
+	_mesh_box(view, center, sill, casing)
 
 
 func _draw_route(cells: Array[Vector3i]) -> void:
