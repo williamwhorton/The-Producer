@@ -5,7 +5,7 @@
     {"id": "test_a", "room_id": "parlor", "start_cell": [-3, 0, 2], "trusted_contacts": ["test_b"]},
     {"id": "test_b", "room_id": "study", "start_cell": [1, 0, 1], "motive": "understand_cue"}
   ],
-  "surveillance": {"camera_rooms": ["parlor", "study", "bedroom", "bathroom", "reading_room"]},
+  "surveillance": {"camera_rooms": ["parlor", "study", "entry_hall", "stair_hall", "rear_hall", "kitchen", "dining", "powder_room", "primary_bedroom", "bedroom", "en_suite", "landing", "reading_room", "bathroom"]},
   "parameters": {
     "required_exit_id": "front",
     "navigation_example_start": [-3, 0, 2]

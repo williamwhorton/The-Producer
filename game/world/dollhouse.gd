@@ -70,7 +70,7 @@ var context_selection_enabled := true
 
 
 func _ready() -> void:
-	_camera.look_at(Vector3(0, 0.25, 0))
+	_camera.look_at(Vector3(1, 0.25, -1))
 	_selection_material.albedo_color = SELECTION_COLOR
 	_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -86,8 +86,13 @@ func show_plan(plan: Dictionary) -> void:
 	var rim := Color("#252c3a")
 	var room_colors := {
 		&"parlor": Color("#697d77"), &"study": Color("#867268"),
-		&"bedroom": Color("#77728a"), &"bathroom": Color("#567987"),
-		&"reading_room": Color("#587786"),
+		&"entry_hall": Color("#917d68"), &"stair_hall": Color("#917d68"),
+		&"rear_hall": Color("#917d68"), &"landing": Color("#917d68"),
+		&"kitchen": Color("#8c9d98"), &"dining": Color("#947468"),
+		&"powder_room": Color("#6e9393"), &"en_suite": Color("#6e9393"),
+		&"primary_bedroom": Color("#8b7378"), &"bedroom": Color("#77728a"),
+		&"bathroom": Color("#567987"),
+		&"reading_room": Color("#6e7b64"),
 	}
 	for room_id: StringName in plan.rooms:
 		var room: Dictionary = plan.rooms[room_id]
@@ -107,7 +112,8 @@ func show_plan(plan: Dictionary) -> void:
 	for edge: Array in plan.walls:
 		var outward: Vector3i = edge[1] - edge[0]
 		# The near walls and interior partition are cut down for floor visibility.
-		var tall := outward.x < 0 or outward.z < 0
+		# The recessed end of the front gallery would otherwise hide the Parlor.
+		var tall := (outward.x < 0 or outward.z < 0) and House.room_at(edge[0]) != &"entry_hall"
 		var height := 1.6 if tall else 0.2
 		var center := _cell_center(edge[0]).lerp(_cell_center(edge[1]), 0.5)
 		var size := Vector3(1, height, 0.15) if outward.x == 0 else Vector3(0.15, height, 1)
@@ -622,6 +628,32 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 			.set_meta(&"portable_surface", &"desk")
 
 	var linen := Color("#d6ccc0")
+	var porcelain := Color("#c5d0ca")
+	var basin := Color("#78968f")
+	_place_furniture(obstacles.kitchen_counter, rooms, [
+		[Vector3(0, 0.44, -0.09), Vector3(3.9, 0.88, 0.72), Color("#b0a386")],
+		[Vector3(0, 0.90, -0.07), Vector3(3.95, 0.10, 0.76), linen],
+		[Vector3(-1.46, 0.956, -0.03), Vector3(0.84, 0.012, 0.57), Color("#41464b")],
+		[Vector3(-1.65, 0.973, -0.03), Vector3(0.24, 0.021, 0.24), Color("#646366")],
+		[Vector3(-1.26, 0.973, -0.03), Vector3(0.24, 0.021, 0.24), Color("#646366")],
+		[Vector3(0.64, 0.956, -0.03), Vector3(0.72, 0.012, 0.51), basin],
+		[Vector3(0.64, 1.02, -0.32), Vector3(0.09, 0.14, 0.10), Color("#677782")],
+	])
+	_place_furniture(obstacles.dining_table, rooms, [
+		[Vector3(0.25, 0.69, 0.02), Vector3(0.95, 0.12, 1.58), pine],
+		[Vector3(0.25, 0.33, 0.02), Vector3(0.32, 0.66, 0.90), oak],
+		[Vector3(-0.65, 0.23, -0.47), Vector3(0.55, 0.46, 0.50), oak],
+		[Vector3(-0.89, 0.46, -0.47), Vector3(0.09, 0.75, 0.50), pine],
+		[Vector3(-0.65, 0.23, 0.52), Vector3(0.55, 0.46, 0.50), oak],
+		[Vector3(-0.89, 0.46, 0.52), Vector3(0.09, 0.75, 0.50), pine],
+	])
+	_place_furniture(obstacles.primary_bed, rooms, [
+		[Vector3(0, 0.14, 0), Vector3(1.42, 0.28, 1.94), oak],
+		[Vector3(0, 0.35, 0), Vector3(1.38, 0.22, 1.86), linen],
+		[Vector3(0, 0.47, 0.24), Vector3(1.40, 0.06, 1.30), Color("#4c6869")],
+		[Vector3(0, 0.50, -0.62), Vector3(0.68, 0.09, 0.39), Color("#e9dfd0")],
+		[Vector3(0, 0.35, -0.92), Vector3(1.46, 0.70, 0.13), pine],
+	])
 	_place_furniture(obstacles.bed, rooms, [
 		[Vector3(0, 0.14, 0), Vector3(0.84, 0.28, 1.84), oak], # frame
 		[Vector3(0, 0.35, 0), Vector3(0.80, 0.22, 1.76), linen], # mattress
@@ -629,16 +661,16 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(0, 0.50, -0.62), Vector3(0.61, 0.09, 0.39), Color("#e9dfd0")],
 		[Vector3(0, 0.35, -0.88), Vector3(0.88, 0.70, 0.13), pine], # headboard
 	])
-	_place_furniture(obstacles.wardrobe, rooms, [
+	var wardrobe := [
 		[Vector3(0, 0.56, -0.12), Vector3(0.72, 1.12, 0.62), oak],
 		[Vector3(-0.17, 0.58, 0.21), Vector3(0.31, 0.93, 0.06), pine],
 		[Vector3(0.17, 0.58, 0.21), Vector3(0.31, 0.93, 0.06), pine],
 		[Vector3(-0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
 		[Vector3(0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
-	])
+	]
+	_place_furniture(obstacles.wardrobe, rooms, wardrobe)
+	_place_furniture(obstacles.primary_wardrobe, rooms, wardrobe)
 
-	var porcelain := Color("#c5d0ca")
-	var basin := Color("#78968f")
 	_place_furniture(obstacles.bathtub, rooms, [
 		[Vector3(0, 0.13, 0), Vector3(0.83, 0.26, 1.82), porcelain],
 		[Vector3(0, 0.27, 0), Vector3(0.60, 0.04, 1.58), basin],
@@ -648,17 +680,32 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(0, 0.35, 0.85), Vector3(0.62, 0.19, 0.12), porcelain],
 		[Vector3(0, 0.49, -0.85), Vector3(0.12, 0.10, 0.13), Color("#677782")],
 	])
-	_place_furniture(obstacles.toilet, rooms, [
+	var toilet := [
 		[Vector3(0, 0.32, -0.25), Vector3(0.57, 0.64, 0.28), porcelain], # cistern
 		[Vector3(0, 0.17, 0.10), Vector3(0.32, 0.34, 0.39), porcelain], # pedestal
 		[Vector3(0, 0.36, 0.11), Vector3(0.47, 0.17, 0.52), porcelain], # seat and bowl
 		[Vector3(0, 0.448, 0.13), Vector3(0.29, 0.008, 0.30), basin],
-	])
-	_place_furniture(obstacles.sink, rooms, [
+	]
+	_place_furniture(obstacles.toilet, rooms, toilet)
+	_place_furniture(obstacles.powder_toilet, rooms, toilet)
+	var sink := [
 		[Vector3(0, 0.26, 0), Vector3(0.25, 0.52, 0.27), porcelain],
 		[Vector3(0, 0.54, 0), Vector3(0.66, 0.18, 0.54), porcelain],
 		[Vector3(0, 0.634, 0.03), Vector3(0.43, 0.008, 0.28), basin],
 		[Vector3(0, 0.69, -0.20), Vector3(0.10, 0.12, 0.11), Color("#677782")],
+	]
+	_place_furniture(obstacles.sink, rooms, sink)
+	_place_furniture(obstacles.powder_sink, rooms, sink)
+	# Compact retrofit: shower tray and a combined WC/hand-basin unit.
+	_place_furniture(obstacles.en_suite_shower, rooms, [
+		[Vector3(0, 0.07, 0), Vector3(0.86, 0.14, 0.88), porcelain],
+		[Vector3(0, 0.145, 0), Vector3(0.70, 0.01, 0.72), basin],
+		[Vector3(-0.39, 0.60, 0), Vector3(0.07, 1.18, 0.88), Color("#a7b8b5")],
+		[Vector3(0, 0.96, -0.32), Vector3(0.17, 0.08, 0.19), Color("#677782")],
+	])
+	_place_furniture(obstacles.en_suite_vanity, rooms, toilet + [
+		[Vector3(0, 0.69, -0.25), Vector3(0.57, 0.13, 0.28), porcelain],
+		[Vector3(0, 0.76, -0.25), Vector3(0.33, 0.01, 0.16), basin],
 	])
 
 	# This case dresses the room; the existing Study shelf is still the book source.

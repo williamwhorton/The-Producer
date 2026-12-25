@@ -5,7 +5,7 @@ production Godot project. [ADR-0002](../docs/decisions/ADR-0002-engine-and-prese
 provisionally selects Godot 4, GDScript and a fixed-angle 3D orthographic view.
 The [approved prototype-first roadmap](../docs/roadmap.md) defers MVP scope
 (#20). The projects under `spikes/` are experiments, not dependencies or
-production content. This two-floor preview is not a canonical house layout.
+production content. The playable prototype uses the authored two-floor Rowan House.
 
 ## Launch and inspect
 
@@ -24,9 +24,11 @@ godot --path game
    House Study** briefing. Read the cover
    story and private production objective, open **Participant dossiers** for
    Mara Ellis and Daniel Shaw, then choose **Continue to preparation**.
-   The Parlor and Study are in front, with a provisional Bedroom (bed and wardrobe) and
-   Bathroom (tub, sink, and toilet) behind them. Look for the doorway gaps and marked **EXIT**
-   in the near Study wall, and **STAIRS UP** at the back of the Bedroom.
+   The Parlor and Study are in front; the Kitchen, Dining Room and Powder Room
+   are behind them. Find **EXIT** in the front Entry Hall and **STAIRS UP**
+   in the connecting Stair Hall. Use the floor selector to inspect the common
+   Landing, two bedrooms, Shared Bathroom, en-suite and Reading Room.
+   See the [as-built diagrams and coverage](simulation/README.md#rowan-house-floor-plans-167).
    The clock and live camera markers appear when you choose **Start skirmish**
    or **Start paused**.
 2. After starting, the footer reads **Mic off**. Mara wears a rust-colored coat
@@ -55,9 +57,8 @@ godot --path game
 results show the run's seed. For reproduction, launch with
 `godot --path game -- --scenario-seed=21` and repeat the same orders at the
 same ticks. The override also applies to **New skirmish** in that launch.
-On seed 21 with no equipment and no orders, Mara picks up a book at tick 54
-and reads in the Bedroom at tick 60.
-The Bathroom has no ordinary activity of its own in this prototype.
+On seed 22 with no orders, Mara takes a book from the Study and reads in Dining
+around 08:21. Daniel reads upstairs around 08:56. Bathroom fixtures are scenery.
 
 For QA, bypass the title screen with `godot --path game res://main.tscn`.
 The import command prepares the local dossier portraits. No asset downloads,
@@ -72,22 +73,24 @@ godot --path game -- --scenario-seed=21 --rowan-house-four
 
 Choose **New Game** to see Mara Ellis, Daniel Shaw, Leena Rao and Owen Price
 in the briefing's **Participant dossiers**. The launch flag selects that
-authored fixture for the session, including **New skirmish**. Without the
-flag, the source project still starts the original two-participant study.
+authored fixture for the session, including **New skirmish**. The four-person
+briefing marks it as a QA fixture; there are two bedrooms suitable for two
+unrelated overnight participants, with no assumed bed sharing. Without the
+flag, the game starts the two-participant residential study.
 
 **Playtest evidence (Godot `4.7.2.stable.official.ed1daf0bf`):**
 
 | Replay | Two participants | Four participants |
 | --- | --- | --- |
-| Seed 21, no equipment, through tick 160 | Both read or rest; first shared cell at tick 32; active | All four read or rest; Leena and Owen descend at ticks 7 and 8; Mara and Daniel first share a cell at tick 70; active |
+| Seed 21, no equipment, through tick 160 | Both read or rest; first shared cell at tick 32; active | All four read or rest; Owen and Leena descend at ticks 11 and 12; first shared cell at tick 16; active |
 | Seed 21, five orders from the skirmish outcome walkthrough below | Study speech at ticks 9–11; first manifestation at tick 10; victory at tick 34 | Same observed speech and outcome timing |
-| Controlled voluntary departure, seed 21 | Mara exits through the Study at tick 10 | Leena follows the upstairs-to-front-exit route and exits at tick 19 |
-| Seed 67, Parlor heat only | Daniel's lone ward fails at tick 16; successful ward at 59 | Leena's lone ward fails at tick 62; successful ward at 72 |
+| Controlled voluntary departure, seed 21 | Mara exits through the Entry Hall at tick 8 | Leena descends and leaves by the Entry Hall at tick 18 |
+| Seed 67, Parlor heat only | Daniel's lone ward fails at tick 16; successful ward at 59 | Daniel wards successfully at tick 99 with company, then fails alone at tick 129 |
 
 In both casts' ward replays, a successful ward suppresses the following eight
 entity opportunities. In the seed-21 quiet comparison, every participant ended at
-zero stress and belief. With five orders, all ended at stress 3 and belief 0 at
-victory, with no ward gesture. These are fixture observations, not balance
+zero stress and belief. With five orders, all ended at stress 3 except Owen
+at 0; belief remained 0 at victory, with no ward gesture. These are fixture observations, not balance
 targets. In the departure check, a QA cue and low stay motivation isolate the
 existing exit decision; after the actor leaves, the camera target disappears
 and the run remains active. Victory and abandonment both allow a clean restart.
@@ -106,9 +109,9 @@ godot --path game --audio-driver Dummy --single-window --script res://tests/rowa
 ```
 
 Both graphical replays passed on OpenGL Compatibility. Inspected
-`game/.godot/issue-168-*.png` captures of the upstairs figures, shared-cell
-figures, new dossier cards, Study room-mic history, exit approach/removal,
-victory results and fresh briefing. The replay drives the controls and clock
+`game/.godot/issue-168-{2,4}-*-plan.png` captures of the two floors, as well as
+shared-cell figures, Study room-mic history and the new exit approach.
+The replay drives the controls and clock
 programmatically, with viewport mouse events for figure picks. Physical mouse
 operation and audible playback were not assessed.
 
@@ -133,8 +136,8 @@ and cell are unchanged.
   Mara turns before changing course; Daniel does not match the turn. Follow
   the Study exchange around **08:07–08:08** with the Study microphone already
   selected. History attributes the words to the room mic.
-- Seed **22**, no equipment: Daniel heads upstairs around **08:44** and reads
-  there around **08:48**. Change floors without retuning the mic.
+- Seed **22**, no equipment: Daniel heads upstairs around **08:47** and reads
+  there around **08:56**. Change floors without retuning the mic.
 
 Representative poses update on simulation ticks. Fast playback or occlusion
 can hide a brief pose, and the grid can allow a figure to intersect a small
@@ -221,16 +224,16 @@ and queue, aftermath and results captures as `game/.godot/issue-51-*.png`.
 ### Two floors and stairs (#144)
 
 1. Start the skirmish, pause, select the **Study** floor, and use the lower-right floor selector
-   to choose **Upper floor**. Only the Reading Room and its stair flight
-   are displayed. **Mic · Study** stays in the footer, and the Study
+   to choose **Upper floor**. Both bedrooms, the two bathrooms, Landing
+   and Reading Room are displayed. **Mic · Study** stays in the footer, and the Study
    contextual menu closes. The Reading Room has a chair and bookcase.
    Click the reading chair for its contextual label
    and to retune the mic to **Reading Room**. Switch back to **Ground floor**:
    the mic remains upstairs until you click a ground-floor target.
-2. With `--scenario-seed=21` and no orders, Daniel takes a book at tick 125,
-   ascends the Bedroom flight at tick 133, reads beside the chair at tick 139,
-   and descends the same flight at tick 147. Watch on **Upper floor** by
-   tick 132, on **Normal**; the camera and mic stay where you set them.
+2. With `--scenario-seed=22` and no orders, Daniel takes a book at tick 47,
+   ascends the hall stair at tick 59, reads beside the chair at tick 70,
+   and descends at tick 100. Switch to **Upper floor** by tick 58 on
+   **Normal**; the floor view and mic stay where you set them.
 3. To see those states without waiting on the live clock, run:
 
    ```sh
@@ -240,11 +243,11 @@ and queue, aftermath and results captures as `game/.godot/issue-51-*.png`.
    Expect `PASS: two-floor traversal, camera selection, offscreen microphone,
    acoustics and witnesses` and `game/.godot/issue-144-*.png` captures for the two
    views, chair, stair crossings and upstairs reading. The test uses controlled
-   acoustic and intervention inputs as well as the actual unmodified seed-21
-   preview. Stair adjacency uses the same qualitative audio rules as doors
+    acoustic and intervention inputs as well as the seed-22 ordinary
+    replay. Stair adjacency uses the same qualitative audio rules as doors
    ([details](simulation/README.md#house-layout-and-routing-29)).
 
-The Bedroom and Bathroom furniture and upstairs bookcase are scenery (#145).
+Both bedrooms' and bathrooms' furniture and the upstairs bookcase are scenery.
 Click exposed floor to focus those rooms; the scenery itself has no contextual
 actions or Alt highlight. Contestants still get their books from the Study.
 
@@ -287,9 +290,9 @@ fixture), then choose **Start paused**. Select the Parlor
 floor, choose **Ring disconnected phone**, and click **Confirm for resume**.
 Select the Study floor, dismiss the context with **Esc**, and
 resume at **Normal**. Listen for “I heard a phone
-ring.” and “It was in the Parlor.” in the Study at ticks 17 and 18. Open **History**
+ring.” and “It was in the Parlor.” in the Study at ticks 9 and 10. Open **History**
 to reread both lines. If you leave the microphone in the Parlor through
-tick 18, the conversation is missed; selecting Study afterward does not
+tick 11, the conversation is missed; selecting Study afterward does not
 recover it. The lines are temporary captions, without recorded voices.
 
 The following test uses the actual preview and the same producer order. With
@@ -313,13 +316,13 @@ with known attribution; the second shows records at 08:00, 08:03 and 08:04.
 The 08:03 speech is unattributed; whispers, missed speech and environmental sounds are
 absent. The spoken words and very-loud category are exercised with QA inputs.
 The scene smoke test also compares local, adjacent and house-wide reach from
-the Bedroom across actual doors:
+the Dining Room across actual doors:
 
 ```sh
 godot --path game --script res://tests/smoke.gd -- --show-navigation --screenshots
 ```
 
-This saves the overview, room selections and seed-21 reading frame to
+This saves the overview, room selections and seed-22 reading frame to
 `game/.godot/issue-143-*.png`.
 
 ### Static navigation preview (#29)
@@ -328,10 +331,9 @@ This saves the overview, room selections and seed-21 reading frame to
 godot --path game res://main.tscn -- --show-navigation
 ```
 
-Follow the cyan line from near the front of the parlor. It turns through the
-only opening in the dividing wall, avoids the furnishings, and ends inside
-the marked study exit. Click the line just inside the study: the study floor
-and HUD selection work as usual. The ordinary launch shows the same openings
+Follow the cyan line from near the front of the Parlor through its front
+doorway into the Entry Hall to the marked exit. Click the line inside the
+Entry Hall: room selection works through the overlay. The ordinary launch shows the same openings
 without the line. This is a fixed route example, not an actor's intent or a
 player movement control. See the [authored layout](simulation/README.md#house-layout-and-routing-29).
 
@@ -517,9 +519,9 @@ godot --headless --path game --script res://tests/room_surveillance.gd
 
 The first two commands should exit successfully without script/scene errors.
 The smoke test loads the configured main scene and checks the active orthographic
-camera, pan/zoom, four-room picking, desk occlusion, background dismissal,
-original openings and nearby walls, the opt-in route, Bedroom reading,
-microphone reach and the Parlor effects from the Bathroom. Expect exit 0 and
+camera, pan/zoom, room picking, furniture occlusion, background dismissal,
+door openings and nearby walls, the opt-in route, Dining reading,
+microphone reach and observation of the Parlor effects from the Kitchen. Expect exit 0 and
 `PASS: configured main scene, room picking, pan/zoom, doorway, exit, and route overlay`.
 The scheduler test runs separately from the scene; expect exit 0 and
 `PASS: seeded scheduler ordering, tactical pause, live triggers, and speed invariance`.

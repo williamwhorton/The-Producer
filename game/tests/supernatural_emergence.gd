@@ -164,7 +164,12 @@ func _test_seeded_emergence() -> void:
 
 
 func _room_energy(parlor: int, study: int) -> Dictionary:
-	return {PARLOR: parlor, STUDY: study, &"bedroom": 0, &"bathroom": 0, &"reading_room": 0}
+	var expected := {}
+	for room: StringName in House.ROOMS:
+		expected[room] = 0
+	expected[PARLOR] = parlor
+	expected[STUDY] = study
+	return expected
 
 
 func _events(fixture: Dictionary, kind: StringName) -> Array:

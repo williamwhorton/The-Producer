@@ -267,14 +267,14 @@ func _check_knock() -> void:
 	_main._process(STEP)
 	_check("Knock" not in caption.text and _main._clock.current_tick() == 5, "the cue fades as time continues")
 
-	for tick in range(6, 69):
+	for tick in range(6, 71):
 		_main._process(STEP)
 		if tick in [16, 59]:
 			_check(_pose(B) == &"raises_hands" and _action.item_count == 5,
 					"ward at tick %d shows only a physical gesture and no producer control" % tick)
 			await process_frame
 			await process_frame
-		if tick in [19, 68]:
+		if tick in [19, 70]:
 			_check("Knock" in caption.text, "knocks continue after failure and return after suppression")
 			await process_frame
 			await process_frame

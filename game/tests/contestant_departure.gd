@@ -11,7 +11,7 @@ const A := &"test_a"
 const B := &"test_b"
 const PARLOR_CUE := Vector3i(-2, 0, 1)
 const STUDY_CUE := Vector3i(1, 0, 1)
-const THRESHOLD := Vector3i(2, 0, 2)
+const THRESHOLD := Vector3i(3, 0, 3)
 const STAGING := Runtime.Cue.STAGING_EVIDENCE
 const ANOMALY := Runtime.Cue.ANOMALOUS_EVIDENCE
 const STARTLE := Runtime.Cue.STARTLE
@@ -111,7 +111,7 @@ func _run(scenario: Dictionary, fast: bool) -> Array:
 
 
 func _test_decision_at_threshold(exit_id: StringName) -> void:
-	var cast: Dictionary[StringName, Dictionary] = {A: {"start_cell": THRESHOLD, "room_id": &"study"}}
+	var cast: Dictionary[StringName, Dictionary] = {A: {"start_cell": THRESHOLD, "room_id": &"entry_hall"}}
 	for example: Array in [
 		[[STARTLE, PRESSURE], 1, exit_id, &""],
 		[[STAGING], 1, exit_id, &"distrust_outweighs_staying"],

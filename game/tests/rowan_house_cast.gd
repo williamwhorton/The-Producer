@@ -89,6 +89,10 @@ func _briefing() -> void:
 
 func _quiet() -> void:
 	_press(BRIEFING + "Continue")
+	await _screenshot("ground-plan")
+	_main._show_floor(House.UPPER)
+	await _screenshot("upper-plan")
+	_main._show_floor(House.GROUND)
 	_press("PreparationControls/StartPaused")
 	await physics_frame
 	await physics_frame
@@ -122,12 +126,20 @@ func _quiet() -> void:
 		for entry: Dictionary in _main._runtime.camera_snapshot().contestants:
 			if entry.activity in [&"resting", &"reading"]:
 				occupations[entry.contestant_id] = true
-		if overlap_tick == 0 and cells[A] == cells[B]:
-			overlap_tick = tick
-			_main._show_floor(cells[A].y)
-			await _pick_person(A)
-			await _pick_person(B)
-			await _screenshot("shared-cell")
+		if overlap_tick == 0:
+			for index in ids.size():
+				var first: StringName = ids[index]
+				for second: StringName in ids.slice(index + 1):
+					if cells[first] != cells[second]:
+						continue
+					overlap_tick = tick
+					_main._show_floor(cells[first].y)
+					await _pick_person(first)
+					await _pick_person(second)
+					await _screenshot("shared-cell")
+					break
+				if overlap_tick > 0:
+					break
 	_check(occupations.size() == ids.size() and overlap_tick > 0 and (not _four or not stairs.is_empty())
 			and _main._runtime.outcome() == Runtime.Outcome.ACTIVE and not manifested,
 			"quiet run exercises each ordinary actor, shared occupancy and four-person stair use without a haunting")
@@ -372,15 +384,19 @@ func _test_counterplay() -> void:
 	var runtime := Runtime.new(scenario.cast, clock, scenario.motives, scenario.trusted_contacts,
 			{}, &"front", {"thermostat_rooms": [PARLOR]})
 	_check(runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT) > 0, "heat order accepted")
-	var success_tick := 72 if _four else 59
+	var success_tick := 99 if _four else 59
 	for tick in range(success_tick + 8):
 		clock.advance(100)
-	var investigator := C if _four else B
-	_check(wards.has([62 if _four else 16, investigator, &"alone"])
-			and wards.has([success_tick, investigator, &"territorial_entity_suppressed"])
+	_check(wards.has([success_tick, B, &"territorial_entity_suppressed"])
 			and suppressed == range(success_tick + 1, success_tick + 9)
 			and runtime._ward_until_tick == success_tick + 9,
-			"an investigator cannot ward while alone, and local company allows eight quiet opportunities")
+			"local company allows eight quiet opportunities after a successful ward")
+	# The longer stair trip changes the order of accompanied and lone encounters.
+	if _four:
+		for tick in range(22):
+			clock.advance(100)
+	_check(wards.has([129 if _four else 16, B, &"alone"]),
+			"an investigator cannot ward while alone")
 	print("Counterplay %d seed 67 Parlor heat at tick %d: wards %s; suppressions %s" %
 			[_names.size(), clock.current_tick(), wards, suppressed])
 
@@ -418,7 +434,8 @@ func _pick_person(id: StringName) -> void:
 	await physics_frame
 	await physics_frame
 	_check(_main._selected_contestant == id and _main._selected_room == House.room_at(marker.get_meta(&"cell")),
-			"visible target selects the correct participant and room: " + id)
+			"visible target selects %s at %s (picked %s in %s)" % [
+				id, marker.get_meta(&"cell"), _main._selected_contestant, _main._selected_room])
 	_press("Interventions/Dossier")
 	_check(_hud.get_node("DossierPanel").visible and
 			_hud.get_node("DossierPanel/Card/Name").text == _main._dossiers[id].name,

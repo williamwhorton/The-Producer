@@ -6,8 +6,17 @@ const HouseLayout = preload("res://simulation/house_layout.gd")
 const ROOM_NAMES := {
 	&"parlor": "Parlor",
 	&"study": "Study",
+	&"entry_hall": "Entry Hall",
+	&"stair_hall": "Stair Hall",
+	&"rear_hall": "Rear Hall",
+	&"kitchen": "Kitchen",
+	&"dining": "Dining Room",
+	&"powder_room": "Powder Room",
+	&"primary_bedroom": "Primary Bedroom",
 	&"bedroom": "Bedroom",
-	&"bathroom": "Bathroom",
+	&"en_suite": "En-suite Bathroom",
+	&"landing": "Landing",
+	&"bathroom": "Shared Bathroom",
 	&"reading_room": "Reading Room",
 }
 

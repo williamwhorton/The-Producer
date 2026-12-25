@@ -51,7 +51,7 @@ func _test_authored_runtime(scenario: Dictionary) -> void:
 
 	var before := _snapshot(runtime)
 	_check(not runtime.present_disturbance(Vector3i(-4, 0, -2))
-			and not runtime.present_disturbance(Vector3i(2, 0, 3))
+			and not runtime.present_disturbance(Vector3i(3, 0, 4))
 			and _snapshot(runtime) == before, "blocked and exterior cues are ignored")
 	clock.advance(TICK_USEC)
 	_check(runtime._actors[A].activity in ORDINARY and runtime._actors[B].activity in ORDINARY,
@@ -107,12 +107,14 @@ func _test_motives(scenario: Dictionary) -> void:
 			"the preview route is the fixed exit example, not either contestant's route")
 
 
-func _test_avoiding_blocked_door(cast: Dictionary[StringName, Dictionary]) -> void:
+func _test_avoiding_blocked_door(default_cast: Dictionary[StringName, Dictionary]) -> void:
+	var cast := default_cast.duplicate(true)
+	cast[A] = {"start_cell": House.BEDSIDE_SPOTS[1], "room_id": &"bedroom"}
 	var clock := _new_clock(21)
 	var runtime := Runtime.new(cast, clock, SWAPPED)
 	var start: Vector3i = runtime._actors[A].cell
 	# The only crossing to the refuge would go through the cue.
-	_check(runtime.present_disturbance(Vector3i(-1, 0, 0)), "doorway cue is walkable")
+	_check(runtime.present_disturbance(Vector3i(2, 1, -2)), "doorway cue is walkable")
 	clock.advance(TICK_USEC)
 	_check(runtime._actors[A].activity == &"avoid" and runtime._actors[A].route.is_empty()
 			and runtime._actors[A].cell == start, "avoider stays put if no safe route exists")

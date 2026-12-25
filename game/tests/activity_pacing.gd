@@ -39,15 +39,18 @@ func _initialize() -> void:
 		var night: Dictionary = loaded.scenario.duplicate(true)
 		night.timing.start_second = 22 * Calendar.SECONDS_PER_HOUR
 		var quiet := _measure(night, seed_value, "quiet", SAMPLE_TICKS, not args.is_empty())
-		var rest_sample := _first_parlor_night_rest(quiet)
-		_check(rest_sample > 0, "a quiet night gives the Parlor occupant a voluntary rest opportunity")
+		# After the longer Dining trip in seed 22, Mara rests in the Study.
+		var rest_room := &"study" if seed_value == 22 else &"parlor"
+		var rest_sample := _first_mara_night_rest(quiet, rest_room)
+		_check(rest_sample > 0, "a quiet night gives Mara voluntary rest in " + rest_room)
 		if rest_sample > 0:
 			var disturbed := _measure(night, seed_value, "ring", SAMPLE_TICKS,
 				not args.is_empty(), rest_sample)
-			_check(disturbed.trace.any(func(event: Dictionary) -> bool:
+			var interrupted: bool = disturbed.trace.any(func(event: Dictionary) -> bool:
 				return event.tick == rest_sample + 1 and event.kind == &"ordinary_finished" \
-					and event.details.contestant_id == &"test_a" and event.details.outcome == &"interrupted"),
-				"the prepared ring interrupts Mara's ongoing night rest on the next tick")
+					and event.details.contestant_id == &"test_a" and event.details.outcome == &"interrupted")
+			_check(interrupted == (rest_room == &"parlor"),
+					"the prepared ring interrupts ongoing night rest only when Mara is in the Parlor")
 	# Preserve #176's matched comparison window, even if residency occurs earlier.
 	_measure(loaded.scenario, 21, "quiet", 37, not args.is_empty())
 	_measure(loaded.scenario, 21, "five_orders", 37, not args.is_empty())
@@ -154,12 +157,12 @@ func _play(scenario: Dictionary, seed_value: int, mode: String, ticks: int,
 		"outcome": runtime.outcome(), "victory_tick": victory_tick}
 
 
-func _first_parlor_night_rest(run: Dictionary) -> int:
+func _first_mara_night_rest(run: Dictionary, room: StringName) -> int:
 	for event: Dictionary in run.trace:
 		if event.kind == &"contestant_state":
 			var mara: Dictionary = event.details.active[&"test_a"]
 			if (mara.ordinary.get("night_rest", false) and mara.get("action_tick") == event.tick
-					and House.room_at(mara.cell) == &"parlor"):
+					and House.room_at(mara.cell) == room):
 				return event.tick
 	return 0
 

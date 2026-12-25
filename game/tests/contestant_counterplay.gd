@@ -32,7 +32,7 @@ func _initialize() -> void:
 	_check_ward(run)
 	_check_observations(run)
 	if _failures == 0:
-		print("Seed 67: lone ward fails on tick 16; paired ward suppresses knocks on ticks 60–67; knock returns on tick 68.")
+		print("Seed 67: lone ward fails on tick 16; paired ward suppresses knocks on ticks 60–67; knock returns on tick 70.")
 		print("PASS: autonomous contestant counterplay, conditional ward, and observation isolation")
 	quit(0 if _failures == 0 else 1)
 
@@ -52,7 +52,7 @@ func _run(camera_rooms: Array = House.ROOMS.keys(),
 	runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
 	var sounds: Array[Dictionary] = []
 	var frames: Array[Dictionary] = []
-	for tick in range(PAIRED_ATTEMPT + 9):
+	for tick in range(70):
 		clock.advance(elapsed)
 		sounds.append_array(runtime.take_audible_events())
 		frames.append(runtime.camera_snapshot())
@@ -92,10 +92,10 @@ func _check_ward(run: Dictionary) -> void:
 	_check(suppressed.map(func(entry: Dictionary) -> int: return entry.tick)
 			== range(PAIRED_ATTEMPT + 1, PAIRED_ATTEMPT + 9), "only the successful attempt grants eight quiet ticks")
 	var sound_ticks: Array = run.sounds.map(func(sound: Dictionary) -> int: return sound.tick)
-	_check(sound_ticks == [2, 6, 11, 15, 19, 23, 27, 36, 40, 44, 48, 52, 57, 68]
-			and run.frames[66].contestants[0].location.room_id == &"study"
-			and run.frames[66].contestants[1].location.room_id == PARLOR,
-			"knocks continue after failure, stay quiet even with a lone occupant after success, and return")
+	_check(sound_ticks == [2, 6, 11, 15, 19, 23, 27, 36, 40, 44, 48, 52, 57, 70]
+			and run.frames[60].contestants[0].location.room_id == &"entry_hall"
+			and run.frames[60].contestants[1].location.room_id == PARLOR,
+			"knocks continue after failure, stay quiet with a lone occupant after success, and return")
 	_check(_events(run, &"entity_emerged").size() == 1
 			and _events(run, &"live_trigger").size() == 1,
 			"one entity remains and the only producer order is the original heat order")

@@ -7,33 +7,66 @@ the known floor plan and authorized live camera observations.
 
 ## House layout and routing (#29)
 
-`house_layout.gd` models the existing [#27 preview](../README.md) as an
-authored house. Coordinates are `(column, floor, row)`. On floor `0`, the
-parlor occupies columns `-4..-1` and the study `0..3`, both in rows `-2..2`.
-Furniture footprints exclude cells conservatively; the remaining
-cells are traversable. Walls span the partition except for a bidirectional
-door between `(-1, 0, 0)` and `(0, 0, 0)`.
+### Rowan House floor plans (#167)
 
-The #143 expansion adds the Bedroom at columns `0..3`, rows `-5..-3`, and
-the Bathroom at columns `-3..-1`, rows `-5..-3`. The Study connects to the
-Bedroom at `(0, 0, -2)` / `(0, 0, -3)`; the Bedroom connects to the Bathroom
-at `(0, 0, -4)` / `(-1, 0, -4)`. The Bathroom shares a wall with the Parlor,
-but they are acoustically nonadjacent: they share no authored opening.
-Add room bounds, connection edges, and camera coverage together;
-the preview derives the floor and cutaways from the layout.
+Original geometry in [`house_layout.gd`](house_layout.gd), based on
+[#186](../../docs/issue-186-residential-layout-research.md#rowan-house-concept-for-167)
+and amended by [#239](https://github.com/williamwhorton/The-Producer/issues/239).
+Each letter is one cell of the drawn footprint, including furniture cells.
+Coordinates are `(column, floor, row)`; the street is at the bottom.
+
+```text
+          Ground (0)              Upper (1)
+ column   -4 -3 -2 -1 0 1 2 3 4 5  -4 -3 -2 -1 0 1 2 3 4 5
+ row -6    K  K  K  K D D D D W W   R  R  R  R B B B B B B
+     -5    K  K  K  K D D D D W W   R  R  R  R B B B B B B
+     -4    K  K  K  K D D D D W W   N  N  L  L L L L L L L
+     -3    K  K  K  K H H H H S S   N  N  L  L L L L L L ^
+     -2    P  P  P  P T T T T S /   M  M  M  M G G G G G .
+     -1    P  P  P  P T T T T S v   M  M  M  M G G G G G .
+      0    P  P  P  P T T T T S S   M  M  M  M G G G G G .
+      1    P  P  P  P T T T T S S   M  M  M  M G G G G G .
+      2    P  P  P  P T T T T S S   M  M  M  M G G G G G .
+      3    .  .  E  E E E E E E E   .  .  .  . . . . . . .
+      4                 exit
+```
+
+Ground: **P** Parlor, **T** Study, **E** Entry Hall, **S** Stair Hall,
+**H** Rear Hall, **K** Kitchen, **D** Dining Room, **W** Powder Room.
+Upper: **L** Landing, **M** Primary Bedroom, **G** Bedroom,
+**N** en-suite, **R** Reading Room, **B** Shared Bathroom.
+`v` and `^` are the lower and upper landings; `/` is the stair run below the
+upper opening; `.` is outside the floor.
+
+Doorways follow the front gallery into Parlor and Stair Hall. Parlor also
+opens into Study, which has its own Stair Hall door. The back of the Stair
+Hall serves the powder room and Rear Hall; Rear Hall reaches Kitchen and
+Dining independently, and Kitchen and Dining also share a serving doorway.
+Upstairs the Landing serves both bedrooms, Reading Room and Shared Bathroom;
+the en-suite opens only into the Primary Bedroom. The ground powder room and
+upstairs shared bath cluster on the right at the rear. The compact en-suite
+sits directly above the Kitchen and uses a shower and combined WC/basin.
+
+The default paid study suits two unrelated adults, each with a separate
+bedroom and access to a shared bathroom. Four participants are an opt-in
+occupancy and behavior test; this plan has no four-adult overnight arrangement.
+The cutaway compresses floor height and renders the single flight on both
+views. Furniture and architecture are original Godot primitives; doorway
+gaps represent openings without a door-swing or latch simulation.
 
 `find_route()` returns a shortest route by step count, including both endpoints,
 or an empty array for invalid, blocked or unreachable endpoints. Callers can
 exclude obstructed cells for a query without mutating the plan. The `front`
-exit in the study is an opening from `(2, 0, 2)` toward `(2, 0, 3)`;
+exit in the Entry Hall is an opening from `(3, 0, 3)` toward `(3, 0, 4)`;
 `route_to_exit()` ends at the interior cell. An exterior cell is never a route
 destination, and reaching the threshold does not decide whether someone leaves.
 
-#144 adds a Reading Room on floor `1`. The single authored flight connects the
-Bedroom `(3, 0, -5)` to the Reading Room `(1, 1, -5)` in both directions.
+The single authored flight connects the Stair Hall `(5, 0, -1)` to the
+Landing `(5, 1, -3)` in both directions.
 Both landings must be walkable, one floor apart and connected by the prototype's
 two-cell cardinal stair run with a clear approach and upper opening. Only that
-edge changes floors. Simulation ticks move occupancy from one landing to the
+edge changes floors. The cell under the rising treads cannot be traversed.
+Simulation ticks move occupancy from one landing to the
 other as a legal route step; the dollhouse animates the traverse between
 consecutive camera observations and allows picking again after arrival.
 Room bounds and furniture occupancy are floor-specific. The route model does
@@ -42,12 +75,20 @@ The #145 placeholder furniture uses the same room-relative floor selection and
 authored blocked footprints. Door mouths, stair approaches and reading
 destinations stay walkable; decorative furniture adds no activity destination.
 
-For this prototype an open stair flight is one acoustic adjacency, with the
+Both authored casts authorize camera and deliberately selectable microphone
+coverage for every interior room and all four circulation zones (Entry Hall,
+Stair Hall, Rear Hall and Landing). The exit threshold is part of the Entry
+Hall; there is no exterior feed. An open stair flight is one acoustic adjacency, with the
 same thresholds as a door. Ordinary cues stay local; loud cues cross one
 connection without remote source attribution; very loud cues can reach the
 house without attribution. Rooms do not become adjacent by stacking or through
 multiple connections. Producer microphone reach is separate from contestant
 perception: prepared effects retain their existing source-room witness rules.
+The previous Parlor and Study device sites and Study natural timber candidates
+still match their original cells. New rooms have no added installed device
+sites. Existing portable placement uses walkable floor or the Parlor table
+and Study desk; stair and furniture clearance still applies. Floor plans and
+camera views carry no private cognition or hidden natural-board positions.
 
 ```sh
 godot --headless --path game --script res://tests/house_navigation.gd
@@ -130,10 +171,10 @@ scheduler for tie-breaking. After the reaction, ordinary activity resumes.
 The preview uses authorized camera data under ADR-0004 to display a pickup
 caption at the bookshelf and **Reading** or **Resting** during the sustained
 action. Plans, targets and timers stay private. `--show-navigation` draws the
-fixed route example. With seed 21 and no orders, `test_a` picks up a book in
-the Study at tick 33, then reads in the Bedroom at tick 39 while `test_b`
-moves. The Bedroom adds an authored reading destination via the scenario;
-the action still requires acquiring the book at the original bookshelf.
+fixed route example. With seed 22 and no orders, the scene replays show Mara
+pick up a Study book at tick 9 and read in Dining at 27. Daniel picks up a
+book at 47, takes the stairs at 59, reads beside the upstairs chair at 70,
+then descends at 100. These destinations still require a book from the Study.
 
 From the repository root:
 

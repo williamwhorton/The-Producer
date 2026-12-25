@@ -243,15 +243,15 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	var camera := root.get_camera_3d()
 	var original_position := camera.position
 	var original_size := camera.size
-	var point := camera.unproject_position(Vector3(0.5, 2, -1))
+	var point := camera.unproject_position(Vector3(1.5, 2, 0))
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.relative = Vector2(28, 16)
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT
 	root.push_input(motion, true)
 	_mouse(point, true, MOUSE_BUTTON_WHEEL_UP)
-	var upper_cell := Vector3i(0, 1, -1)
-	await _drop_at(Vector3(0.5, 2, -1))
+	var upper_cell := Vector3i(1, 1, 0)
+	await _drop_at(Vector3(1.5, 2, 0))
 	_check(camera.position != original_position and camera.size < original_size
 			and world._displayed_floor == 1 and hud.get_node("Floor").selected == 1
 			and main._doll_proposal.get("cell") == upper_cell,
@@ -260,17 +260,17 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	await _screenshot("upper-floor", "218")
 	await _click(hud.get_node(PREP + "Resume"))
 	var model: Node3D = world.get_node_or_null("Floor1/StagedDoll")
-	_check(model != null and model.position.is_equal_approx(Vector3(0.5, 2, -1)),
+	_check(model != null and model.position.is_equal_approx(Vector3(1.5, 2, 0)),
 			"the committed mesh uses the snapped upstairs position")
 	await _screenshot("upper-committed", "218")
 	# Deterministic witness positions: the same X/Z downstairs cannot see
 	# through the floor, but the same or neighboring upstairs cell can.
 	var runtime := main._runtime
 	var mara: Dictionary = runtime._actors[&"test_a"]
-	mara.cell = Vector3i(0, 0, -1)
+	mara.cell = Vector3i(1, 0, 0)
 	main._process(0.4)
 	_check(not mara.get("has_seen_doll", false), "no cross-floor discovery")
-	mara.cell = Vector3i(0, 1, -4)
+	mara.cell = Vector3i(4, 1, -1)
 	mara.route.clear()
 	main._process(0.5)
 	_check(not mara.get("has_seen_doll", false), "same-room presence outside the encounter range is insufficient")
