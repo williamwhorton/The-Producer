@@ -16,7 +16,7 @@ The Creative Director owns the cutover and field retirement. Keep the field and 
 | Category | Observed issues | Required owner/Lead action |
 |---|---|---|
 | Approved Developer work eligible for controlled migration | #241 is explicitly authorized and active, so leave its v1 record in place for the current run. No other open issue was confirmed eligible for migration as-is. | Drain the active #241 run through review. For a future already-approved assignment, verify its authorization, native fields and prerequisites individually; convert and publish it using the steps below. |
-| Stale Ready / unresolved gate | [#52 onboarding](https://github.com/williamwhorton/The-Producer/issues/52), native Feature, Ready, no v1/v2 declaration or native blockers. | Lead: reconcile existing open decisions #20 (journeys; owner assigned, native Type unset), #189 (experience gates), and #191 (usability). Reconcile the already closed references #16, #17, #40, #41, #42 and #51 against actual accepted scope/completion. #16/#17 lacked native Type on this read. Owner: confirm the bounded onboarding scope and which links actually gate it before publication. |
+| Stale Ready / unresolved gate | [#52 onboarding](https://github.com/williamwhorton/The-Producer/issues/52), native Feature, Ready, no v1/v2 declaration or native blockers. | Lead: reconcile existing open decisions #20 (journeys; owner assigned, native Type unset), #189 (experience gates), and #191 (usability). Reconcile the already closed references #16, #17, #40, #41, #42 and #51 against actual accepted scope/completion. #16/#17 lacked native Type on this read; see the historical procedure below for #16. Owner: confirm the bounded onboarding scope and which links actually gate it before publication. |
 | Stale Ready / unresolved gate | [#54 settings](https://github.com/williamwhorton/The-Producer/issues/54), native Feature, Ready, no v1/v2 declaration or native blockers. | Lead: reconcile existing open decisions #21 (platform; native Type unset), #191 (input/accessibility), and #192 (audio direction). Read accepted completion of the already closed #40, #41, #42, #44 work. Owner: confirm target platform, supported input/display and accessibility scope, and the exact dependency set before publication. |
 | Existing human decision work | #20 was the only owner-assigned open decision found, with native Type unset and status Backlog. Native Design Decisions #173–#175, #187–#192, #195, #197, #198 and #202 were unassigned Backlog. #21, #22 and #25 propose decisions and had neither native Type nor assignee. | Keep their historical records. Confirm the role of each existing issue, and set native Design Decision and assign `williamwhorton` when the owner wants that decision prepared. Make its ask, decision evidence and downstream links explicit. Do not duplicate existing decisions to fill metadata gaps. |
 | Other Backlog / unresolved scope | Remaining Backlog work had no Developer label/publication and was not selected for migration. | Leave it unscheduled until the Lead identifies a bounded approved deliverable. For any Yes, unset, conflicting or inaccessible approval evidence, the owner reconciles the decision and scope before authorizing migration. |
@@ -37,6 +37,36 @@ gh api --method GET --paginate -H 'X-GitHub-Api-Version: 2026-03-10' "repos/will
 gh api --method GET --paginate -H 'X-GitHub-Api-Version: 2026-03-10' "repos/williamwhorton/The-Producer/issues/$ISSUE/dependencies/blocked_by?per_page=100"
 gh issue view "$ISSUE" --repo williamwhorton/The-Producer --comments
 ```
+
+## Carry forward an accepted historical decision
+
+Use this procedure only for a documented owner decision with a current manual **Completed** closure before `2026-12-25T00:00:00Z` (the start of the #241 inventory date). The Creative Director must verify the original acceptance and exact scope before editing. A closed state, old marker, or related merged PR alone is insufficient. Keep unknown, rejected or reopened decisions pending.
+
+For [#16](https://github.com/williamwhorton/The-Producer/issues/16), the owner closed it on `2026-11-27T01:36:33Z`, then edited the resolution on `2026-11-27T01:42:49Z`. It has the legacy non-code marker, is assigned to the owner, and points to [PR #87](https://github.com/williamwhorton/The-Producer/pull/87), merged into `main` by the owner. Setting native Type alone cannot carry that acceptance forward. Read the evidence without changing the issue:
+
+```sh
+gh issue view 16 --repo williamwhorton/The-Producer --json body,issueType,assignees
+gh pr view 87 --repo williamwhorton/The-Producer --json state,mergedBy,baseRefName,url
+gh api graphql -f 'query={repository(owner:"williamwhorton",name:"The-Producer"){issue(number:16){state stateReason lastEditedAt editor{login} timelineItems(last:1,itemTypes:[CLOSED_EVENT,REOPENED_EVENT]){nodes{__typename ... on ClosedEvent{id createdAt actor{login} closer{__typename}}}}}}}'
+```
+
+If the owner confirms #16 is needed as a prerequisite and the evidence still matches, set its native Type to **Design Decision**, verify `williamwhorton` is the sole assignee, and have the owner edit the first five nonempty lines as shown below. Copy the **current** `ClosedEvent.id` from the query; the example uses #16's verified ID. Keep the existing resolution, historical body and links below the record. Leave the issue closed.
+
+```text
+Selection completion: non-code
+Decision outcome: approved
+Approved choice: The five starter actions recorded in PR #87.
+Approved scope: The qualitative shared mechanics in PR #87; numerical balance and implementation remain deferred.
+Historical decision closure: CE_lADOV3Osq88AAAABhkRMtM8AAAAItr5uUQ
+```
+
+From the v2 checkout, verify the same prerequisite gate used by selection and direct dispatch:
+
+```sh
+python3 -c 'from tools.read_ready import gh_json; from tools.ready_selection import accepted_closure; print(accepted_closure(gh_json, 16) or "accepted")'
+```
+
+Before migration, expect a native Type or decision-record exclusion. After the owner records the verified migration, expect `accepted`. A later closure cannot reuse this record; if the decision needs to be revisited, follow the standard decision handoff and record a new approval before a new owner closure. This check only validates the prerequisite; #52 still needs its own approval, exact links and v2 publication.
 
 ## Stage, publish, and verify
 

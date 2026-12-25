@@ -16,6 +16,9 @@ else:
 
 OWNER, REPO = REPOSITORY.split("/")
 PRIORITIES = ("Urgent", "High", "Medium", "Low")
+HISTORICAL_CLOSURE = "Historical decision closure:"
+# Limit this exception to closures predating the #241 migration inventory.
+DECISION_MIGRATION_CUTOFF = "2026-12-25T00:00:00Z"
 
 OPEN_PRS = """
 query ($owner: String!, $repo: String!, $endCursor: String) {
@@ -58,7 +61,7 @@ query ($owner: String!, $repo: String!, $number: Int!) {
           __typename
           ... on ClosedEvent {
             actor { login }
-            createdAt
+            id createdAt
             closer {
               __typename
               ... on PullRequest {
@@ -286,6 +289,21 @@ def accepted_closure(read, number):
     return closure_exclusion(result["issue"])
 
 
+def decision_record_matches_closure(issue, event, lines):
+    closed_at, edited = event["createdAt"], issue["lastEditedAt"]
+    if not UTC_TIMESTAMP.fullmatch(closed_at) or (edited is not None and not UTC_TIMESTAMP.fullmatch(edited)):
+        return False
+    historical = [line for line in lines if line.startswith(HISTORICAL_CLOSURE)]
+    if not historical:
+        return edited is None or edited < closed_at
+    # An explicit migration record binds the owner's approved scope to the
+    # original closing event. Reopening and reclosing cannot reuse that record.
+    event_id = event.get("id")
+    return (bool(event_id) and closed_at < DECISION_MIGRATION_CUTOFF
+            and edited is not None and edited > closed_at and owner_login(issue["editor"])
+            and historical == lines[4:5] == [f"{HISTORICAL_CLOSURE} {event_id}"])
+
+
 def closure_exclusion(issue):
     """Check accepted closure from the CLOSURE query result."""
     if not issue:
@@ -305,16 +323,14 @@ def closure_exclusion(issue):
         return "prerequisite native Type unavailable; Lead triage"
     if kind == "Design Decision":
         assignees = issue["assignees"]
-        closed_at, edited = event["createdAt"], issue["lastEditedAt"]
         if (owner_closed_non_code and owner_login(issue["editor"] or issue["author"])
                 and assignees["pageInfo"]["hasNextPage"] is False
                 and len(assignees["nodes"]) == 1 and owner_login(assignees["nodes"][0])
-                and UTC_TIMESTAMP.fullmatch(closed_at)
-                and (edited is None or (UTC_TIMESTAMP.fullmatch(edited) and edited < closed_at))
                 and lines[1:2] == ["Decision outcome: approved"]
                 and len(lines) >= 4
                 and all(line.startswith(prefix) and line[len(prefix):].strip()
-                        for line, prefix in zip(lines[2:4], ("Approved choice: ", "Approved scope: ")))):
+                        for line, prefix in zip(lines[2:4], ("Approved choice: ", "Approved scope: ")))
+                and decision_record_matches_closure(issue, event, lines)):
             return None
         return "decision lacks owner-accepted approval with recorded choice and scope; Creative Director action"
     if closer is not None:

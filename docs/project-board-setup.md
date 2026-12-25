@@ -119,7 +119,7 @@ Approved choice: Keyboard and mouse for initial desktop release.
 Approved scope: The approved controls in the linked ADR apply to the settings and onboarding deliverables.
 ```
 
-Record rejections or unresolved choices explicitly; do not use the approval record for them. A reopened decision or one lacking a current verified closure blocks dispatch. If reconciling older evidence, preserve the original decision and acceptance links and have the owner verify the exact approved scope. Do not reopen or close historical issues mechanically to populate a record; escalate missing evidence to the owner before publishing dependencies on it.
+Record rejections or unresolved choices explicitly; do not use the approval record for them. A reopened decision or one lacking a current verified closure blocks dispatch. For accepted pre-v2 decisions, follow the [historical decision migration](issue-241-approval-migration.md#carry-forward-an-accepted-historical-decision) to preserve the evidence and bind the owner's approved scope to the original closure. Escalate missing evidence to the owner before publishing dependencies on it.
 
 ## Agent triage rules
 

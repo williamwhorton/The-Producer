@@ -288,7 +288,7 @@ def closing_pr(**changes):
 
 
 def closure(closer, *, actor=read_ready.OWNER, author=read_ready.OWNER, editor=None, body="", kind="Task",
-            edited=None):
+            edited=None, closed="2026-11-26T00:01:00Z", event_id="original-closure"):
     return {"data": {"repository": {"issue": {
         "state": "CLOSED", "stateReason": "COMPLETED", "body": body,
         "author": {"login": author}, "editor": {"login": editor} if editor else None,
@@ -297,7 +297,7 @@ def closure(closer, *, actor=read_ready.OWNER, author=read_ready.OWNER, editor=N
         "assignees": {"nodes": [{"login": read_ready.OWNER}], "pageInfo": {"hasNextPage": False}},
         "timelineItems": {"nodes": [
             {"__typename": "ClosedEvent", "actor": {"login": actor}, "closer": closer,
-             "createdAt": "2026-11-26T00:01:00Z"}
+             "id": event_id, "createdAt": closed}
         ]},
     }}}}
 
@@ -363,6 +363,44 @@ class SelectionTests(unittest.TestCase):
                     pr_page(), issue_prs(), result)
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual("Next issue: #2" in out, name.startswith("approved"))
+
+    def test_historical_decision_migration_requires_owner_and_original_closure(self):
+        legacy = ("Selection completion: non-code\n\n"
+                  "Five starter actions and qualitative shared mechanics approved in #87. "
+                  "Numerical balance and implementation deferred.")
+        migrated = ("Selection completion: non-code\nDecision outcome: approved\n"
+                    "Approved choice: Five starter actions in #87\n"
+                    "Approved scope: Qualitative shared mechanics; numerical balance and implementation deferred\n"
+                    "Historical decision closure: original-closure\n\n" + legacy)
+        historical = {"kind": "Design Decision", "closed": "2026-11-27T01:36:33Z",
+                      "edited": "2026-11-27T01:42:49Z", "editor": read_ready.OWNER}
+        for name, changes in (
+            ("original untyped issue", {"kind": None, "body": legacy}),
+            ("type alone", {"body": legacy}),
+            ("late record without migration", {"body": migrated.replace(
+                "Historical decision closure: original-closure\n", "")}),
+            ("migrated", {}),
+            ("untyped with record", {"kind": None}),
+            ("unverified editor", {"editor": None}),
+            ("nonowner edited", {"editor": "contributor"}),
+            ("nonowner closed", {"actor": "contributor"}),
+            ("rejected", {"body": migrated.replace("approved", "rejected", 1)}),
+            ("missing scope", {"body": migrated.replace(
+                "Approved scope: Qualitative shared mechanics; numerical balance and implementation deferred\n", "")}),
+            ("reclosed before migration", {"event_id": "different-closure"}),
+            ("reclosed after migration", {"event_id": "different-closure", "closed": "2026-12-26T00:00:00Z"}),
+            ("after cutoff", {"closed": "2026-12-25T00:00:00Z", "edited": "2026-12-26T00:00:00Z"}),
+        ):
+            with self.subTest(name=name):
+                params = {"body": migrated, **historical, **changes}
+                code, out, err, _ = self.select(
+                    [assignment(2, blockers=[blocker(16, "closed", "completed")])],
+                    pr_page(), issue_prs(), closure(None, **params))
+                self.assertEqual((code, err), (0, ""))
+                if name == "migrated":
+                    self.assertIn("Next issue: #2", out)
+                else:
+                    self.assertRegex(out, r'WAIT #2 .*: #16:')
 
     def test_pr_body_examples_without_native_links_do_not_exclude_candidate(self):
         code, out, err, _ = self.select(
