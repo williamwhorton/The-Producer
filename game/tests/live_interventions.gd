@@ -219,7 +219,7 @@ func _check_ring(ordinary_step: Vector3) -> void:
 	var frame := _main._runtime.camera_snapshot()
 	var observation: Dictionary = frame.contestants.front()
 	_check(observation.size() == 7 and observation.gesture == &"turns_toward_sound"
-			and observation.facing == Vector2i(1, -1)
+			and observation.facing == Vector2i(0, -1)
 			and observation.activity == &"stationary" and observation.source == &"house_cameras"
 			and observation.location.size() == 2,
 			"the camera reveals a physical gesture alongside the existing fields, never the route")

@@ -123,6 +123,31 @@ the game does not simulate a person's full body or door and drawer swings.
   nightstand, and the Reading Room keeps a clear row in front of its desk
   and tucked chair so the chair can be pulled back.
 
+### Fixture consistency audit
+
+Coordinates below are `(column, floor, row)`. Clearances are spatial checks
+against the cutaway meshes and the authored grid; furniture doors and drawers
+remain closed in play. North is toward decreasing row numbers.
+
+| Room | Rendered use side and clear space |
+|---|---|
+| Foyer and Parlor | Bench faces north into the Foyer. Sofa faces south toward the coffee table, with about 0.46 m between them and access from either end. The armchair faces east into open floor. The table is approached from the south without using the narrow sofa gap. |
+| Study | Books, shelf opening and pickup align at the west end of the reserved shelf row, from `(0,0,-2)`. The desk's tucked chair and open knee space face the south row; the top is also a nightly staging surface. |
+| Dining | Side chairs pull west and east; the narrower west side still has about 0.45 m behind a pulled-out chair and east has about 1.2 m. The sideboard faces east from the west wall, with its drawer fronts clear of the table and chairs: use `(-4,0,-4)` or `(-4,0,-3)`. A drawer extended 0.33 m leaves about 0.6 m to stand before the next cell edge. |
+| Kitchen | Counter, cabinet doors, drop-down oven, cooktop and sink face south into row −6; an open oven door fits without taking the east-side rear route. The refrigerator faces east into `(1,0,-5)` with the serving row to its south and a separate back-door lane to its east. |
+| Powder Room | Basin and toilet face south into row −6; the hall threshold reaches the basin first. |
+| Bedrooms | Bed sides and foot are open beyond the head/nightstand. Each nightstand's lamp is reachable from the south. The Master Bedroom wardrobe opens south into `(-1,1,-6)`; the Bedroom wardrobe opens **north** into `(-1,1,2)` with its back toward the exterior wall. Both have roughly 1 m in front through the end of the next cell, including space for the roughly 0.26 m swing of each leaf. Neither wardrobe swing reaches the nearby doorway. |
+| Master Bathroom | Toilet and basin face south; the shower enters from `(2,1,-6)`, clear of the east glass panel. |
+| Shared Bathroom | Sink and toilet face south; the tub is approached from its west side at `(4,1,-6)`. The shared approach row connects all three fixtures to the landing threshold. |
+| Reading Room | Desk and armchair face north into row 2. The bookcase also opens **north**, toward `(4,1,2)`; the chair immediately west sits beside the case, clear of its opening. The flush shelf fronts and open row leave roughly 0.9 m of standing depth to the end of the next cell. This is a furnishing; book retrieval remains in the Study. |
+
+| Prepared effect | Authored location and observed evidence |
+|---|---|
+| Parlor phone | Red fixture at the east end of the coffee table, in its blocked center cell `(-3,0,-1)`. The fixture pick and local ring cue use the same cell and tabletop offset; the captured ring reports that physical cell. An investigator stops and faces the phone from the clear south cell `(-3,0,0)`; no route enters the table. The tabletop's separate nightly staging point remains usable. |
+| Thermostats | Parlor west wall `(-5,0,2)` and Study east partition `(3,0,0)`, visible on short retained wall sections. Selection at either fixture controls its own room's temperature. |
+| Prepared floorboards | The floor-level patches at `(-2,0,0)` in Parlor and `(1,0,0)` in Study are traversable and sound underfoot. Captured creaks retain the existing room-only origin. The separate natural Study timber candidates and seed are unchanged. |
+| Popping bulbs | Cutaway ceiling-light proxies above `(-3,0,1)` in Parlor and `(3,0,1)` in Study. Pick, local flash/pop and dimming use the bulb's cell/room. An adjacent mic receives only the unlocated sharp pop under the existing rules. |
+
 ## As-built furnished plans
 
 Each square below is 0.85 m on a side. The second character marks furniture
@@ -131,14 +156,14 @@ See [`house_layout.gd`](house_layout.gd) for the authored coordinates.
 
 ```text
 GROUND  -5 -4 -3 -2 -1  0  1  2  3  4  5
-   -7   D  Db Db D  D  Kc Kc Kc K+ Ws Wt
+   -7   D  D  D  D  D  Kc Kc Kc K+ Ws Wt
    -6   D  Dt Dt D  D  K  K  K  K  W  W
    -5   D  Dt Dt D  D  Kf K  K  K  H  H
-   -4   D  D  D  D  D  K  K  K  K  H  H
-   -3   D  D  D  D  D  T  T  T  T  H  H
+   -4   Db D  D  D  D  K  K  K  K  H  H
+   -3   Db D  D  D  D  T  T  T  T  H  H
    -2   P  Ps Ps Ps P  T  Tb Tb Tb S  S
-   -1   P  Pt Pt Pt P  T  Td Td Td S  S/
-    0   P  P  P  P  P  T  T  T  T  S  S/
+   -1   P  Pt Pp Pt P  T  Td Td Td S  S/
+    0   P  P  P^ P  P  T  T  T  T  S  S/
     1   Pa P  P  P  P  T  T  T  T  S  S/
     2   P  P  P  P  P  F  F  F  F  S  S/
     3   P  P  P  P  P  Fb Fb F  F+ S  S^
@@ -153,11 +178,11 @@ UPPER   -5 -4 -3 -2 -1  0  1  2  3  4  5
    -1   G  Gb Gb G  G  R  R  R  R  R  .
     0   G  Gb Gb G  G  R  R  R  R  R  .
     1   G  G  G  G  G  R  R  R  R  R  .
-    2   G  G  G  G  G  R  R  R  R  R  .
+    2   G  G  G  G  G* R  R  R  R  R* .
     3   G  G  G  G  Gw Rd Rd R  Ra Rb .
 ```
 
-**Ground:** `P` Parlor (sofa, coffee table with phone, armchair); `T` Study
+**Ground:** `P` Parlor (sofa, coffee table with phone `Pp`, phone approach `P^`, armchair); `T` Study
 (bookcase and desk); `F` Foyer (bench); `S` Stair Hall; `H` Rear Hall;
 `D` Dining (table with four chairs, sideboard); `K` Kitchen (counter, cooktop,
 sink, refrigerator); `W` Powder Room (sink and toilet). `+` marks front
@@ -177,7 +202,8 @@ Master Bathroom opens west into the Master Bedroom at row −6. Its fixture
 row is separate from the approach row. There is at least one clear grid
 lane to either side of each bed beyond the head and nightstand. Stair
 symbols `^` and `v` mark the lower and upper approach; `/` is the covered
-run and `.` is the opening above it.
+run and `.` is the opening above it. `*` marks the open north-side standing
+cells for the Bedroom wardrobe and Reading Room bookcase.
 
 Doorways and clear furniture approaches reserve space without adding new
 interactions; furniture dimensions represent the rendered placeholders,

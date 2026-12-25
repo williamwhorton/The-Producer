@@ -60,7 +60,7 @@ const OBSTACLES := {
 	&"kitchen_counter": {"room": &"kitchen", "bounds": Rect2i(0, -7, 3, 1)},
 	&"refrigerator": {"room": &"kitchen", "bounds": Rect2i(0, -5, 1, 1)},
 	&"dining_table": {"room": &"dining", "bounds": Rect2i(-4, -6, 2, 2)},
-	&"sideboard": {"room": &"dining", "bounds": Rect2i(-4, -7, 2, 1)},
+	&"sideboard": {"room": &"dining", "bounds": Rect2i(-5, -4, 1, 2)},
 	&"powder_toilet": {"room": &"powder_room", "bounds": Rect2i(5, -7, 1, 1)},
 	&"powder_sink": {"room": &"powder_room", "bounds": Rect2i(4, -7, 1, 1)},
 	&"primary_bed": {"room": &"primary_bedroom", "bounds": Rect2i(-4, -7, 2, 3)},
@@ -80,6 +80,11 @@ const OBSTACLES := {
 	&"reading_desk": {"room": &"reading_room", "bounds": Rect2i(0, 3, 2, 1)},
 }
 const BOOKSHELF_ACCESS := Vector3i(0, GROUND, -2)
+const PHONE_CELL := Vector3i(-3, GROUND, -1)
+const PHONE_OFFSET := Vector3(0.40, 0, 0.19) # East end of the tabletop leaves its staging spot clear.
+const PHONE_APPROACH := PHONE_CELL + Vector3i.BACK
+const BEDROOM_WARDROBE_FRONT := Vector3i.FORWARD
+const READING_BOOKCASE_FRONT := Vector3i.FORWARD
 const READING_CHAIR_ACCESS := Vector3i(3, UPPER, 2)
 const BEDSIDE_SPOTS := [Vector3i(-2, UPPER, -5), Vector3i(-2, UPPER, 0)]
 const PORTABLE_SURFACES := [&"table", &"desk"]

@@ -47,7 +47,6 @@ var _flashes_reduced := false
 var _apparitions: Array[MeshInstance3D] = []
 var _interactive: Array[MeshInstance3D] = []
 var _available_fixtures: Dictionary = {}
-var _phone_display_position: Vector3
 var _highlight_held := false
 var _highlight_toggled := false
 var _highlight_material := StandardMaterial3D.new()
@@ -155,8 +154,8 @@ func show_floor(floor: int) -> void:
 func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
 	var details := {
 		&"floorboards": [Vector3(0.72, 0.018, 0.45), Color("#8e7664"), 0.01],
-		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.58],
-		&"thermostat": [Vector3(0.26, 0.32, 0.16), Color("#8ba9b7"), 0.36],
+		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.57],
+		&"thermostat": [Vector3(0.16, 0.32, 0.26), Color("#8ba9b7"), 1.32],
 		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), 0.96],
 	}
 	var fixture: Array = details[target]
@@ -168,8 +167,13 @@ func show_preparation_site(target: StringName, room: StringName, cell: Vector3i)
 	# The fixture shares the observed room's lighting state.
 	var anchor := _cell_center(cell)
 	if target == &"phone":
-		anchor = _rect_center(House.OBSTACLES.table.bounds) + Vector3(0.40, 0, 0.19)
-		_phone_display_position = anchor
+		anchor += House.PHONE_OFFSET
+	if target == &"thermostat":
+		# Mount on the west Parlor / east Study partition, inside the site cell.
+		var wall_side := -1.0 if room == &"parlor" else 1.0
+		_box(anchor + Vector3(wall_side * 0.48, 0.76, 0), Vector3(0.10, 1.52, 0.36),
+				Color("#795f51"), room, false, cell.y)
+		anchor.x += wall_side * 0.36
 	var body := _box(anchor + Vector3.UP * fixture[2], fixture[0], fixture[1],
 			room, false, cell.y)
 	_tag_target(body, room, target)
@@ -344,8 +348,8 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 		var cell: Variant = event.get("location", {}).get("cell")
 		if label != null and cell is Vector3i and cell.y == _displayed_floor:
 			var source := _cell_center(cell) + Vector3.UP * 1.55
-			if event.kind == &"telephone_ring":
-				source = _phone_display_position + Vector3.UP * 1.55
+			if event.kind == &"telephone_ring" and cell == House.PHONE_CELL:
+				source += House.PHONE_OFFSET
 			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
 			if event.kind == &"bulb_pop":
@@ -647,12 +651,15 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(0.68, 0.13, 0.19), Vector3(0.10, 0.27, 0.45), oak],
 	])
 
-	var shelf := _rect_center(obstacles.bookshelf.bounds)
-	_box(shelf + Vector3(0, 0.55, -0.24), Vector3(1.88, 1.10, 0.28), oak, &"study")
-	_box(shelf + Vector3(0, 1.12, -0.18), Vector3(1.98, 0.12, 0.43), pine, &"study")
+	# A compact, west-facing case at the end of the reserved Study furniture row.
+	var shelf := _cell_center(House.BOOKSHELF_ACCESS + Vector3i.RIGHT)
+	_box(shelf + Vector3(0.19, 0.55, 0), Vector3(0.18, 1.10, 0.86), oak, &"study")
+	_box(shelf + Vector3(0.02, 0.55, 0), Vector3(0.51, 0.10, 0.86), pine, &"study")
+	_box(shelf + Vector3(0.02, 1.12, 0), Vector3(0.51, 0.12, 0.86), pine, &"study")
 	for i in range(6):
 		var cloth := velvet if i % 2 == 0 else Color("#b58952")
-		_box(shelf + Vector3(-0.62 + 0.22 * i, 0.76, -0.04), Vector3(0.17, 0.37, 0.16), cloth, &"study")
+		_box(shelf + Vector3(0, 0.76, -0.32 + 0.128 * i),
+				Vector3(0.31, 0.32, 0.10), cloth, &"study")
 	var desk := _rect_center(obstacles.desk.bounds)
 	_box(desk + Vector3(0.60, 0.42, 0), Vector3(0.31, 0.84, 0.70), oak, &"study")
 	_box(desk + Vector3(-0.64, 0.42, 0), Vector3(0.11, 0.84, 0.70), oak, &"study")
@@ -697,8 +704,10 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 				[Vector3(side * 0.90, 0.56, end * 0.49), Vector3(0.09, 0.69, 0.50), pine],
 			])
 	_place_furniture(obstacles.sideboard, rooms, [
-		[Vector3(0, 0.46, -0.18), Vector3(1.83, 0.92, 0.58), oak],
-		[Vector3(0, 0.95, -0.18), Vector3(1.90, 0.08, 0.61), pine],
+		[Vector3(-0.15, 0.46, 0), Vector3(0.58, 0.92, 1.83), oak],
+		[Vector3(-0.15, 0.95, 0), Vector3(0.61, 0.08, 1.90), pine],
+		[Vector3(0.15, 0.67, -0.44), Vector3(0.05, 0.23, 0.80), pine],
+		[Vector3(0.15, 0.67, 0.44), Vector3(0.05, 0.23, 0.80), pine],
 	])
 	_place_furniture(obstacles.primary_bed, rooms, [
 		[Vector3(0, 0.16, -0.20), Vector3(1.80, 0.32, 2.42), oak],
@@ -729,7 +738,7 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(-0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
 		[Vector3(0.08, 0.57, 0.26), Vector3(0.05, 0.11, 0.04), oak],
 	]
-	_place_furniture(obstacles.wardrobe, rooms, wardrobe)
+	_place_furniture(obstacles.wardrobe, rooms, wardrobe, House.BEDROOM_WARDROBE_FRONT)
 	_place_furniture(obstacles.primary_wardrobe, rooms, wardrobe)
 
 	_place_furniture(obstacles.bathtub, rooms, [
@@ -778,14 +787,14 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	])
 	# This case dresses the room; the existing Study shelf is still the book source.
 	_place_furniture(obstacles.reading_bookcase, rooms, [
-		[Vector3(-0.28, 0.45, 0), Vector3(0.18, 0.90, 0.82), oak],
-		[Vector3(-0.11, 0.14, 0), Vector3(0.51, 0.11, 0.82), pine],
-		[Vector3(-0.11, 0.50, 0), Vector3(0.51, 0.09, 0.82), pine],
-		[Vector3(-0.11, 0.88, 0), Vector3(0.51, 0.10, 0.82), pine],
-		[Vector3(-0.15, 0.32, -0.18), Vector3(0.30, 0.25, 0.27), velvet],
-		[Vector3(-0.12, 0.31, 0.11), Vector3(0.31, 0.23, 0.25), Color("#b58952")],
-		[Vector3(-0.14, 0.69, 0.08), Vector3(0.33, 0.29, 0.39), Color("#657773")],
-	])
+		[Vector3(0, 0.45, -0.28), Vector3(0.82, 0.90, 0.18), oak],
+		[Vector3(0, 0.14, -0.11), Vector3(0.82, 0.11, 0.51), pine],
+		[Vector3(0, 0.50, -0.11), Vector3(0.82, 0.09, 0.51), pine],
+		[Vector3(0, 0.88, -0.11), Vector3(0.82, 0.10, 0.51), pine],
+		[Vector3(-0.18, 0.32, -0.15), Vector3(0.27, 0.25, 0.30), velvet],
+		[Vector3(0.11, 0.31, -0.12), Vector3(0.25, 0.23, 0.31), Color("#b58952")],
+		[Vector3(0.08, 0.69, -0.14), Vector3(0.39, 0.29, 0.33), Color("#657773")],
+	], House.READING_BOOKCASE_FRONT)
 	var chair: Dictionary = obstacles.reading_chair
 	var floor: int = rooms[chair.room].floor
 	var center := _rect_center(chair.bounds, floor)
@@ -797,12 +806,17 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	_tag_target(back, chair.room, &"reading_chair")
 
 
-func _place_furniture(obstacle: Dictionary, rooms: Dictionary, parts: Array) -> void:
+func _place_furniture(obstacle: Dictionary, rooms: Dictionary, parts: Array,
+		front := Vector3i.BACK) -> void:
 	var floor: int = rooms[obstacle.room].floor
 	var center := _rect_center(obstacle.bounds, floor)
 	# Match the existing desk: solid for picking, without a selectable target.
 	for part: Array in parts:
 		var offset: Vector3 = part[0]
+		# Parts are authored with the front toward positive Z. A half-turn
+		# reverses both horizontal offsets without changing box dimensions.
+		if front == Vector3i.FORWARD:
+			offset = Vector3(-offset.x, offset.y, -offset.z)
 		_box(center + offset, part[1], part[2], obstacle.room, false, floor)
 
 

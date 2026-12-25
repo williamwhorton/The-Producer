@@ -225,13 +225,17 @@ func _check_furniture(camera: Camera3D, mic: Label) -> void:
 	floor_menu.item_selected.emit(House.UPPER)
 	await physics_frame
 	await physics_frame
+	_check_furniture_front(world, &"wardrobe", House.BEDROOM_WARDROBE_FRONT,
+			Vector3(0.08, 0.57, 0), 0.72)
+	_check_furniture_front(world, &"reading_bookcase", House.READING_BOOKCASE_FRONT,
+			Vector3(0, 0.50, 0), 0.855)
 	for fixture: Array in [
 		["bed", Vector3(-3, 3.92, -0.55)],
-		["wardrobe", Vector3(-0.5, 4.42, 2.88)],
+		["wardrobe", Vector3(-0.5, 4.42, 3.12)],
 		["bathtub", Vector3(5.5, 3.59, -6.5)],
 		["toilet", Vector3(4.5, 3.75, -6.87)],
 		["sink", Vector3(3.5, 4.26, -6.97)],
-		["reading_bookcase", Vector3(4.39, 4.23, 3)],
+		["reading_bookcase", Vector3(4.5, 4.23, 3.28)],
 	]:
 		await _check_decorative_pick(camera, fixture[0], fixture[1], mic)
 	_check(mic.text == "Mic · Kitchen" and not context.visible
@@ -241,6 +245,23 @@ func _check_furniture(camera: Camera3D, mic: Label) -> void:
 	await _screenshot("upper-alt", 167)
 	alt.pressed = false
 	root.push_input(alt)
+
+
+func _check_furniture_front(world, id: StringName, front: Vector3i,
+		standing_offset: Vector3, reach: float) -> void:
+	var cell := House.furniture_center_cell(id)
+	var approach := cell + front
+	var origin: Vector3 = world._cell_center(approach) + standing_offset
+	var ray := PhysicsRayQueryParameters3D.create(origin, origin - Vector3(front) * (reach + 0.02),
+			1 << House.UPPER)
+	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(ray)
+	_check(House.room_at(approach) == House.room_at(cell)
+			and House.can_step(approach - Vector3i.BACK, approach)
+			and not hit.is_empty()
+			and absf(origin.distance_to(hit.position) - reach) < 0.02
+			and Vector2i(floori(hit.collider.position.x), roundi(hit.collider.position.z))
+					== Vector2i(cell.x, cell.z),
+			"%s has a reachable north use side with its rendered front within reach" % id)
 
 
 func _check_decorative_pick(camera: Camera3D, label: String, center: Vector3, mic: Label) -> void:

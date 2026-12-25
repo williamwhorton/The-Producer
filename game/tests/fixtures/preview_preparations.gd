@@ -2,10 +2,11 @@ extends RefCounted
 ## Original all-Parlor loadout for deterministic pre-#149 regressions.
 
 const Main = preload("res://main.gd")
+const House = preload("res://simulation/house_layout.gd")
 const SEED := 21
 const PREPARATIONS := {
 	"thermostat_rooms": [&"parlor"],
-	"telephone": {"cell": Vector3i(-2, 0, 1), "disconnected": true, "ringer_prepared": true},
+	"telephone": {"cell": House.PHONE_CELL, "disconnected": true, "ringer_prepared": true},
 	"creaky_cells": [Vector3i(-2, 0, 0)],
 	"bulb_cells": [Vector3i(-3, 0, 1)],
 }

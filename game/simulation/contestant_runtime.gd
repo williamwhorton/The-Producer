@@ -268,7 +268,9 @@ func _pop_bulb(room: StringName) -> void:
 
 func _can_ring() -> bool:
 	var cell: Variant = _telephone.get("cell")
-	return (cell is Vector3i and House.is_walkable(cell)
+	return (cell is Vector3i and (House.is_walkable(cell) or (
+			cell == House.PHONE_CELL and House.is_walkable(House.PHONE_APPROACH)
+			and House.room_at(House.PHONE_APPROACH) == House.room_at(cell)))
 			and _telephone.get("disconnected") == true and _telephone.get("ringer_prepared") == true)
 
 
@@ -341,9 +343,10 @@ func present_disturbance(cell: Vector3i) -> bool:
 # recipients or producer surveillance coverage. No player-facing command
 # supplies witnesses or cue appraisals.
 func perceive_event(cell: Vector3i, cue: Cue, witnesses: Array[StringName]) -> bool:
-	# A doll on top of furniture has a source cell that actors cannot stand in.
+	# A prop on furniture has a source cell that actors cannot stand in.
 	if (not House.is_walkable(cell) and not (
-			cue == Cue.DOLL_SEEN and House.supports_portable(cell, true))) or cue not in Cue.values():
+			(cue == Cue.DOLL_SEEN and House.supports_portable(cell, true))
+			or (cue == Cue.TELEPHONE_RING and cell == House.PHONE_CELL))) or cue not in Cue.values():
 		return false
 	for id: StringName in witnesses:
 		if not _actors.has(id):
@@ -644,6 +647,7 @@ func _step() -> void:
 				_finish_ordinary(id, actor, &"failed")
 				_begin(actor, &"", [])
 				actor.erase("knock_lead")
+				actor.erase("phone_lead")
 			elif _natural_creaky_cells.has(actor.cell) or _prepared_creaky_cells.has(actor.cell):
 				creaks.append(actor.cell)
 		else:
@@ -703,6 +707,9 @@ func _move_one_cell(actor: Dictionary) -> bool:
 		return false
 	_face_toward(actor, route.front())
 	actor.cell = route.pop_front()
+	if route.is_empty() and actor.has("phone_lead"):
+		_face_toward(actor, actor.phone_lead)
+		actor.erase("phone_lead")
 	actor["last_move_tick"] = _clock.current_tick()
 	return true
 
@@ -730,7 +737,10 @@ func _choose(id: StringName, actor: Dictionary, is_night: bool) -> StringName:
 		var activity := &"investigate"
 		var reaction: Array[Vector3i]
 		if actor.motive == Motive.UNDERSTAND_CUE:
-			reaction = _investigate(start, cue)
+			if pending.kind == Cue.TELEPHONE_RING and cue == House.PHONE_CELL:
+				reaction = House.find_route(start, House.PHONE_APPROACH)
+			else:
+				reaction = _investigate(start, cue)
 		else:
 			activity = &"avoid"
 			var refuge := Vector3i(2, 0, 0) if House.room_at(cue) == &"parlor" else Vector3i(-3, 0, 0)
@@ -747,6 +757,12 @@ func _choose(id: StringName, actor: Dictionary, is_night: bool) -> StringName:
 				_face_toward(actor, cue)
 				_show_gesture(actor, &"turns_toward_sound")
 			_begin(actor, activity, reaction)
+			if activity == &"investigate" and pending.kind == Cue.TELEPHONE_RING \
+					and cue == House.PHONE_CELL:
+				if actor.route.is_empty():
+					_face_toward(actor, cue)
+				else:
+					actor["phone_lead"] = cue
 			if activity == &"investigate" and pending.kind == Cue.UNEXPLAINED_KNOCK:
 				actor["knock_lead"] = cue
 			return &"investigate_perceived_cue" if activity == &"investigate" else &"avoid_perceived_cue"
@@ -865,7 +881,7 @@ func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 	if action.phase == OrdinaryPhase.RETRIEVE:
 		action.holds_book = true
 		action.phase = OrdinaryPhase.BOOK_IN_HAND
-		_face_toward(actor, House.furniture_center_cell(&"bookshelf"))
+		_face_toward(actor, House.BOOKSHELF_ACCESS + Vector3i.RIGHT)
 		_show_gesture(actor, &"picks_up_book")
 		_clock._trace(&"book_retrieved", {"contestant_id": id, "cell": actor.cell})
 		return

@@ -249,7 +249,7 @@ func _test_witnesses() -> void:
 	var cast: Dictionary[StringName, Dictionary] = {
 		&"downstairs": {"start_cell": UPPER - Vector3i.UP},
 		&"upstairs": {"start_cell": UPPER},
-		&"parlor": {"start_cell": PreviewFixture.PREPARATIONS.telephone.cell},
+		&"parlor": {"start_cell": House.PHONE_APPROACH},
 	}
 	# Controlled bulb beside the stairs; the live Parlor preparations stay put.
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front",

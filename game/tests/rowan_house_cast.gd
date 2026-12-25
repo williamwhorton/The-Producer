@@ -100,6 +100,7 @@ func _quiet() -> void:
 	if _four:
 		_main._show_floor(House.UPPER)
 		await _screenshot("upper-cast")
+		await _capture_upper_fronts()
 	var ids := _main._dossiers.keys()
 	for id: StringName in ids:
 		var marker: Node3D = _main.get_node("Dollhouse")._contestant_markers[id]
@@ -148,6 +149,22 @@ func _quiet() -> void:
 			and _main._runtime.outcome() == Runtime.Outcome.ACTIVE and not manifested,
 			"quiet run exercises each ordinary actor, shared occupancy and four-person stair use without a haunting")
 	print("Quiet %d: overlap tick %d; stairs %s; %s" % [ids.size(), overlap_tick, stairs, _state()])
+
+
+func _capture_upper_fronts() -> void:
+	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
+		return
+	# The normal street-side view looks at the backs of the two cases.
+	var camera := root.get_camera_3d()
+	var saved_pose := camera.transform
+	var saved_size := camera.size
+	var target := Vector3(2, 3.3, 2.2)
+	camera.position = target + Vector3(0, 9, -6)
+	camera.look_at(target)
+	camera.size = 5.2
+	await _screenshot("upper-use-sides")
+	camera.transform = saved_pose
+	camera.size = saved_size
 
 
 func _disturbed() -> void:

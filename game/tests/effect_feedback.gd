@@ -5,7 +5,9 @@ const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
 const House = preload("res://simulation/house_layout.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
-const PHONE_CELL := Vector3i(-2, 0, 1)
+const PHONE_CELL := Vector3i(-3, 0, -1)
+const PHONE_APPROACH := Vector3i(-3, 0, 0)
+const INVESTIGATOR := &"test_b"
 const BULB_CELL := Vector3i(-3, 0, 1)
 const CREAK_CELL := Vector3i(-2, 0, 0)
 const APPARITION_CELL := Vector3i(1, 1, 0)
@@ -33,7 +35,7 @@ func _run() -> void:
 	await _test_apparition(main)
 	await process_frame
 	if _failures == 0:
-		print("PASS: captured effect audio, cause equivalence, pause/focus, settings and apparitions")
+		print("PASS: tabletop phone selection, capture, cue and investigation; effect audio, pause/focus, settings and apparitions")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -53,11 +55,44 @@ func _test_microphone(main: Main) -> void:
 	_focus(main, &"parlor")
 	main._process(0.0)
 	_check(not ring.playing and caption.text.is_empty(), "retuning does not recover a missed ring")
-	main._runtime.queue_telephone_ring()
+
+	# Use the actual installation and Rowan cast. Control only Daniel's
+	# starting position so this replay tests investigation rather than avoidance.
+	var actor: Dictionary = main._runtime._actors[INVESTIGATOR]
+	actor.cell = Vector3i(-1, 0, 0)
+	actor.route.clear()
+	main._select_target(&"parlor", &"room", Vector3(-0.55, 0, 1.4))
+	main._confirm_action(&"ring")
+	main._dismiss_context()
+	var captured: Array[Dictionary] = []
+	main._clock.schedule_autonomous(main._clock.current_tick() + 1,
+			func() -> void: captured.append_array(projector._pending_sounds))
 	main._process(STEP)
+	_check(captured.size() == 1 and captured[0].kind == &"telephone_ring"
+			and captured[0].location == {"room_id": &"parlor", "cell": PHONE_CELL},
+			"the prepared phone is captured at its nonwalkable table cell")
+	var route: Array[Vector3i] = actor.route.duplicate()
+	_check(actor.activity == &"investigate" and not route.is_empty() and route.back() == PHONE_APPROACH
+			and PHONE_CELL not in route, "Daniel investigates via the clear side of the table")
+	await physics_frame
+	var camera: Camera3D = root.get_camera_3d()
+	var phone_center := Vector3(-2.10, 0.57, -0.81)
+	var pick: Dictionary = world._pick(camera.unproject_position(phone_center))
+	var cue: Label3D = world.get_node("RingCue")
 	_check(ring.playing and not ring.stream.stereo and caption.text == "Ring"
-			and world.get_node("RingCue").visible, "captured local ring has mono audio and fixture cue")
+			and cue.visible, "captured local ring has mono audio and fixture cue")
+	_check(not pick.is_empty() and pick.collider.get_meta(&"target", &"") == &"phone"
+			and pick.collider.position.is_equal_approx(phone_center)
+			and cue.position.is_equal_approx(Vector3(phone_center.x, 1.55, phone_center.z)),
+			"selection, telephone mesh and ring cue agree on the coffee-table position")
 	await _inspect_frame("ring")
+	for cell: Vector3i in route:
+		_check(House.can_step(actor.cell, cell), "each step toward the phone is walkable")
+		main._process(STEP)
+		_check(actor.cell == cell, "the investigator takes the planned step")
+	_check(actor.cell == PHONE_APPROACH and actor.facing == Vector2i(0, -1),
+			"Daniel arrives on the south side and faces the physical phone")
+	await _inspect_frame("phone-approach")
 	main._set_paused(true)
 	_check(not ring.playing, "pause stops transient playback")
 	main._set_paused(false)
