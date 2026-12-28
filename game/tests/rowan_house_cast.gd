@@ -135,7 +135,8 @@ func _quiet() -> void:
 			for index in ids.size():
 				var first: StringName = ids[index]
 				for second: StringName in ids.slice(index + 1):
-					if cells[first] != cells[second]:
+					if cells[first] != cells[second] or _main._runtime._actors[first].has("seated_at") \
+							or _main._runtime._actors[second].has("seated_at"):
 						continue
 					overlap_tick = tick
 					_main._show_floor(cells[first].y)
@@ -395,8 +396,9 @@ func _reporters(runtime: Runtime, id: StringName) -> Array:
 func _test_counterplay() -> void:
 	var wards := []
 	var suppressed := []
-	# The new circulation changes when Daniel has company in the Parlor.
-	var seed := 65 if _four else 67
+	# With the Reading Room break, seed 22 gives Daniel both a lone attempt
+	# and a later chance to ward with company in the four-person fixture.
+	var seed := 22 if _four else 67
 	var clock := Scheduler.new(seed, 100, 2, 4, func(entry: Dictionary) -> void:
 		if entry.kind == &"ward_attempt":
 			wards.append([entry.tick, entry.details.contestant_id, entry.details.reason])
@@ -407,18 +409,14 @@ func _test_counterplay() -> void:
 	var runtime := Runtime.new(scenario.cast, clock, scenario.motives, scenario.trusted_contacts,
 			{}, &"front", {"thermostat_rooms": [PARLOR]})
 	_check(runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT) > 0, "heat order accepted")
-	var success_tick := 85 if _four else 59
+	var success_tick := 87 if _four else 59
 	for tick in range(success_tick + 8):
 		clock.advance(100)
 	_check(wards.has([success_tick, B, &"territorial_entity_suppressed"])
 			and suppressed == range(success_tick + 1, success_tick + 9)
 			and runtime._ward_until_tick == success_tick + 9,
 			"local company allows eight quiet opportunities after a successful ward")
-	# The longer stair trip changes the order of accompanied and lone encounters.
-	if _four:
-		for tick in range(2):
-			clock.advance(100)
-	_check(wards.has([95 if _four else 16, B, &"alone"]),
+	_check(wards.has([16, B, &"alone"]),
 			"an investigator cannot ward while alone")
 	print("Counterplay %d seed %d Parlor heat at tick %d: wards %s; suppressions %s" %
 			[_names.size(), seed, clock.current_tick(), wards, suppressed])
@@ -426,8 +424,8 @@ func _test_counterplay() -> void:
 
 func _cells() -> Dictionary:
 	var cells := {}
-	for entry: Dictionary in _main._runtime.camera_snapshot().contestants:
-		cells[entry.contestant_id] = entry.location.cell
+	for id: StringName in _main._runtime._actors:
+		cells[id] = _main._runtime._actors[id].cell
 	return cells
 
 

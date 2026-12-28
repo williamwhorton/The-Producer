@@ -6,8 +6,9 @@ const PARLOR := &"parlor"
 const STUDY := &"study"
 const PARLOR_FLOOR := Vector3(-0.55, 0, 1.4)
 const STUDY_FLOOR := Vector3(0.5, 0, 0)
-const PARLOR_BULB := Vector3(-2.5, 0.96, 1)
-const STUDY_BULB := Vector3(3.5, 0.96, 1)
+const BULB_HEIGHT := preload("res://world/dollhouse.gd").BULB_HEIGHT
+const PARLOR_BULB := Vector3(-2.5, BULB_HEIGHT, 1)
+const STUDY_BULB := Vector3(3.5, BULB_HEIGHT, 1)
 const STEP := Main.TICK_USEC / 1_000_000.0
 
 var _main: Main

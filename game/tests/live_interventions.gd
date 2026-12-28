@@ -110,7 +110,8 @@ func _check_ordinary_poses() -> void:
 		var pose := _pose(B)
 		if pose == &"picks_up_book":
 			if not picked_up:
-				_check(_pose(A) == &"resting", "the other contestant keeps resting during the first pickup")
+				_check(_pose(A) in [&"standing_rest", &"seated_rest"],
+						"the other contestant keeps resting during the first pickup")
 			_check(_marker(B).position == Vector3(0.5, 0, -2), "pickup appears beside the bookshelf")
 			picked_up = true
 			walked_with_book = false
@@ -301,8 +302,9 @@ func _check_bulb() -> void:
 	await process_frame
 	_click(_pause)
 	_main._process(STEP)
-	_check(flash.visible and flash.position == Vector3(-2.5, 1.35, 1)
-			and pop.visible and pop.text == "POP!" and pop.position.is_equal_approx(Vector3(-2.5, 1.9, 1))
+	_check(flash.visible and flash.position.is_equal_approx(Vector3(-2.5, _world.BULB_HEIGHT, 1))
+			and pop.visible and pop.text == "POP!"
+			and pop.position.is_equal_approx(Vector3(-2.5, _world.BULB_HEIGHT + 0.35, 1))
 			and _devices.text.ends_with("Bulb: spent") and _action.item_count == 4 and _pending.disabled,
 			"the first resumed tick shows flash and sound at the fixture, then removes the spent order")
 	_check(parlor.mesh.material.albedo_color.v < parlor_before.v
@@ -342,7 +344,7 @@ func _check_adjacent_effects() -> void:
 			"direct phone selection offers only the phone order")
 	_click(_pause)
 	_click(_confirm)
-	await _select_floor(Vector3(-2.5, 0.98, 1.0))
+	await _select_floor(Vector3(-2.5, _world.BULB_HEIGHT, 1.0))
 	_check(_main._selected_target == &"bulb" and _action.item_count == 1,
 			"direct bulb selection offers only the bulb order")
 	_click(_confirm)

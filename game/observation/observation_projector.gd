@@ -51,6 +51,12 @@ func _project_cameras(tick: int, active_cast: Dictionary[StringName, Dictionary]
 					observation.activity = &"reading"
 				&"resting":
 					observation.activity = &"resting"
+		if actor.has("seated_at"):
+			# The walkable approach remains the route origin when they stand.
+			# The camera sees the occupied furniture, including during speech.
+			var seat: StringName = actor.seated_at
+			observation.location.cell = House.furniture_center_cell(seat)
+			observation["seat"] = seat
 		if actor.get("gesture_tick") == tick:
 			match actor.get("visible_gesture"):
 				&"fans_self":

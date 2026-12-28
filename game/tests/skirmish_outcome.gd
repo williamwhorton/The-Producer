@@ -127,7 +127,8 @@ func _prepare_and_start(queue_capture := "two-orders") -> void:
 		if room == &"parlor":
 			await _choose_action(&"phone")
 		await _click_control("PreparationControls/Bulb")
-		var bulb := Vector3(-2.5 if room == &"parlor" else 3.5, 0.96, 1.0)
+		var bulb := Vector3(-2.5 if room == &"parlor" else 3.5,
+				preload("res://world/dollhouse.gd").BULB_HEIGHT, 1.0)
 		await _click(root.get_camera_3d().unproject_position(bulb))
 	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
