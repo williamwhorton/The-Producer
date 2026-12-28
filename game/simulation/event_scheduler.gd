@@ -102,7 +102,8 @@ func cancel_live_trigger(trigger_id: int) -> bool:
 	return cancelled
 
 
-func advance(elapsed_usec: int, stop_tick := -1, stop_fraction := 0.0) -> bool:
+func advance(elapsed_usec: int, stop_tick := -1, stop_fraction := 0.0,
+		after_tick := Callable()) -> bool:
 	if _paused or _advancing or elapsed_usec <= 0 or _tick_units == 0:
 		return false
 	# Paused wall time is discarded; keep any fractional progress from running.
@@ -119,6 +120,8 @@ func advance(elapsed_usec: int, stop_tick := -1, stop_fraction := 0.0) -> bool:
 		_elapsed_units -= _tick_units
 		_tick += 1
 		_resolve_tick()
+		if after_tick.is_valid():
+			after_tick.call()
 	_advancing = false
 	return reached_stop
 

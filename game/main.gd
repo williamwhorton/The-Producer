@@ -27,6 +27,8 @@ const SETPOINTS := {
 var _clock: Scheduler
 var _calendar: Calendar
 var _runtime: ContestantRuntime
+var _camera_frame: Dictionary
+var _prior_contestants: Array[Dictionary]
 var _scenario: Dictionary
 var _scenario_seed: int
 var _preparations := SkirmishPreparations.new()
@@ -169,11 +171,11 @@ func _process(delta: float) -> void:
 		var stop := _calendar.tick_at_second(
 				_preparation_end_second if resolving_preparation else _next_checkpoint_second)
 		var stop_tick := floori(stop)
-		reached_boundary = _clock.advance(elapsed, stop_tick, stop - stop_tick)
+		reached_boundary = _clock.advance(elapsed, stop_tick, stop - stop_tick, _sample_camera)
 	else:
-		_clock.advance(elapsed)
+		_clock.advance(elapsed, -1, 0.0, _sample_camera)
 	if _clock.current_tick() != previous_tick:
-		_show_camera_snapshot()
+		_show_camera_snapshot(_camera_frame)
 		if not _pending_orders.is_empty():
 			# The scheduler has attempted every confirmed order on the first tick.
 			_pending_orders.clear()
@@ -181,8 +183,9 @@ func _process(delta: float) -> void:
 			_show_target()
 		elif _runtime.bulb_status(_selected_room) != _shown_bulb_status:
 			_show_target()
+	else:
+		$Dollhouse.update_participant_motion(_clock.tick_progress())
 	var live_delta := 0.0 if _paused else delta
-	$Dollhouse.update_stair_motion(_clock.tick_progress())
 	var sounds := _runtime.take_audible_events()
 	var flashes := _runtime.take_bulb_flashes()
 	if _paused:
@@ -348,14 +351,24 @@ func _show_floor(floor: int) -> void:
 	$HouseHUD.select_floor(floor)
 
 
-func _show_camera_snapshot() -> void:
+func _sample_camera() -> void:
+	# Even in catch-up, use the actual penultimate observation. Keep only the
+	# pair needed for the current frame; there is no presentation backlog.
+	_prior_contestants = _camera_frame.get("contestants", [] as Array[Dictionary])
+	_camera_frame = _runtime.camera_snapshot()
+
+
+func _show_camera_snapshot(snapshot := {}) -> void:
+	if snapshot.is_empty():
+		_sample_camera()
+		snapshot = _camera_frame
 	var tick := _clock.current_tick()
 	$HouseHUD.show_calendar(_calendar.label_at_tick(tick))
 	$Dollhouse.show_daylight(_calendar.daylight_at_tick(tick))
-	var snapshot := _runtime.camera_snapshot()
-	$Dollhouse.show_contestants(snapshot.contestants, _participant_names)
-	$Dollhouse.show_apparitions(snapshot.get("apparitions", [] as Array[Dictionary]))
 	$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
+	$Dollhouse.show_contestants(snapshot.contestants, _prior_contestants, _participant_names)
+	$Dollhouse.update_participant_motion(_clock.tick_progress())
+	$Dollhouse.show_apparitions(snapshot.get("apparitions", [] as Array[Dictionary]))
 	# Use the same known equipment availability as the contextual controls.
 	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
 		$Dollhouse.show_available_fixtures({&"phone": [], &"thermostat": [], &"bulb": []})

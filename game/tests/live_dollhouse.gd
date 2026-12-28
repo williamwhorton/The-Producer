@@ -112,8 +112,8 @@ func _check_frame(world: World, frame: Dictionary, dossiers: Dictionary) -> void
 					and not marker.has_node("Gesture"),
 					"physical pose reflects only the projected gesture, activity and posture")
 			var facing: Vector2i = entry.get("facing", Vector2i.DOWN)
-			_check(is_equal_approx(marker.get_node("PickBody").rotation.y, atan2(facing.x, facing.y)),
-					"orientation reflects the projected physical heading")
+			_check(is_zero_approx(angle_difference(world._participant_motion[marker].yaw,
+					atan2(facing.x, facing.y))), "turn target reflects the projected physical heading")
 
 
 func _check_shared_cell(step: float) -> void:
@@ -133,6 +133,7 @@ func _check_shared_cell(step: float) -> void:
 		if mara.position == daniel.position:
 			break
 	_check(mara.position == daniel.position, "the unmodified seed has a genuine shared cell")
+	main._process(step * 0.95)
 	var pause: Button = main.get_node("HouseHUD/TimeControls/Pause")
 	pause.button_pressed = true
 	var shared_room: StringName = mara.get_node("PickBody").get_meta(&"room_id")

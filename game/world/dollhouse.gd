@@ -19,6 +19,9 @@ const FLOOR_HEIGHT := 3.3
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
 const STAIR_START := 0.1
 const STAIR_END := 0.9 # Both landings have half a cell beyond their centers.
+const STAIR_TREADS := 14 # The upper floor is the last riser.
+const UPPER_VISIBLE_TREADS := 6
+const UPPER_STAIR_START := STAIR_END - (STAIR_END - STAIR_START) * UPPER_VISIBLE_TREADS / STAIR_TREADS
 const EffectSounds = preload("res://world/effect_sounds.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ParticipantFigure = preload("res://world/participant_figure.gd")
@@ -32,7 +35,7 @@ const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
 var _displayed_floor := 0
-var _stair_motion: Dictionary[Node3D, Vector3i] = {}
+var _participant_motion: Dictionary[Node3D, Dictionary] = {}
 var _stairs: Array
 var _room_materials: Dictionary[StringName, Dictionary] = {}
 var _dimmed_rooms: Array[StringName] = []
@@ -236,7 +239,7 @@ func show_portable_preview(placement: Dictionary, valid := true) -> void:
 
 
 func _portable_candidate(point: Vector2) -> Dictionary:
-	var hit := _pick(point)
+	var hit := _pick(point, false)
 	if hit.is_empty():
 		return {}
 	var body: StaticBody3D = hit.collider
@@ -265,15 +268,15 @@ func clear_room_selection() -> void:
 	_select_room(NO_ROOM)
 
 
-func show_contestants(observed: Array[Dictionary], participant_names: Dictionary[StringName, String]) -> void:
+func show_contestants(observed: Array[Dictionary], previous: Array[Dictionary],
+		participant_names: Dictionary[StringName, String]) -> void:
 	var missing := _contestant_markers.keys()
-	var cell_counts: Dictionary[Vector3i, int] = {}
-	var cell_ranks: Dictionary[Vector3i, int] = {}
-	for entry: Dictionary in observed:
-		var cell: Vector3i = entry.location.cell
-		cell_counts[cell] = cell_counts.get(cell, 0) + 1
-	var right := _camera.transform.basis.x
-	_stair_motion.clear()
+	var old_entries: Dictionary[StringName, Dictionary] = {}
+	for entry: Dictionary in previous:
+		old_entries[entry.contestant_id] = entry
+	var previous_offsets := _shared_cell_offsets(previous)
+	var offsets := _shared_cell_offsets(observed)
+	_participant_motion.clear()
 	for entry: Dictionary in observed:
 		var id: StringName = entry.contestant_id
 		var cell: Vector3i = entry.location.cell
@@ -282,35 +285,40 @@ func show_contestants(observed: Array[Dictionary], participant_names: Dictionary
 			marker = _add_contestant_marker(id, participant_names.get(id, String(id)))
 			_contestant_markers[id] = marker
 		missing.erase(id)
-		var previous: Vector3i = marker.get_meta(&"cell", cell)
-		if marker.get_meta(&"tick", -1) == entry.tick - 1 and previous.y != cell.y \
-				and ([previous, cell] in _stairs or [cell, previous] in _stairs):
-			_stair_motion[marker] = previous
+		var old: Dictionary = old_entries.get(id, entry)
+		var from_cell: Vector3i = old.location.cell
+		var consecutive: bool = old.tick == entry.tick - 1
+		var travelling: bool = consecutive and entry.activity == &"moving" \
+				and House.can_step(from_cell, cell)
+		var continuous := consecutive and (travelling or from_cell == cell)
+		# A seat transfer uses discrete support; blend its upper-body pose at
+		# the new anchor. Never draw a travel path through the chair footprint.
+		var seat_changed: bool = old.get("seat") != entry.get("seat")
+		var from_yaw := _observed_yaw(old)
+		var to_yaw := _observed_yaw(entry)
+		_participant_motion[marker] = {
+			"from_cell": from_cell if travelling else cell,
+			"travelling": travelling,
+			"stairs": travelling and from_cell.y != cell.y,
+			"doorway": travelling and old.location.room_id != entry.location.room_id,
+			"from_room": old.location.room_id,
+			"from_shift": previous_offsets.get(id, 0.0) if continuous else offsets[id],
+			"shift": offsets[id],
+			"from_yaw": from_yaw if (continuous or (consecutive and seat_changed)) \
+					and not entry.has("seat") else to_yaw,
+			"yaw": to_yaw,
+			"step_side": 1.0 if entry.tick % 2 == 0 else -1.0,
+			"pickable": true,
+		}
+		# The marker and the placement obstruction stay on the latest observed
+		# cell; only the figure and its pointer target move between samples.
 		marker.set_meta(&"cell", cell)
-		marker.set_meta(&"tick", entry.tick)
 		marker.position = _cell_center(cell)
 		var body: StaticBody3D = marker.get_node("PickBody")
 		body.set_meta(&"room_id", entry.location.room_id)
-		# Same-cell actors share the real cell. Fan out only their presentation
-		# and pointer targets along screen-right so neither dossier is trapped.
-		var rank: int = cell_ranks.get(cell, 0)
-		cell_ranks[cell] = rank + 1
-		body.position = right * (rank - (cell_counts[cell] - 1) / 2.0) * SHARED_CELL_SPACING
-		var facing: Vector2i = entry.get("facing", Vector2i.DOWN)
-		body.rotation.y = atan2(facing.x, facing.y)
 		var figure: ParticipantFigure = body.get_node("Figure")
-		var seat_height := 0.0
-		if entry.has("seat"):
-			seat_height = House.OBSTACLES[entry.seat].seat_height / ADULT_SCALE.y
-		figure.set_pose(entry.activity, entry.get("gesture", &""),
-				(cell.x + cell.z + cell.y) % 2 == 0, seat_height)
-		figure.set_dimmed(entry.location.room_id in _dimmed_rooms)
-		var collider: CollisionShape3D = body.get_node("Shape")
-		collider.shape.size = figure.pick_size * ADULT_SCALE
-		collider.position = figure.pick_center * ADULT_SCALE
-		var label: Label3D = marker.get_node("Identity")
-		label.position = body.position + Vector3.UP * (2.16 + (rank % 2) * 0.31)
-		_show_marker(marker)
+		var old_pose := old if continuous or (consecutive and seat_changed) else entry
+		figure.set_actions(old_pose, entry, _seat_height(old_pose), _seat_height(entry))
 
 	for id: StringName in missing:
 		var marker: Node3D = _contestant_markers[id]
@@ -319,26 +327,91 @@ func show_contestants(observed: Array[Dictionary], participant_names: Dictionary
 		_contestant_markers.erase(id)
 
 
-func update_stair_motion(progress: float) -> void:
-	for marker: Node3D in _stair_motion:
-		var previous := _stair_motion[marker]
+func _shared_cell_offsets(observed: Array[Dictionary]) -> Dictionary[StringName, float]:
+	var counts: Dictionary[Vector3i, int] = {}
+	var ranks: Dictionary[Vector3i, int] = {}
+	var offsets: Dictionary[StringName, float] = {}
+	for entry: Dictionary in observed:
+		var cell: Vector3i = entry.location.cell
+		counts[cell] = counts.get(cell, 0) + 1
+	for entry: Dictionary in observed:
+		var cell: Vector3i = entry.location.cell
+		var rank: int = ranks.get(cell, 0)
+		ranks[cell] = rank + 1
+		offsets[entry.contestant_id] = (rank - (counts[cell] - 1) / 2.0) * SHARED_CELL_SPACING
+	return offsets
+
+
+func _observed_yaw(entry: Dictionary) -> float:
+	var facing: Vector2i = entry.get("facing", Vector2i.DOWN)
+	return atan2(facing.x, facing.y)
+
+
+func _seat_height(entry: Dictionary) -> float:
+	return House.OBSTACLES[entry.seat].seat_height / ADULT_SCALE.y if entry.has("seat") else 0.0
+
+
+func update_participant_motion(progress: float) -> void:
+	var blend := smoothstep(0.0, 0.45, progress)
+	for marker: Node3D in _participant_motion:
+		var motion := _participant_motion[marker]
+		var from_cell: Vector3i = motion.from_cell
 		var cell: Vector3i = marker.get_meta(&"cell")
-		if previous.y < cell.y:
-			marker.position = _stair_position(previous, cell, progress)
-		else:
-			marker.position = _stair_position(cell, previous, 1.0 - progress)
+		var position := _cell_center(from_cell).lerp(marker.position, progress)
+		var shift := lerpf(motion.from_shift, motion.shift, blend)
+		var stride := 0.0
+		var stair_grade := 0.0
+		if motion.travelling:
+			# Use the centerline in transit; fan out near a shared endpoint,
+			# rather than sliding sideways along a jamb or stair rail.
+			shift = motion.from_shift * (1.0 - smoothstep(0.0, 0.25, progress)) \
+					+ motion.shift * smoothstep(0.75, 1.0, progress)
+			stride = sin(PI * progress) * 0.17 * float(motion.step_side)
+		if motion.stairs:
+			var ascending := from_cell.y < cell.y
+			var lower := from_cell if ascending else cell
+			var upper := cell if ascending else from_cell
+			var height_progress := progress if ascending else 1.0 - progress
+			position = _stair_position(lower, upper, height_progress)
+			motion.in_upper_cutaway = height_progress >= UPPER_STAIR_START
+			# Shorter, quicker steps along the rendered incline. Taper the
+			# grade at each landing; tread-by-tread foot locking is provisional.
+			var incline := smoothstep(STAIR_START - 0.04, STAIR_START + 0.04, height_progress) \
+					* (1.0 - smoothstep(STAIR_END - 0.04, STAIR_END + 0.04, height_progress))
+			stair_grade = incline * FLOOR_HEIGHT / (House.STAIR_SPAN * (STAIR_END - STAIR_START)) \
+					* ADULT_SCALE.z / ADULT_SCALE.y
+			if not ascending:
+				stair_grade = -stair_grade
+			stride = sin(3.0 * PI * progress) * 0.10 * float(motion.step_side)
+		motion.pickable = not motion.stairs and (not motion.doorway or progress >= 0.5)
+		var body: StaticBody3D = marker.get_node("PickBody")
+		body.position = position - marker.position + _camera.transform.basis.x * shift
+		body.rotation.y = lerp_angle(motion.from_yaw, motion.yaw, blend)
+		var figure: ParticipantFigure = body.get_node("Figure")
+		var visual_room: StringName = motion.from_room if motion.doorway and progress < 0.5 \
+				else body.get_meta(&"room_id")
+		figure.set_dimmed(visual_room in _dimmed_rooms)
+		figure.animate(blend, stride, stair_grade)
+		var collider: CollisionShape3D = body.get_node("Shape")
+		collider.shape.size = figure.pick_size * ADULT_SCALE
+		collider.position = figure.pick_center * ADULT_SCALE
+		var label: Label3D = marker.get_node("Identity")
+		label.position = body.position + Vector3.UP * (2.16 + 0.31 * smoothstep(0.0, 0.29, shift))
+		_show_marker(marker)
 
 
 func _show_marker(marker: Node3D) -> void:
+	var motion := _participant_motion[marker]
 	var cell: Vector3i = marker.get_meta(&"cell")
-	var in_flight := _stair_motion.has(marker)
-	marker.visible = cell.y == _displayed_floor or (
-			in_flight and _stair_motion[marker].y == _displayed_floor)
-	# Occupancy is still the last observed cell. Don't offer a click on a
-	# marker whose in-between visual position doesn't represent that room.
-	var selectable := cell.y == _displayed_floor and not in_flight
+	var on_floor := cell.y == _displayed_floor
+	marker.visible = on_floor
+	if motion.stairs:
+		marker.visible = _displayed_floor == House.GROUND or motion.in_upper_cutaway
+	# Dossiers follow the picture when it represents the current room. The
+	# placement obstruction stays on the latest observed cell independently.
+	var selectable: bool = on_floor and motion.pickable
 	marker.get_node("PickBody").collision_layer = PARTICIPANT_PICK_LAYER if selectable else 0
-	marker.get_node("Occupancy").collision_layer = PARTICIPANT_OCCUPANCY_LAYER if selectable else 0
+	marker.get_node("Occupancy").collision_layer = PARTICIPANT_OCCUPANCY_LAYER if on_floor else 0
 
 
 func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
@@ -410,9 +483,6 @@ func show_room_lighting(observed: Array[Dictionary]) -> void:
 		for material: StandardMaterial3D in _room_materials[room]:
 			material.albedo_color = _room_lit_color(room, _room_materials[room][material])
 	_selection_material.albedo_color = _room_lit_color(_selected, SELECTION_COLOR)
-	for marker: Node3D in _contestant_markers.values():
-		var body: StaticBody3D = marker.get_node("PickBody")
-		body.get_node("Figure").set_dimmed(body.get_meta(&"room_id") in _dimmed_rooms)
 
 
 func update_bulb_flash(delta: float, events: Array[Dictionary]) -> void:
@@ -602,11 +672,12 @@ func _physics_process(_delta: float) -> void:
 			hit.collider.get_meta(&"contestant_id", &""))
 
 
-func _pick(point: Vector2) -> Dictionary:
+func _pick(point: Vector2, include_participants := true) -> Dictionary:
 	var origin := _camera.project_ray_origin(point)
 	var direction := _camera.project_ray_normal(point)
+	var mask := (1 << _displayed_floor) | (PARTICIPANT_PICK_LAYER if include_participants else 0)
 	var ray := PhysicsRayQueryParameters3D.create(
-			origin, origin + direction * _camera.far, (1 << _displayed_floor) | PARTICIPANT_PICK_LAYER)
+			origin, origin + direction * _camera.far, mask)
 	return get_world_3d().direct_space_state.intersect_ray(ray)
 
 
@@ -839,10 +910,8 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 	var lower: Vector3i = flight[0]
 	var upper: Vector3i = flight[1]
 	var along_x := lower.x != upper.x
-	const RISERS := 15
-	const TREADS := RISERS - 1 # The upper floor is the last step.
-	var tread_run := House.STAIR_SPAN * (STAIR_END - STAIR_START) / TREADS
-	var tread_rise := FLOOR_HEIGHT / RISERS
+	var tread_run := House.STAIR_SPAN * (STAIR_END - STAIR_START) / STAIR_TREADS
+	var tread_rise := FLOOR_HEIGHT / (STAIR_TREADS + 1)
 	var size := Vector3(tread_run, tread_rise * 2, 0.98) if along_x \
 			else Vector3(0.98, tread_rise * 2, tread_run)
 	var rail_side := Vector3.FORWARD if along_x else Vector3.LEFT
@@ -856,8 +925,8 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 				break
 		# The upper cutaway shows the top of the flight disappearing below
 		# the landing rather than drawing a staircase floating outside the view.
-		var first_visible := 0 if landing == lower else TREADS - 6
-		var start := lerpf(STAIR_START, STAIR_END, float(first_visible) / TREADS)
+		var first_visible := 0 if landing == lower else STAIR_TREADS - UPPER_VISIBLE_TREADS
+		var start := STAIR_START if landing == lower else UPPER_STAIR_START
 		var view := _floor_views[landing.y]
 		var rail_color := Color("#795c46")
 		# Show the cut edge of the exterior wall around the upper stair opening.
@@ -870,8 +939,8 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 			var return_size := Vector3(0.10, 0.24, 1.10) if along_x else Vector3(1.10, 0.24, 0.10)
 			_mesh_box(view, outer_end - down * House.STAIR_SPAN / 2 - rail_side * 0.50, side_size, rim)
 			_mesh_box(view, outer_end, return_size, rim)
-		for step in range(first_visible, TREADS):
-			var progress := lerpf(STAIR_START, STAIR_END, (step + 0.5) / TREADS)
+		for step in range(first_visible, STAIR_TREADS):
+			var progress := lerpf(STAIR_START, STAIR_END, (step + 0.5) / STAIR_TREADS)
 			var center := _stair_position(lower, upper, progress)
 			center.y = _cell_center(lower).y + tread_rise * step
 			var tread := _box(center, size, Color("#a8825e"), room_id, false, landing.y)
@@ -883,9 +952,9 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 		var rail := _mesh_box(view, (rail_start + rail_end) / 2,
 				Vector3(0.09, 0.09, rail_start.distance_to(rail_end)), rail_color)
 		rail.look_at(rail_end, Vector3.UP)
-		for step in range(first_visible, TREADS + 1):
-			var top := rail_start.lerp(rail_end, float(step - first_visible) / (TREADS - first_visible))
-			var width := 0.08 if step == first_visible or step == TREADS else 0.035
+		for step in range(first_visible, STAIR_TREADS + 1):
+			var top := rail_start.lerp(rail_end, float(step - first_visible) / (STAIR_TREADS - first_visible))
+			var width := 0.08 if step == first_visible or step == STAIR_TREADS else 0.035
 			_mesh_box(view, top - Vector3.UP * 0.51, Vector3(width, 1.02, width), rail_color)
 		var signpost := Label3D.new()
 		signpost.text = "STAIRS UP" if landing == lower else "STAIRS DOWN"
