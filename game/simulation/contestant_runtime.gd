@@ -659,10 +659,13 @@ func _step() -> void:
 					"stay_motivation": actor.stay_motivation})
 		if actor.activity == &"leave" and actor.route.is_empty():
 			departures.append(id)
-		if not _doll_placement.is_empty() and not actor.get("has_seen_doll", false) \
-				and _near_doll(actor.cell):
-			actor["has_seen_doll"] = true
-			perceive_event(_doll_placement.cell, Cue.DOLL_SEEN, [id])
+		if not _doll_placement.is_empty() and not actor.get("has_seen_doll", false):
+			# The approach remains the route origin; a seated witness is in the chair.
+			var witness: Vector3i = House.furniture_center_cell(actor.seated_at) \
+					if actor.has("seated_at") else actor.cell
+			if _near_doll(witness):
+				actor["has_seen_doll"] = true
+				perceive_event(_doll_placement.cell, Cue.DOLL_SEEN, [id])
 	# Resolve footsteps after movement, while a departing contestant is still
 	# on the interior threshold. Hearing does not depend on cast iteration order.
 	for cell: Vector3i in creaks:

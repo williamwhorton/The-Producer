@@ -22,10 +22,12 @@ func _run() -> void:
 	await _check_queues_and_next_day(scene)
 	await _check_minor_change(scene)
 	await _check_upper_floor_discovery(scene)
+	_check_seated_discovery(scene, Vector3i(-5, 0, 2), true)
+	_check_seated_discovery(scene, Vector3i(-4, 0, 2), false)
 	await _check_attended_dialogue(scene)
 	await _check_occupation_continuity(scene)
 	if _failures == 0:
-		print("PASS: exact nightly pause, zero or one persistent change, ordinary window ticks, retained orders and focus, consecutive rounds and attended-only history")
+		print("PASS: exact nightly pause, zero or one persistent change, seated doll discovery, ordinary window ticks, retained orders and focus, consecutive rounds and attended-only history")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -282,6 +284,35 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 		return entry.cue == Runtime.Cue.DOLL_SEEN and entry.cell == upper_cell),
 		"ordinary ticks record the actual upstairs source only after a nearby encounter")
 	await _screenshot("upper-encounter", "218")
+	main.free()
+
+
+func _check_seated_discovery(scene: PackedScene, placement: Vector3i, should_notice: bool) -> void:
+	var main := _start(scene, CHECKPOINT - 2 * 48)
+	var hud := main.get_node("HouseHUD")
+	var world := main.get_node("Dollhouse")
+	var runtime := main._runtime
+	var mara: Dictionary = runtime._actors[&"test_a"]
+	var chair := &"parlor_chair"
+	var approach := House.seat_approach(chair)
+	mara.cell = approach
+	mara.last_occupation = &"read"
+	hud.set_paused(false)
+	main._process(1.0)
+	_check(hud.get_node("RoundCheckpoint").visible and mara.get("seated_at") == chair,
+			"Mara starts seated in the real Parlor chair at the checkpoint")
+	main._open_nightly_preparation()
+	main._propose_doll({"cell": placement, "on_furniture": false, "position": world._cell_center(placement)})
+	main._confirm_nightly_preparation(&"doll")
+	_check(not runtime.can_stage_doll() and not mara.get("has_seen_doll", false) and mara.fear == 0,
+			"placing at %s stages the doll without discovery or appraisal" % placement)
+	main._process(0.5)
+	_check(main._clock.current_tick() == 3 and mara.get("seated_at") == chair and mara.cell == approach,
+			"Mara stays seated on the first resumed tick and keeps the legal route origin")
+	var noticed: bool = mara.memory.any(func(entry: Dictionary) -> bool:
+		return entry.cue == Runtime.Cue.DOLL_SEEN and entry.cell == placement)
+	_check(noticed == should_notice and mara.fear == int(should_notice),
+			"at %s, firsthand discovery and unease match distance from the chair" % placement)
 	main.free()
 
 
