@@ -146,7 +146,20 @@ remain closed in play. North is toward decreasing row numbers.
 | Parlor phone | Red fixture at the east end of the coffee table, in its blocked center cell `(-3,0,-1)`. The fixture pick and local ring cue use the same cell and tabletop offset; the captured ring reports that physical cell. An investigator stops and faces the phone from the clear south cell `(-3,0,0)`; no route enters the table. The tabletop's separate nightly staging point remains usable. |
 | Thermostats | Parlor west wall `(-5,0,2)` and Study east partition `(3,0,0)`, visible on short retained wall sections. Selection at either fixture controls its own room's temperature. |
 | Prepared floorboards | The floor-level patches at `(-2,0,0)` in Parlor and `(1,0,0)` in Study are traversable and sound underfoot. Captured creaks retain the existing room-only origin. The separate natural Study timber candidates and seed are unchanged. |
-| Popping bulbs | Cutaway ceiling-light proxies above `(-3,0,1)` in Parlor and `(3,0,1)` in Study. Pick, local flash/pop and dimming use the bulb's cell/room. An adjacent mic receives only the unlocated sharp pop under the existing rules. |
+| Popping bulbs | Cutaway ceiling-light proxies above `(-3,0,1)` in Parlor and `(3,0,1)` in Study. #234 raises the proxies, flash and local pop cue above the walking envelope; their simulation cells and effect eligibility are unchanged. An adjacent mic receives only the unlocated sharp pop under the existing rules. |
+
+### Ordinary rest (#234)
+
+| Seat | Solid footprint | Walkable approach | Seated facing |
+| --- | --- | --- | --- |
+| Parlor armchair | `(-5,0,1)` | `(-4,0,1)` | East |
+| Reading Room armchair | `(3,1,3)` | `(3,1,2)` | North |
+
+Participants reach the approach before claiming a chair, and leave from that
+same clear cell. The seated camera pose is centered on the chair cushion;
+movement still uses walkable cells. Someone arriving at an occupied chair can
+rest standing, as can someone in the Study, which has no usable rest seat.
+Sofa, dining seats, and tucked desk chairs remain furnishings in this slice.
 
 ## As-built furnished plans
 

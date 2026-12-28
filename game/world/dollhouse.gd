@@ -22,6 +22,7 @@ const STAIR_END := 0.9 # Both landings have half a cell beyond their centers.
 const EffectSounds = preload("res://world/effect_sounds.gd")
 const House = preload("res://simulation/house_layout.gd")
 const ParticipantFigure = preload("res://world/participant_figure.gd")
+const BULB_HEIGHT := 2.48
 const DOLL_PARTS := [
 	[0.13, Vector3(0.27, 0.26, 0.20), Color("#8e4e64")],
 	[0.36, Vector3(0.19, 0.20, 0.17), Color("#f0d8c4")],
@@ -156,7 +157,7 @@ func show_preparation_site(target: StringName, room: StringName, cell: Vector3i)
 		&"floorboards": [Vector3(0.72, 0.018, 0.45), Color("#8e7664"), 0.01],
 		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.57],
 		&"thermostat": [Vector3(0.16, 0.32, 0.26), Color("#8ba9b7"), 1.32],
-		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), 0.96],
+		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), BULB_HEIGHT],
 	}
 	var fixture: Array = details[target]
 	if target == &"floorboards":
@@ -298,7 +299,11 @@ func show_contestants(observed: Array[Dictionary], participant_names: Dictionary
 		var facing: Vector2i = entry.get("facing", Vector2i.DOWN)
 		body.rotation.y = atan2(facing.x, facing.y)
 		var figure: ParticipantFigure = body.get_node("Figure")
-		figure.set_pose(entry.activity, entry.get("gesture", &""), (cell.x + cell.z + cell.y) % 2 == 0)
+		var seat_height := 0.0
+		if entry.has("seat"):
+			seat_height = House.OBSTACLES[entry.seat].seat_height / ADULT_SCALE.y
+		figure.set_pose(entry.activity, entry.get("gesture", &""),
+				(cell.x + cell.z + cell.y) % 2 == 0, seat_height)
 		figure.set_dimmed(entry.location.room_id in _dimmed_rooms)
 		var collider: CollisionShape3D = body.get_node("Shape")
 		collider.shape.size = figure.pick_size * ADULT_SCALE
@@ -350,10 +355,10 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 			var source := _cell_center(cell) + Vector3.UP * 1.55
 			if event.kind == &"telephone_ring" and cell == House.PHONE_CELL:
 				source += House.PHONE_OFFSET
+			elif event.kind == &"bulb_pop":
+				source.y = _cell_center(cell).y + BULB_HEIGHT + 0.35
 			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
-			if event.kind == &"bulb_pop":
-				label.position.y += 0.35
 		elif event.kind == &"sharp_pop":
 			_sound_time_left.erase(&"bulb_pop")
 		# The selected microphone plays a mono feed. No camera-relative
@@ -416,7 +421,7 @@ func update_bulb_flash(delta: float, events: Array[Dictionary]) -> void:
 		for event: Dictionary in events:
 			var cell: Vector3i = event.location.cell
 			if cell.y == _displayed_floor:
-				$BulbFlash.position = _cell_center(cell) + Vector3.UP * 1.35
+				$BulbFlash.position = _cell_center(cell) + Vector3.UP * BULB_HEIGHT
 				_flash_time_left = FLASH_SECONDS
 	_show_effects_on_floor()
 
@@ -641,10 +646,7 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	_box(table + Vector3(0, 0.18, 0), Vector3(0.74, 0.36, 0.31), oak, &"parlor")
 	_box(table + Vector3(0, 0.39, 0), Vector3(1.28, 0.11, 0.58), pine, &"parlor") \
 			.set_meta(&"portable_surface", &"table")
-	_place_furniture(obstacles.parlor_chair, rooms, [
-		[Vector3(0, 0.26, 0), Vector3(0.88, 0.52, 0.85), velvet],
-		[Vector3(-0.34, 0.64, 0), Vector3(0.20, 0.64, 0.83), velvet],
-	])
+	_draw_armchair(&"parlor_chair", velvet)
 	_place_furniture(obstacles.foyer_bench, rooms, [
 		[Vector3(0, 0.27, 0.19), Vector3(1.62, 0.09, 0.53), pine],
 		[Vector3(-0.68, 0.13, 0.19), Vector3(0.10, 0.27, 0.45), oak],
@@ -652,7 +654,7 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	])
 
 	# A compact, west-facing case at the end of the reserved Study furniture row.
-	var shelf := _cell_center(House.BOOKSHELF_ACCESS + Vector3i.RIGHT)
+	var shelf := _cell_center(House.BOOKSHELF_CELL)
 	_box(shelf + Vector3(0.19, 0.55, 0), Vector3(0.18, 1.10, 0.86), oak, &"study")
 	_box(shelf + Vector3(0.02, 0.55, 0), Vector3(0.51, 0.10, 0.86), pine, &"study")
 	_box(shelf + Vector3(0.02, 1.12, 0), Vector3(0.51, 0.12, 0.86), pine, &"study")
@@ -795,15 +797,28 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(0.11, 0.31, -0.12), Vector3(0.25, 0.23, 0.31), Color("#b58952")],
 		[Vector3(0.08, 0.69, -0.14), Vector3(0.39, 0.29, 0.33), Color("#657773")],
 	], House.READING_BOOKCASE_FRONT)
-	var chair: Dictionary = obstacles.reading_chair
-	var floor: int = rooms[chair.room].floor
-	var center := _rect_center(chair.bounds, floor)
-	var seat := _box(center + Vector3.UP * 0.23, Vector3(0.74, 0.46, 0.73),
-			velvet, chair.room, false, floor)
-	_tag_target(seat, chair.room, &"reading_chair")
-	var back := _box(center + Vector3(0, 0.61, 0.29), Vector3(0.74, 0.74, 0.15),
-			velvet, chair.room, false, floor)
-	_tag_target(back, chair.room, &"reading_chair")
+	_draw_armchair(&"reading_chair", velvet)
+
+
+func _draw_armchair(id: StringName, fabric: Color) -> void:
+	var cell := House.furniture_center_cell(id)
+	var center := _cell_center(cell)
+	var chair: Dictionary = House.OBSTACLES[id]
+	var front := Vector3(chair.seat_front)
+	var height: float = chair.seat_height
+	var size := Vector3(0.74, 0.11, 0.60)
+	if front.x != 0:
+		size = Vector3(size.z, size.y, size.x)
+	# Recess the plinth so the sitter's lower legs clear it.
+	var cushion := _box(center + Vector3.UP * (height - 0.055), size,
+			fabric, chair.room, false, cell.y)
+	var base := _box(center + Vector3.UP * (height - 0.11) * 0.5 - front * 0.10,
+			Vector3(0.40, height - 0.11, 0.40), fabric.darkened(0.20), chair.room, false, cell.y)
+	var back := _box(center + Vector3.UP * (height + 0.10) - front * 0.28,
+			Vector3(size.x, 0.70, size.z) - front.abs() * 0.44, fabric, chair.room, false, cell.y)
+	if id == &"reading_chair":
+		for part: StaticBody3D in [cushion, base, back]:
+			_tag_target(part, chair.room, id)
 
 
 func _place_furniture(obstacle: Dictionary, rooms: Dictionary, parts: Array,

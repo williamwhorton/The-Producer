@@ -7,6 +7,7 @@ var _book: Node3D
 var _arms: Array[MeshInstance3D] = []
 var _hands: Array[MeshInstance3D] = []
 var _legs: Array[MeshInstance3D] = []
+var _thighs: Array[MeshInstance3D] = []
 var _boots: Array[MeshInstance3D] = []
 var _shoulder: float
 var _stature: float
@@ -49,6 +50,7 @@ func _init(id: StringName) -> void:
 		_arms.append(_box(self, Vector3.ZERO, Vector3(0.083, 1, 0.083), coat))
 		_hands.append(_box(self, Vector3.ZERO, Vector3(0.076, 0.080, 0.074), skin))
 		_legs.append(_box(self, Vector3.ZERO, Vector3(0.105, 1, 0.105), trousers))
+		_thighs.append(_box(self, Vector3.ZERO, Vector3(0.108, 1, 0.108), trousers))
 		_boots.append(_box(self, Vector3.ZERO, Vector3(0.112, 0.075, 0.18), shoes))
 	_book = Node3D.new()
 	add_child(_book)
@@ -60,13 +62,14 @@ func _init(id: StringName) -> void:
 	set_pose(&"stationary", &"", false)
 
 
-func set_pose(activity: StringName, gesture: StringName, left_step: bool) -> void:
-	pose = activity if gesture == &"" else gesture
+func set_pose(activity: StringName, gesture: StringName, left_step: bool, seat_height := 0.0) -> void:
+	var seated := seat_height > 0.0
+	pose = activity
 	var hip := 0.43 * _stature
 	var lean := 0.0
 	var bow := 0.0
 	var feet := Vector2.ZERO
-	var book_visible := pose in [&"reading", &"picks_up_book"]
+	var book_visible := gesture == &"picks_up_book" or (activity == &"reading" and gesture == &"")
 	var book_offset := Vector3(0, -0.007, 0.244)
 	var left := Vector3(-_shoulder - 0.049, -0.15, 0.02)
 	var right := Vector3(_shoulder + 0.049, -0.15, 0.02)
@@ -76,14 +79,22 @@ func set_pose(activity: StringName, gesture: StringName, left_step: bool) -> voi
 		left.z = -stride
 		right.z = stride
 		lean = 0.075
+	if seated:
+		pose = &"seated_rest"
+		hip = seat_height + 0.045
+		feet = Vector2(0.295, 0.285)
+		lean = -0.07
+		bow = 0.12
+		left = Vector3(-0.14, -0.105, 0.17)
+		right = Vector3(0.14, -0.105, 0.17)
+	elif activity == &"resting":
+		pose = &"standing_rest"
+		feet = Vector2(0.05, -0.02)
+		lean = -0.04
+		bow = 0.12
+	if gesture != &"":
+		pose = gesture
 	match pose:
-		&"resting":
-			hip -= 0.14
-			feet = Vector2(0.13, 0.11)
-			lean = -0.12
-			bow = 0.18
-			left = Vector3(-0.14, -0.13, 0.13)
-			right = Vector3(0.14, -0.13, 0.13)
 		&"reading":
 			lean = 0.09
 			bow = 0.52
@@ -123,8 +134,12 @@ func set_pose(activity: StringName, gesture: StringName, left_step: bool) -> voi
 		_hands[i].position = _torso.position + (left if i == 0 else right)
 		_segment(_arms[i], shoulder, _hands[i].position)
 		_boots[i].position = Vector3(side * 0.077, 0.038, feet[i] + 0.039)
-		_segment(_legs[i], Vector3(side * 0.077, hip, 0),
-				Vector3(side * 0.077, 0.07, feet[i]))
+		var pelvis := Vector3(side * 0.077, hip, 0)
+		var knee := Vector3(side * 0.077, hip - 0.01, feet[i])
+		_thighs[i].visible = seated
+		if seated:
+			_segment(_thighs[i], pelvis, knee)
+		_segment(_legs[i], knee if seated else pelvis, Vector3(side * 0.077, 0.07, feet[i]))
 	_book.visible = book_visible
 	_book.position = _torso.position + book_offset
 	_book.rotation.x = -0.45

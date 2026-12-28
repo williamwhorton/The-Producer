@@ -117,14 +117,19 @@ func _test_live_scene(main: Main) -> Array:
 				"both camera feeds stay covered without changing selected floor or microphone")
 		for actor: Dictionary in snapshot.contestants:
 			var id: StringName = actor.contestant_id
-			var cell: Vector3i = actor.location.cell
+			var observed_cell: Vector3i = actor.location.cell
+			var cell: Vector3i = main._runtime._actors[id].cell
 			var prior: Vector3i = previous.get(id, cell)
 			var marker: Node3D = world._contestant_markers[id]
-			_check(actor.location.room_id == House.room_at(cell) and House.is_walkable(cell)
+			var seat: StringName = actor.get("seat", &"")
+			var visible_position_is_legal := observed_cell == cell if seat == &"" else (
+					observed_cell == House.furniture_center_cell(seat) and cell == House.seat_approach(seat))
+			_check(visible_position_is_legal and actor.location.room_id == House.room_at(observed_cell)
+					and House.is_walkable(cell)
 					and (prior == cell or House.can_step(prior, cell))
 					and marker.get_node("PickBody").get_meta(&"room_id") == actor.location.room_id
 					and actor.keys().all(func(key_name: String) -> bool:
-						return key_name in ["contestant_id", "source", "tick", "location", "activity", "facing", "gesture"]),
+						return key_name in ["contestant_id", "source", "tick", "location", "activity", "facing", "seat", "gesture"]),
 					"camera position reflects legal, authorized occupancy")
 			if actor.get("gesture") == &"picks_up_book":
 				last_retrieval[id] = tick

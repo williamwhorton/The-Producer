@@ -196,9 +196,9 @@ func _quiet_check_in(scene: PackedScene) -> void:
 		var remaining: int = rest.get("remaining", 0)
 		main._process(STEP)
 		if tick == 81:
-			_check(mara.pose == &"resting" and not mara._book.visible
+			_check(mara.pose in [&"standing_rest", &"seated_rest"] and not mara._book.visible
 					and daniel.pose == &"reading" and daniel._book.visible,
-					"quiet occupation shows lower rest and a visible book only for the reader")
+					"quiet occupation shows rest and a visible book only for the reader")
 			await _screenshot("quiet-occupations")
 		var history := main._runtime.attended_speech_history()
 		if history.is_empty():

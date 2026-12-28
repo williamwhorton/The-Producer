@@ -22,7 +22,6 @@ enum Outcome { ACTIVE, VICTORY, ABANDONED }
 # The shelf has one open end; the desk blocks its front. Interact from the
 # adjacent walkable cell, then read somewhere distinct from the shelf.
 const _READING_SPOTS := [Vector3i(-2, 0, 1), Vector3i(2, 0, 0), Vector3i(0, 0, -1)]
-const _REST_SPOTS := [Vector3i(-3, 0, 0), Vector3i(-4, 0, 1), Vector3i(3, 0, 1)]
 # Provisional routine lengths in executed activity ticks, independent of travel,
 # calendar compression and the selected playback speed.
 const _DAY_DWELL := Vector2i(12, 20)
@@ -660,10 +659,13 @@ func _step() -> void:
 					"stay_motivation": actor.stay_motivation})
 		if actor.activity == &"leave" and actor.route.is_empty():
 			departures.append(id)
-		if not _doll_placement.is_empty() and not actor.get("has_seen_doll", false) \
-				and _near_doll(actor.cell):
-			actor["has_seen_doll"] = true
-			perceive_event(_doll_placement.cell, Cue.DOLL_SEEN, [id])
+		if not _doll_placement.is_empty() and not actor.get("has_seen_doll", false):
+			# The approach remains the route origin; a seated witness is in the chair.
+			var witness: Vector3i = House.furniture_center_cell(actor.seated_at) \
+					if actor.has("seated_at") else actor.cell
+			if _near_doll(witness):
+				actor["has_seen_doll"] = true
+				perceive_event(_doll_placement.cell, Cue.DOLL_SEEN, [id])
 	# Resolve footsteps after movement, while a departing contestant is still
 	# on the interior threshold. Hearing does not depend on cast iteration order.
 	for cell: Vector3i in creaks:
@@ -810,10 +812,11 @@ func _routes_to(start: Vector3i, spots: Array) -> Array[Array]:
 func _choose_ordinary(actor: Dictionary, is_night: bool) -> bool:
 	var start: Vector3i = actor.cell
 	var route: Array[Vector3i] = []
+	var rest_spots := [Vector3i(-3, 0, 0), House.seat_approach(&"parlor_chair"), Vector3i(3, 0, 1)]
 	var night_rest: bool = is_night and actor.rest_pressure >= _NIGHT_REST_PRESSURE \
 			and actor.fear == 0 and actor.stress == 0
 	if night_rest:
-		var comfortable_spots := (_REST_SPOTS + House.BEDSIDE_SPOTS).filter(func(spot: Vector3i) -> bool:
+		var comfortable_spots := (rest_spots + House.BEDSIDE_SPOTS).filter(func(spot: Vector3i) -> bool:
 			return _temperatures.get(House.room_at(spot), Temperature.COMFORTABLE) == Temperature.COMFORTABLE)
 		route = _nearest_rest_route(start, comfortable_spots)
 		night_rest = not route.is_empty()
@@ -822,7 +825,7 @@ func _choose_ordinary(actor: Dictionary, is_night: bool) -> bool:
 		# A completed book occupation makes another shelf trip less useful than
 		# taking a break. An interrupted one remains an available choice.
 		var shelf_route := House.find_route(start, House.BOOKSHELF_ACCESS)
-		var rest_route := _nearest_rest_route(start, _REST_SPOTS)
+		var rest_route := _nearest_rest_route(start, rest_spots + [House.seat_approach(&"reading_chair")])
 		if not shelf_route.is_empty() and (rest_route.is_empty() or (
 				actor.last_occupation != &"read" and _clock.draw_int(0, 2) == 0)):
 			reading = true
@@ -830,7 +833,9 @@ func _choose_ordinary(actor: Dictionary, is_night: bool) -> bool:
 		else:
 			route = rest_route
 	if route.is_empty():
-		return false
+		if not House.is_walkable(start):
+			return false
+		route = [start]
 	var dwell := _NIGHT_DWELL if night_rest else _DAY_DWELL
 	actor.ordinary = {
 		"target": route.back(),
@@ -881,17 +886,33 @@ func _perform_ordinary(id: StringName, actor: Dictionary) -> void:
 	if action.phase == OrdinaryPhase.RETRIEVE:
 		action.holds_book = true
 		action.phase = OrdinaryPhase.BOOK_IN_HAND
-		_face_toward(actor, House.BOOKSHELF_ACCESS + Vector3i.RIGHT)
+		_face_toward(actor, House.BOOKSHELF_CELL)
 		_show_gesture(actor, &"picks_up_book")
 		_clock._trace(&"book_retrieved", {"contestant_id": id, "cell": actor.cell})
 		return
 	actor["visible_action"] = &"reading" if actor.activity == &"read" else &"resting"
+	if actor.activity == &"rest" and not action.has("rest_started"):
+		action["rest_started"] = true
+		_try_sit(actor)
 	actor["action_tick"] = _clock.current_tick()
 	if action.get("night_rest", false):
 		actor.rest_pressure = maxi(0, actor.rest_pressure - 3)
 	action.remaining -= 1
 	if action.remaining == 0:
 		_finish_ordinary(id, actor, &"completed")
+
+
+func _try_sit(actor: Dictionary) -> void:
+	# Claim only after arriving on the usable side. Concurrent arrivals can
+	# take a standing break without committing a second person to the chair.
+	for seat: StringName in House.REST_SEATS:
+		if actor.cell != House.seat_approach(seat) or _actors.values().any(
+				func(other: Dictionary) -> bool: return other.get("seated_at") == seat):
+			continue
+		actor["seated_at"] = seat
+		var front: Vector3i = House.OBSTACLES[seat].seat_front
+		actor["facing"] = Vector2i(front.x, front.z)
+		return
 
 
 func _finish_ordinary(id: StringName, actor: Dictionary, outcome: StringName) -> void:
@@ -905,6 +926,7 @@ func _finish_ordinary(id: StringName, actor: Dictionary, outcome: StringName) ->
 	# track loose props or deplete the shelf's supply.
 	actor.ordinary = {}
 	actor.activity = &""
+	actor.erase("seated_at")
 
 
 func _finish_knock_investigation(id: StringName, actor: Dictionary, lead: Vector3i) -> void:

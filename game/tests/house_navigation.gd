@@ -154,7 +154,7 @@ func _test_stairs() -> void:
 		_check(not Layout.validate_stairs(invalid).is_empty(), "reject invalid stair data: %s" % [invalid])
 	_check(Layout.find_route(LOWER, UPPER) == [LOWER, UPPER]
 			and Layout.find_route(UPPER, LOWER) == [UPPER, LOWER], "bidirectional stair route")
-	_check(Layout.find_route(Layout.READING_CHAIR_ACCESS, THRESHOLD, [LOWER]).is_empty(),
+	_check(Layout.find_route(Layout.seat_approach(&"reading_chair"), THRESHOLD, [LOWER]).is_empty(),
 			"blocking the only lower landing cuts off the upper floor")
 	_check(Layout.room_at(Vector3i(1, 0, -2)) == &"study"
 			and Layout.room_at(Vector3i(1, 1, -2)) == &"landing"
@@ -207,7 +207,7 @@ func _test_furniture() -> void:
 				"each bed has open side approaches beyond its nightstand at row %d" % row)
 	_check(Layout.can_step(Vector3i(0, 1, 2), Vector3i(1, 1, 2)),
 			"the office desk leaves an open chair approach")
-	_check(_rooms_on_route(Layout.find_route(Layout.BOOKSHELF_ACCESS, Layout.READING_CHAIR_ACCESS))
+	_check(_rooms_on_route(Layout.find_route(Layout.BOOKSHELF_ACCESS, Layout.seat_approach(&"reading_chair")))
 			== [&"study", &"entry_hall", &"stair_hall", &"landing", &"reading_room"],
 			"the Study book pickup reaches the Reading Room via common circulation")
 

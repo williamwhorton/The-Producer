@@ -103,9 +103,14 @@ func _check_frame(world: World, frame: Dictionary, dossiers: Dictionary) -> void
 			var label: Label3D = marker.get_node("Identity")
 			_check(label.text == dossiers[entry.contestant_id].name,
 					"marker text is exactly the authored name for %s" % entry.contestant_id)
-			_check(marker.get_node("PickBody/Figure").pose == entry.get("gesture", entry.activity)
+			var expected_pose: StringName = entry.activity
+			if entry.has("seat"):
+				expected_pose = &"seated_rest"
+			elif entry.activity == &"resting":
+				expected_pose = &"standing_rest"
+			_check(marker.get_node("PickBody/Figure").pose == entry.get("gesture", expected_pose)
 					and not marker.has_node("Gesture"),
-					"physical pose reflects only the projected gesture or activity")
+					"physical pose reflects only the projected gesture, activity and posture")
 			var facing: Vector2i = entry.get("facing", Vector2i.DOWN)
 			_check(is_equal_approx(marker.get_node("PickBody").rotation.y, atan2(facing.x, facing.y)),
 					"orientation reflects the projected physical heading")

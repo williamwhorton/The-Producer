@@ -55,7 +55,8 @@ const OBSTACLES := {
 	&"table": {"room": &"parlor", "bounds": Rect2i(-4, -1, 3, 1)},
 	&"bookshelf": {"room": &"study", "bounds": Rect2i(1, -2, 3, 1)},
 	&"desk": {"room": &"study", "bounds": Rect2i(1, -1, 3, 1)},
-	&"parlor_chair": {"room": &"parlor", "bounds": Rect2i(-5, 1, 1, 1)},
+	&"parlor_chair": {"room": &"parlor", "bounds": Rect2i(-5, 1, 1, 1),
+		"seat_front": Vector3i.RIGHT, "seat_height": 0.52},
 	&"foyer_bench": {"room": &"entry_hall", "bounds": Rect2i(0, 3, 2, 1)},
 	&"kitchen_counter": {"room": &"kitchen", "bounds": Rect2i(0, -7, 3, 1)},
 	&"refrigerator": {"room": &"kitchen", "bounds": Rect2i(0, -5, 1, 1)},
@@ -75,17 +76,19 @@ const OBSTACLES := {
 	&"en_suite_shower": {"room": &"en_suite", "bounds": Rect2i(2, -7, 1, 1)},
 	&"en_suite_vanity": {"room": &"en_suite", "bounds": Rect2i(1, -7, 1, 1)},
 	&"en_suite_toilet": {"room": &"en_suite", "bounds": Rect2i(0, -7, 1, 1)},
-	&"reading_chair": {"room": &"reading_room", "bounds": Rect2i(3, 3, 1, 1)},
+	&"reading_chair": {"room": &"reading_room", "bounds": Rect2i(3, 3, 1, 1),
+		"seat_front": Vector3i.FORWARD, "seat_height": 0.46},
 	&"reading_bookcase": {"room": &"reading_room", "bounds": Rect2i(4, 3, 1, 1)},
 	&"reading_desk": {"room": &"reading_room", "bounds": Rect2i(0, 3, 2, 1)},
 }
-const BOOKSHELF_ACCESS := Vector3i(0, GROUND, -2)
+const BOOKSHELF_CELL := Vector3i(1, GROUND, -2)
+const BOOKSHELF_ACCESS := BOOKSHELF_CELL + Vector3i.LEFT
 const PHONE_CELL := Vector3i(-3, GROUND, -1)
 const PHONE_OFFSET := Vector3(0.40, 0, 0.19) # East end of the tabletop leaves its staging spot clear.
 const PHONE_APPROACH := PHONE_CELL + Vector3i.BACK
 const BEDROOM_WARDROBE_FRONT := Vector3i.FORWARD
 const READING_BOOKCASE_FRONT := Vector3i.FORWARD
-const READING_CHAIR_ACCESS := Vector3i(3, UPPER, 2)
+const REST_SEATS := [&"parlor_chair", &"reading_chair"]
 const BEDSIDE_SPOTS := [Vector3i(-2, UPPER, -5), Vector3i(-2, UPPER, 0)]
 const PORTABLE_SURFACES := [&"table", &"desk"]
 const _DIRECTIONS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
@@ -125,6 +128,11 @@ static func furniture_center_cell(id: StringName) -> Vector3i:
 	var bounds: Rect2i = obstacle.bounds
 	var center := bounds.get_center()
 	return Vector3i(center.x, ROOMS[obstacle.room].floor, center.y)
+
+
+static func seat_approach(id: StringName) -> Vector3i:
+	var front: Vector3i = OBSTACLES[id].seat_front
+	return furniture_center_cell(id) + front
 
 
 static func supports_portable(cell: Vector3i, on_furniture: bool) -> bool:
