@@ -18,6 +18,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await _check_live_motion()
+	await _check_shared_edge()
 	_check_boundaries()
 	_check_checkpoint()
 	var baseline := _replay(Main.Scheduler.Speed.NORMAL, 1.0, false)
@@ -30,7 +31,7 @@ func _run() -> void:
 		_check(_replay(speed, rate, true) == baseline,
 				"catch-up at rate %s matches the mid-walk picture and later camera and history" % rate)
 	if _failures == 0:
-		print("PASS: continuous walking, turns and gestures; exact pause and speed changes; legal camera endpoints, picking and catch-up")
+		print("PASS: continuous walking, turns and gestures; exact pause and speed changes; legal camera endpoints, shared-edge picking and catch-up")
 	quit(int(_failures > 0))
 
 
@@ -109,6 +110,39 @@ func _check_live_motion() -> void:
 		await _capture("walk-resumed")
 		break
 	_check(found, "the normal seed-21 run includes a same-room walking segment")
+	main.free()
+
+
+func _check_shared_edge() -> void:
+	var main := _start()
+	main.get_node("HouseHUD/TimeControls/Pause").button_pressed = true
+	var world: World = main.get_node("Dollhouse")
+	var parlor := Projector.new([&"parlor"], [])
+	var names: Dictionary[StringName, String] = {&"leena_rao": "Leena Rao", &"owen_price": "Owen Price"}
+	var from := Vector3i(-4, 0, 0)
+	var into := Vector3i(-3, 0, 0)
+	var actors: Dictionary[StringName, Dictionary] = {}
+	for id: StringName in names:
+		actors[id] = {"cell": from, "last_move_tick": 1, "facing": Vector2i.RIGHT}
+	var previous: Array[Dictionary] = parlor._project_cameras(1, actors).contestants
+	for id: StringName in names:
+		actors[id].cell = into
+		actors[id].last_move_tick = 2
+	var observed: Array[Dictionary] = parlor._project_cameras(2, actors).contestants
+	world.show_contestants(observed, previous, names)
+	world.update_participant_motion(0.5)
+	await physics_frame
+	await physics_frame
+	for id: StringName in names:
+		var marker: Node3D = world._contestant_markers[id]
+		var body: StaticBody3D = marker.get_node("PickBody")
+		var shape: CollisionShape3D = body.get_node("Shape")
+		var hit := world._pick(world.screen_anchor(shape.global_position))
+		_check(hit.get("collider") == body, "mid-step body click selects %s on a shared edge" % names[id])
+		var occupancy: StaticBody3D = marker.get_node("Occupancy")
+		_check(occupancy.global_position.is_equal_approx(world._cell_center(into) + Vector3.UP * 0.25),
+				"shared-edge presentation keeps %s's occupancy at the observed endpoint" % names[id])
+	await _capture("shared-edge")
 	main.free()
 
 

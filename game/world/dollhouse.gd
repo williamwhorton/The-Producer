@@ -359,13 +359,19 @@ func update_participant_motion(progress: float) -> void:
 		var cell: Vector3i = marker.get_meta(&"cell")
 		var position := _cell_center(from_cell).lerp(marker.position, progress)
 		var shift := lerpf(motion.from_shift, motion.shift, blend)
+		var body_spread := 1.0
 		var stride := 0.0
 		var stair_grade := 0.0
 		if motion.travelling:
-			# Use the centerline in transit; fan out near a shared endpoint,
-			# rather than sliding sideways along a jamb or stair rail.
-			shift = motion.from_shift * (1.0 - smoothstep(0.0, 0.25, progress)) \
-					+ motion.shift * smoothstep(0.75, 1.0, progress)
+			if motion.doorway or motion.stairs:
+				# Stay on the centerline past jambs and stair rails.
+				shift = motion.from_shift * (1.0 - smoothstep(0.0, 0.25, progress)) \
+						+ motion.shift * smoothstep(0.75, 1.0, progress)
+			else:
+				# Keep shared walkers separately pickable. Narrow the body
+				# spread mid-edge for clearance while retaining the label stagger.
+				shift = lerpf(motion.from_shift, motion.shift, progress)
+				body_spread = lerpf(1.0, 0.5, sin(PI * progress))
 			stride = sin(PI * progress) * 0.17 * float(motion.step_side)
 		if motion.stairs:
 			var ascending := from_cell.y < cell.y
@@ -385,7 +391,7 @@ func update_participant_motion(progress: float) -> void:
 			stride = sin(3.0 * PI * progress) * 0.10 * float(motion.step_side)
 		motion.pickable = not motion.stairs and (not motion.doorway or progress >= 0.5)
 		var body: StaticBody3D = marker.get_node("PickBody")
-		body.position = position - marker.position + _camera.transform.basis.x * shift
+		body.position = position - marker.position + _camera.transform.basis.x * (shift * body_spread)
 		body.rotation.y = lerp_angle(motion.from_yaw, motion.yaw, blend)
 		var figure: ParticipantFigure = body.get_node("Figure")
 		var visual_room: StringName = motion.from_room if motion.doorway and progress < 0.5 \
