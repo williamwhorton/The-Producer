@@ -19,6 +19,7 @@ from tools.ready_selection import Selection
 
 class PilotTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(pilot.runner, "verify_assignment"))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name) / "The-Producer"

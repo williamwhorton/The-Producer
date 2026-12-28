@@ -165,7 +165,7 @@ def main(argv=None):
         parser.error(str(error))
 
     def select_issues(numbers):
-        return selector.select(numbers, board.ready_issue, board.gh_json)
+        return selector.select(numbers, board.ready_issue, board.gh_json, board.issue_comments)
 
     def snapshot():
         _, url, cards = board.project_issues(project_number)

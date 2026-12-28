@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tools import read_ready as reader
+from tools.ready_selection import exclusion, publication_exclusion
 from tools.sync_project_status import STATUSES
 
 
@@ -30,7 +31,8 @@ def snapshot(number):
             rows.append(dict(number=n, title=issue["title"], status=status,
                 state=issue["state"], issue_type=(issue["type"] or {}).get("name"),
                 priority=options("Priority"), workstream=options("Workstream", True),
-                human_approval=options(reader.APPROVAL_FIELD),
+                assignment_exclusion=(exclusion(issue, fields, blockers) or publication_exclusion(
+                    issue, reader.gh_json, reader.issue_comments)),
                 developer=any(label["name"] == "agent:developer" for label in issue["labels"]),
                 assignees=[u["login"] for u in issue["assignees"] if u["type"] != "Bot"],
                 blocked_by=[dict(number=b["number"], url=b["html_url"],
@@ -39,7 +41,7 @@ def snapshot(number):
     # snapshot of every metadata field, and consumers must recheck before writes.
     if reader.project_issues(number, status_names=STATUSES) != (title, url, columns):
         raise reader.ReadError("Board changed during collection; request a fresh snapshot")
-    return dict(schema=1, project=url, title=title, repository=reader.REPOSITORY,
+    return dict(schema=2, project=url, title=title, repository=reader.REPOSITORY,
                 started=started, completed=datetime.now(timezone.utc).isoformat(),
                 columns={s: len(columns[s]) for s in STATUSES}, issues=rows)
 
@@ -60,7 +62,7 @@ def main():
     result["request_comment_id"] = comment["id"]
     result["run_id"] = os.environ["GITHUB_RUN_ID"]
     # One complete JSON document, never partial rows. JSON escapes embedded newlines.
-    print("BOARD_SNAPSHOT_V1 " + json.dumps(result, ensure_ascii=True))
+    print("BOARD_SNAPSHOT_V2 " + json.dumps(result, ensure_ascii=True))
 
 
 if __name__ == "__main__":

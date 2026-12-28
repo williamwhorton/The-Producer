@@ -90,7 +90,8 @@ def assignment_command(event_name, payload, owner):
     issue = payload["issue"]
     if issue.get("state") != "open":
         raise SyncError("Assignment commands require an open issue")
-    return int(issue["number"]), issue.get("body"), command == REPLACE_COMMAND
+    return (int(issue["number"]), issue.get("body"), issue.get("title"),
+            payload["comment"].get("created_at"), command == REPLACE_COMMAND)
 
 
 def decide_event(event_name, payload, owner, repo):
@@ -351,9 +352,10 @@ def main():
         if command:
             if os.environ.get("GITHUB_RUN_ATTEMPT", "1") != "1":
                 raise SyncError("Assignment commands require a fresh owner comment; do not rerun historical jobs")
-            issue_number, body, replace = command
+            issue_number, body, title, commanded_at, replace = command
             try:
-                synchronize(MetadataAPI(api.token), project, issue_number, body, replace=replace)
+                synchronize(MetadataAPI(api.token), project, issue_number, body, title=title,
+                            commanded_at=commanded_at, replace=replace)
             except (MetadataError, KeyError, TypeError, AttributeError) as error:
                 detail = str(error) if isinstance(error, MetadataError) else "Unexpected GitHub API response"
                 raise SyncError(detail) from error

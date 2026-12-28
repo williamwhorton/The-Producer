@@ -192,6 +192,7 @@ class StartupIdentityTests(unittest.TestCase):
 
 class FlowTests(unittest.TestCase):
     def setUp(self):
+        self.authorization = self.enterContext(patch.object(mod, "verify_assignment"))
         self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -215,6 +216,15 @@ class FlowTests(unittest.TestCase):
         with patch.object(mod, 'preflight', return_value=self.issue):
             self.assertEqual(mod.orchestrate(self.args), 0)
         self.assertFalse((self.repo.parent / '.The-Producer-agent-runs').exists())
+
+    def test_direct_approval_cannot_bypass_assignment_verification(self):
+        self.authorization.side_effect = mod.Blocked("no current owner-authorized v2 publication")
+        with patch.object(mod, "preflight", return_value=self.issue), patch.object(mod, "run_cmd") as git:
+            with self.assertRaisesRegex(mod.Blocked, "no current owner-authorized"):
+                mod.orchestrate(self.args)
+        self.authorization.assert_called_once_with(14, self.issue, require_ready=True)
+        git.assert_not_called()
+        self.assertFalse((self.repo.parent / ".The-Producer-agent-runs").exists())
 
     def test_success_developer_then_fresh_reviewer(self):
         calls = []
@@ -600,6 +610,7 @@ class ReviewOnlyTests(unittest.TestCase):
 
 class HumanCorrectionTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(mod, "verify_assignment"))
         self.report = self.enterContext(patch.object(mod, "report_supervised_failure"))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

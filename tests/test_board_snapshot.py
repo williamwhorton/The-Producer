@@ -18,6 +18,8 @@ class BoardSnapshotTests(unittest.TestCase):
         self.assertEqual(result["issues"][0]["status"], "Ready")
         self.assertEqual(result["issues"][0]["priority"], ("High",))
         self.assertTrue(result["issues"][0]["developer"])
+        self.assertEqual(result["schema"], 2)
+        self.assertIn("unmigrated or invalid assignment", result["issues"][0]["assignment_exclusion"])
 
     def test_board_change_fails(self):
         a = {s: [] for s in board.STATUSES}

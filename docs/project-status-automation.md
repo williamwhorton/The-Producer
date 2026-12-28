@@ -179,19 +179,18 @@ For security, status comments are accepted only when posted by the repository's 
 
 ## Owner-authorized assignment synchronization
 
-For a Lead-prepared Developer issue, use a new standalone `/assignment sync` issue comment from `williamwhorton`. GitHub must report the comment author as `williamwhorton`, as for `/status`. If a connector posts as a bot or other identity, stop and report that identity; the owner can post in the GitHub UI or through owner-authenticated `gh`. The command targets the issue carrying the comment and the body as it existed when posted. Edit the issue first, review the complete scope and declaration, then post the command. An edit to the body requires a fresh command.
+For a Lead-prepared Developer issue, use a fresh standalone `/assignment sync-v2` issue comment from `williamwhorton`. GitHub must report the comment author as `williamwhorton`, as for `/status`. If a connector posts as a bot or other identity, the owner posts through the GitHub UI or owner-authenticated `gh`. The command targets only the issue carrying the comment and pins its title and body. Edit the issue first, review the complete scope and declaration, then post the command after the edit timestamp. A changed title or body requires fresh publication. Use the [#241 cutover plan](issue-241-approval-migration.md) for existing issues.
 
 Start the issue body with the selection marker, followed by exactly one standalone, unindented fenced JSON declaration. Put the approved scope below the closing fence. For example:
 
 ````markdown
-Selection-ready implementation; prerequisites: none
+Developer assignment v2
 
-```assignment-v1
+```assignment-v2
 {
   "type": "Task",
   "priority": "High",
   "workstreams": ["Infrastructure", "QA"],
-  "requires_human_approval": false,
   "prerequisites": []
 }
 ```
@@ -200,13 +199,15 @@ Selection-ready implementation; prerequisites: none
 Describe the approved deliverable and acceptance criteria here.
 ````
 
-All five keys are required. Use the exact native Type, Priority and Workstream option names; use one Workstream for a single-select field or one or more for a multi-select field. Use a JSON boolean for approval (`true` → `Yes`, `false` → `No`). Use distinct local issue numbers in `prerequisites`, or `[]` for none. With a nonempty list the first nonempty line must be `Selection-ready implementation; prerequisites: native`. Existing intake hints and narrative references do not declare assignments or authorize changes. The existing `agent:developer` label, assignee and approved scope marker requirements still apply.
+All four keys are required. Use the exact native Type (Feature/Bug/Task/Spike), Priority and Workstream option names; use one Workstream for a single-select field or one or more for a multi-select field. Use distinct local issue numbers in `prerequisites`, or `[]` after verifying there are none. Include any applicable Creative Director decisions as native **Blocked by** prerequisites. The issue must carry `agent:developer` and have no human assignee. A Design Decision has a separate [human handoff](project-board-setup.md#human-decision-handoff).
 
-The workflow uses the existing `PROJECTS_TOKEN` and native API access already used by the [metadata migration](issue-metadata-migration.md#one-time-setup). It does not create field options or require new permissions. Ordinary sync adds missing values and dependencies and refuses to overwrite a conflicting populated field or remove any dependency. After inspecting the conflicts, the owner can explicitly authorize replacement with exactly `/assignment sync --replace` on that same issue. Unrelated native fields are preserved. Closed issues, active (`In Progress` or `In Review`) cards and issues with open linked PRs are refused.
+The workflow uses the existing owner `PROJECTS_TOKEN` with issue write and Project access as documented in the [metadata setup](issue-metadata-migration.md#one-time-setup). Ordinary sync adds missing values and dependencies and refuses to overwrite a conflicting populated field or remove any dependency. After inspecting the conflicts, the owner can explicitly authorize replacement with exactly `/assignment sync-v2 --replace` on that issue. Unrelated native fields are preserved. Closed issues, Design Decisions, active (`In Progress` or `In Review`) cards and issues with open linked PRs are refused.
 
-The workflow reads back the native metadata and exact dependency links, verifies approval and local issue identities, and rejects detectable dependency cycles before verifying `Ready` through the normal Project Status writer. Prerequisites can still be open at publication. An already matching Ready assignment needs no writes. If a Ready card needs changes, it is verified Blocked before metadata writes. If a write or verification fails, prior native changes may remain; read the Actions log and live issue/card, fix the cause, review present values, and post a fresh command to finish. Re-running an old assignment job is refused. If the status response is lost, the workflow attempts to withdraw any observed Ready result. An outage can prevent that read or write too. Stop dispatch and verify the actual card before resuming. Pause dispatch for the target and avoid manual edits/status changes while replacing metadata: GitHub does not offer an atomic transaction spanning issues, dependencies and Projects.
+The workflow reads back the native metadata and exact dependency links, verifies local issue identities, and rejects detectable dependency cycles before verifying `Ready` through the normal Project Status writer. Only then does it post and read back an owner-authored `Assignment publication v2:` receipt for that issue's exact title, body and edit revision. The runner checks the receipt; a Ready card, declaration, or `/assignment` request by itself does not publish work. Do not post or edit receipts manually. A matching Ready card with a current receipt needs no writes.
 
-The runner independently checks the live card, native metadata and [accepted prerequisite completion](agent-orchestration.md#read-only-ready-selection). A Ready dependent waits while independent eligible work can be selected. Closing a prerequisite without accepted completion still prevents dispatch. Publishing Ready does not start a runner or authorize a merge.
+If a Ready card needs changes, it is verified Blocked before metadata writes. Prerequisites can still be open at publication. If a write or verification fails, prior native changes may remain; inspect the Actions log and live issue/card, fix the cause, and post a fresh command. Re-running an old job is refused. On an uncertain write the workflow attempts to withdraw any observed Ready result. Stop dispatch until the actual card, native metadata and receipt are verified. Pause dispatch for the target and avoid manual edits/status changes during publication: GitHub does not offer a transaction spanning issues, dependencies, comments and Projects.
+
+The runner independently checks the live card, publication, native metadata and [accepted prerequisite completion](agent-orchestration.md#read-only-ready-selection). A Ready dependent waits while independent eligible work can be selected. Closing a prerequisite without accepted completion still prevents dispatch. Publishing Ready does not start a runner or authorize a merge.
 
 ## Reconciliation and failure recovery
 

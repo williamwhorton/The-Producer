@@ -56,6 +56,8 @@ The new workflow also runs when an issue opens. Agents should first use the **ac
 
 This is an input used to populate native fields, **not a second classification scheme**. The workflow reads a new issue's explicit values and imports them where valid, then the Lead verifies them. For existing older issues, the importer understands legacy title prefixes like `[Feature]` and metadata in their bodies, solely for migration.
 
+Metadata backfill does not publish a Developer assignment or resolve a human decision. Use [owner assignment v2](project-status-automation.md#owner-authorized-assignment-synchronization) for publication and the [#241 plan](issue-241-approval-migration.md) for legacy approval-field retirement.
+
 If the workflow cannot populate a field because its option does not exist, it records a warning. The Lead must correct the **actual field** via GitHub UI or a supported API, or request a new appropriate Workstream option. It should not invent one or create labels. New issues without any Type/Priority/Workstream information remain unclassified rather than guessed.
 
 ## Developer/Spike convention

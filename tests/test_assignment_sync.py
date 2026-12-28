@@ -15,6 +15,9 @@ PATH = f"/repos/{OWNER}/{REPO}/issues"
 TARGET = f"{PATH}/35"
 DEPENDENCIES = TARGET + "/dependencies/blocked_by"
 FIELDS = TARGET + "/issue-field-values"
+COMMENTS = TARGET + "/comments"
+TITLE = "Assignment fixture"
+COMMAND_TIME = "2026-11-26T00:00:05Z"
 
 
 def body(**changes):
@@ -22,13 +25,10 @@ def body(**changes):
         "type": "Feature",
         "priority": "High",
         "workstreams": ["Simulation", "QA"],
-        "requires_human_approval": False,
         "prerequisites": [16, 34],
         **changes,
     }
-    marker = "native" if data["prerequisites"] else "none"
-    return (f"Selection-ready implementation; prerequisites: {marker}\n\n"
-            f"```assignment-v1\n{json.dumps(data)}\n```\n\nApproved scope.")
+    return f"Developer assignment v2\n\n```assignment-v2\n{json.dumps(data)}\n```\n\nApproved scope."
 
 
 def issue(number, *, state="closed"):
@@ -51,25 +51,29 @@ def field(field_id, name, values, kind="single_select"):
 
 class FakeGitHub:
     def __init__(self):
-        self.issue = {**issue(35, state="open"), "type": None, "body": body(),
+        self.issue = {**issue(35, state="open"), "title": TITLE, "type": None, "body": body(),
                       "labels": [{"name": "agent:developer"}], "assignees": []}
         self.issues = {35: self.issue, 16: issue(16), 34: issue(34), 99: issue(99)}
         self.definitions = {
             1: field(1, "Priority", ["High", "Low"]),
             2: field(2, "Workstream", ["Simulation", "QA"], "multi_select"),
-            3: field(3, assignment.APPROVAL_FIELD, ["Yes", "No"]),
         }
         self.values = {9: {"issue_field_id": 9, "issue_field_name": "Notes",
                            "data_type": "text", "value": "preserve"}}
         self.links = {number: set() for number in self.issues}
         self.current_status = "Backlog"
         self.writes = []
+        self.comments = []
+        self.receipt_author = OWNER
+        self.last_edited_at = None
         self.linked_prs = []
         self.reject_once = None
         self.drop_dependency = None
         self.lose_ready_response = False
 
     def list_all(self, path):
+        if path == COMMENTS:
+            return deepcopy(self.comments)
         if path == FIELDS:
             return deepcopy(list(self.values.values()))
         if path.endswith("/dependencies/blocked_by"):
@@ -114,6 +118,11 @@ class FakeGitHub:
                 if number != self.drop_dependency:
                     self.links[35].add(number)
                 return
+            if (method, path) == ("POST", COMMENTS):
+                timestamp = "2026-11-26T00:00:10Z"
+                self.comments.append({**payload, "user": {"login": self.receipt_author},
+                                      "created_at": timestamp, "updated_at": timestamp})
+                return
             if method == "DELETE" and path.startswith(DEPENDENCIES):
                 self.links[35].remove(int(path.rsplit("/", 1)[1]) - 1000)
                 return
@@ -132,6 +141,9 @@ class FakeGitHub:
             }]}}}}
         if query == assignment.ISSUE_PRS:
             return {"repository": {"issue": {"closedByPullRequestsReferences": {"nodes": self.linked_prs}}}}
+        if query == assignment.ISSUE_REVISION:
+            return {"repository": {"issue": {"title": self.issue["title"], "body": self.issue["body"],
+                                             "lastEditedAt": self.last_edited_at}}}
         if query == status.UPDATE_QUERY:
             self.current_status = variables["option"]
             self.writes.append(("STATUS", self.current_status, None))
@@ -147,7 +159,11 @@ class AssignmentTests(unittest.TestCase):
         self.project = status.Project(self.api, OWNER, REPO, 3)
 
     def sync(self, *, replace=False):
-        assignment.synchronize(self.api, self.project, 35, self.api.issue["body"], replace=replace)
+        assignment.synchronize(self.api, self.project, 35, self.api.issue["body"], title=TITLE,
+                               commanded_at=COMMAND_TIME, replace=replace)
+
+    def publication_write(self, api):
+        return ("POST", COMMENTS, {"body": assignment.receipt_text(api.issue, {"lastEditedAt": api.last_edited_at})})
 
     def test_success_multi_select_exact_dependencies_and_read_only_retry(self):
         self.sync()
@@ -155,10 +171,9 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(self.api.issue["type"], {"name": "Feature"})
         self.assertEqual(self.api.values[1]["single_select_option"], {"name": "High"})
         self.assertEqual(self.api.values[2]["multi_select_options"], [{"name": "Simulation"}, {"name": "QA"}])
-        self.assertEqual(self.api.values[3]["single_select_option"], {"name": "No"})
         self.assertEqual(self.api.values[9]["value"], "preserve")
         self.assertEqual(self.api.links[35], {16, 34})
-        self.assertEqual(self.api.writes[-1], ("STATUS", "Ready", None))
+        self.assertEqual(self.api.writes[-2:], [("STATUS", "Ready", None), self.publication_write(self.api)])
         self.api.writes.clear()
         self.sync()
         self.assertEqual(self.api.writes, [])
@@ -182,12 +197,12 @@ class AssignmentTests(unittest.TestCase):
     def test_malformed_and_ambiguous_declarations_fail_before_mutations(self):
         valid = body()
         for invalid in (
-            "Priority: High", valid + "\n" + valid, valid.replace("```assignment-v1", "```assignment-v2"),
+            "Priority: High", valid + "\n" + valid, valid.replace("```assignment-v2", "```assignment-v1"),
             valid.replace('"type":', '"type": "Task", "type":'), valid.replace('"type":', '"types":'),
             body(priority="high"), body(prerequisites=[16, 16]), body(prerequisites=[True]),
             body(workstreams=["Simulation", "simulation"]), body(requires_human_approval="No"),
-            valid.replace("prerequisites: native", "prerequisites: none"),
-            valid.replace("Approved scope.", ""), valid.replace("```assignment-v1", "<!--\n```assignment-v1"),
+            body(type="Design Decision"), valid.replace("Developer assignment v2", "Selection-ready implementation"),
+            valid.replace("Approved scope.", ""), valid.replace("```assignment-v2", "<!--\n```assignment-v2"),
         ):
             with self.subTest(invalid=invalid):
                 self.api.issue["body"] = invalid
@@ -198,8 +213,15 @@ class AssignmentTests(unittest.TestCase):
     def test_body_edit_after_command_is_rejected(self):
         original = self.api.issue["body"]
         self.api.issue["body"] = body(prerequisites=[])
-        with self.assertRaisesRegex(MetadataError, "issue body changed"):
-            assignment.synchronize(self.api, self.project, 35, original, replace=True)
+        with self.assertRaisesRegex(MetadataError, "issue scope changed"):
+            assignment.synchronize(self.api, self.project, 35, original, title=TITLE,
+                                   commanded_at=COMMAND_TIME, replace=True)
+        self.assertEqual(self.api.writes, [])
+
+    def test_restored_body_cannot_reuse_command_from_before_edit(self):
+        self.api.last_edited_at = "2026-11-26T00:00:06Z"
+        with self.assertRaisesRegex(MetadataError, "post a fresh command"):
+            self.sync()
         self.assertEqual(self.api.writes, [])
 
     def test_dependency_conflict_requires_owner_replacement(self):
@@ -309,11 +331,11 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual([payload["issue_id"] for method, path, payload in self.api.writes
                           if (method, path) == ("POST", DEPENDENCIES)], [1016, 1034])
 
-        # A separate invocation after the reads agree needs only the status write.
+        # A separate invocation after the reads agree publishes without rewriting metadata.
         self.api.writes.clear()
         self.sync()
         self.assertEqual(self.api.current_status, "Ready")
-        self.assertEqual(self.api.writes, [("STATUS", "Ready", None)])
+        self.assertEqual(self.api.writes, [("STATUS", "Ready", None), self.publication_write(self.api)])
 
     def test_persistent_incomplete_or_duplicate_dependency_reads_stay_blocked(self):
         self.sync()
@@ -364,7 +386,7 @@ class AssignmentTests(unittest.TestCase):
                 with patch.object(api, "graphql", side_effect=delayed_status):
                     with self.assertRaisesRegex(status.SyncError, r"could not verify Ready .*"
                                                 r"\(read Backlog\)$"):
-                        assignment.synchronize(api, project, 35, api.issue["body"])
+                        assignment.synchronize(api, project, 35, api.issue["body"], title=TITLE, commanded_at=COMMAND_TIME)
 
                 self.assertEqual(api.links[35], {16, 34})
                 expected = [("STATUS", "Ready", None)]
@@ -372,19 +394,36 @@ class AssignmentTests(unittest.TestCase):
                     expected.append(("STATUS", "Blocked", None))
                 self.assertEqual([write for write in api.writes if write[0] == "STATUS"], expected)
                 self.assertEqual(project.find_item(35)[1], "Blocked" if recovery_sees_ready else "Ready")
+                self.assertEqual(api.comments, [])
 
                 # A later fresh command with consistent reads does not repeat metadata writes.
                 api.writes.clear()
-                assignment.synchronize(api, project, 35, api.issue["body"])
+                assignment.synchronize(api, project, 35, api.issue["body"], title=TITLE, commanded_at=COMMAND_TIME)
                 self.assertEqual(api.current_status, "Ready")
-                self.assertEqual(api.writes, [("STATUS", "Ready", None)] if recovery_sees_ready else [])
+                self.assertEqual(api.writes, ([("STATUS", "Ready", None)] if recovery_sees_ready else [])
+                                 + [self.publication_write(api)])
 
-    def test_approval_gate_stores_yes_but_never_publishes_ready(self):
-        self.api.issue["body"] = body(requires_human_approval=True)
-        with self.assertRaisesRegex(MetadataError, "human approval is outstanding"):
+    def test_cannot_convert_human_decision_to_developer_assignment(self):
+        self.api.issue["type"] = {"name": "Design Decision"}
+        with self.assertRaisesRegex(MetadataError, "Design Decision is human-owned"):
+            self.sync(replace=True)
+        self.assertEqual(self.api.writes, [])
+
+    def test_receipt_failure_withdraws_ready_then_retries_without_metadata_writes(self):
+        self.api.reject_once = COMMENTS
+        with self.assertRaisesRegex(MetadataError, "503"):
             self.sync()
-        self.assertEqual(self.api.values[3]["single_select_option"], {"name": "Yes"})
-        self.assertEqual(self.api.current_status, "Backlog")
+        self.assertEqual(self.api.current_status, "Blocked")
+        self.assertEqual(self.api.comments, [])
+        self.api.writes.clear()
+        self.sync()
+        self.assertEqual(self.api.writes, [("STATUS", "Ready", None), self.publication_write(self.api)])
+
+    def test_receipt_authored_by_other_actor_fails_readback(self):
+        self.api.receipt_author = "connector[bot]"
+        with self.assertRaisesRegex(MetadataError, "receipt could not be verified"):
+            self.sync()
+        self.assertEqual(self.api.current_status, "Blocked")
 
     def test_open_and_unaccepted_prerequisites_do_not_prevent_publication(self):
         self.api.issues[16] = issue(16, state="open")
@@ -409,19 +448,22 @@ class AssignmentTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-    def event(self, text="/assignment sync", author=OWNER):
-        return {"action": "created", "issue": {"number": 35, "state": "open", "body": body()},
-                "comment": {"body": text, "user": {"login": author}, "author_association": "OWNER"}}
+    def event(self, text="/assignment sync-v2", author=OWNER):
+        return {"action": "created", "issue": {"number": 35, "state": "open", "body": body(), "title": TITLE},
+                "comment": {"body": text, "user": {"login": author}, "author_association": "OWNER",
+                            "created_at": COMMAND_TIME}}
 
     def test_exact_owner_commands_only(self):
         for text, author in (
-            ("/assignment sync", "connector[bot]"), ("/assignment sync #34", OWNER),
-            ("/assignment sync --replace\nMore text", OWNER), ("/status Ready", OWNER),
+            ("/assignment sync-v2", "connector[bot]"), ("/assignment sync-v2 #34", OWNER),
+            ("/assignment sync-v2 --replace\nMore text", OWNER), ("/status Ready", OWNER),
+            ("/assignment sync", OWNER),
         ):
             self.assertIsNone(status.assignment_command("issue_comment", self.event(text, author), OWNER))
-        for text, replace in (("/assignment sync", False), ("/assignment sync --replace", True)):
+        for text, replace in (("/assignment sync-v2", False), ("/assignment sync-v2 --replace", True)):
             event = self.event(text)
-            self.assertEqual(status.assignment_command("issue_comment", event, OWNER), (35, body(), replace))
+            self.assertEqual(status.assignment_command("issue_comment", event, OWNER),
+                             (35, body(), TITLE, COMMAND_TIME, replace))
             event["issue"]["pull_request"] = {}
             self.assertIsNone(status.assignment_command("issue_comment", event, OWNER))
         event = self.event()
@@ -445,7 +487,7 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(status.main(), 0)
                 if author == OWNER:
                     sync.assert_called_once_with(metadata.return_value, project.return_value, 35, body(),
-                                                 replace=False)
+                                                 title=TITLE, commanded_at=COMMAND_TIME, replace=False)
                 else:
                     metadata.assert_not_called()
                     sync.assert_not_called()
@@ -457,7 +499,7 @@ class CommandTests(unittest.TestCase):
             "GITHUB_EVENT_PATH": "event.json", "GITHUB_EVENT_NAME": "issue_comment",
             "GITHUB_RUN_ATTEMPT": "2",
         }
-        event = json.dumps(self.event("/assignment sync --replace"))
+        event = json.dumps(self.event("/assignment sync-v2 --replace"))
         with patch.dict(status.os.environ, env, clear=True), \
                 patch("builtins.open", mock_open(read_data=event)), \
                 patch.object(status, "GitHub"), patch.object(status, "Project"), \
