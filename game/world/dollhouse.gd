@@ -11,7 +11,9 @@ const NO_ROOM := &""
 const SELECTION_COLOR := Color("#887c61")
 const PARTICIPANT_PICK_LAYER := 1 << 8
 const PARTICIPANT_OCCUPANCY_LAYER := 1 << 9
-const SHARED_CELL_SPACING := 0.58
+const SHARED_CELL_SPACING := 0.68
+const PASSING_LANE_OFFSET := 0.36
+const IDENTITY_ROW_HEIGHT := 0.44
 const SOUND_DISPLAY_SECONDS := 1.0
 const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
@@ -276,6 +278,7 @@ func show_contestants(observed: Array[Dictionary], previous: Array[Dictionary],
 		old_entries[entry.contestant_id] = entry
 	var previous_offsets := _shared_cell_offsets(previous)
 	var offsets := _shared_cell_offsets(observed)
+	var room_steps := {}
 	_participant_motion.clear()
 	for entry: Dictionary in observed:
 		var id: StringName = entry.contestant_id
@@ -309,7 +312,10 @@ func show_contestants(observed: Array[Dictionary], previous: Array[Dictionary],
 			"yaw": to_yaw,
 			"step_side": 1.0 if entry.tick % 2 == 0 else -1.0,
 			"pickable": true,
+			"passing_lane": Vector3.ZERO,
 		}
+		if travelling and from_cell.y == cell.y and old.location.room_id == entry.location.room_id:
+			room_steps.get_or_add([from_cell, cell], []).append(marker)
 		# The marker and the placement obstruction stay on the latest observed
 		# cell; only the figure and its pointer target move between samples.
 		marker.set_meta(&"cell", cell)
@@ -319,6 +325,14 @@ func show_contestants(observed: Array[Dictionary], previous: Array[Dictionary],
 		var figure: ParticipantFigure = body.get_node("Figure")
 		var old_pose := old if continuous or (consecutive and seat_changed) else entry
 		figure.set_actions(old_pose, entry, _seat_height(old_pose), _seat_height(entry))
+
+	for edge: Array in room_steps:
+		if room_steps.has([edge[1], edge[0]]):
+			# Opposite directions take opposite sides of the same walkable
+			# strip. No lane is added at a doorway, stair, or unobserved step.
+			var lane := Vector3.UP.cross(Vector3(edge[1] - edge[0])) * PASSING_LANE_OFFSET
+			for marker: Node3D in room_steps[edge]:
+				_participant_motion[marker].passing_lane = lane
 
 	for id: StringName in missing:
 		var marker: Node3D = _contestant_markers[id]
@@ -331,14 +345,18 @@ func _shared_cell_offsets(observed: Array[Dictionary]) -> Dictionary[StringName,
 	var counts: Dictionary[Vector3i, int] = {}
 	var ranks: Dictionary[Vector3i, int] = {}
 	var offsets: Dictionary[StringName, float] = {}
+	var cells: Dictionary[StringName, Vector3i] = {}
 	for entry: Dictionary in observed:
 		var cell: Vector3i = entry.location.cell
 		counts[cell] = counts.get(cell, 0) + 1
-	for entry: Dictionary in observed:
-		var cell: Vector3i = entry.location.cell
+		cells[entry.contestant_id] = cell
+	var ids := cells.keys()
+	ids.sort()
+	for id: StringName in ids:
+		var cell := cells[id]
 		var rank: int = ranks.get(cell, 0)
 		ranks[cell] = rank + 1
-		offsets[entry.contestant_id] = (rank - (counts[cell] - 1) / 2.0) * SHARED_CELL_SPACING
+		offsets[id] = (rank - (counts[cell] - 1) / 2.0) * SHARED_CELL_SPACING
 	return offsets
 
 
@@ -391,7 +409,10 @@ func update_participant_motion(progress: float) -> void:
 			stride = sin(3.0 * PI * progress) * 0.10 * float(motion.step_side)
 		motion.pickable = not motion.stairs and (not motion.doorway or progress >= 0.5)
 		var body: StaticBody3D = marker.get_node("PickBody")
-		body.position = position - marker.position + _camera.transform.basis.x * (shift * body_spread)
+		var lane: Vector3 = motion.passing_lane
+		var lane_weight := sin(PI * progress)
+		body.position = position - marker.position + _camera.transform.basis.x * (shift * body_spread) \
+				+ lane * lane_weight
 		body.rotation.y = lerp_angle(motion.from_yaw, motion.yaw, blend)
 		var figure: ParticipantFigure = body.get_node("Figure")
 		var visual_room: StringName = motion.from_room if motion.doorway and progress < 0.5 \
@@ -402,7 +423,10 @@ func update_participant_motion(progress: float) -> void:
 		collider.shape.size = figure.pick_size * ADULT_SCALE
 		collider.position = figure.pick_center * ADULT_SCALE
 		var label: Label3D = marker.get_node("Identity")
-		label.position = body.position + Vector3.UP * (2.16 + 0.31 * smoothstep(0.0, 0.29, shift))
+		var label_row := maxf(0.0, shift / (SHARED_CELL_SPACING * 0.5))
+		if lane.dot(_camera.transform.basis.y) > 0.0:
+			label_row += lane_weight
+		label.position = body.position + Vector3.UP * (2.16 + IDENTITY_ROW_HEIGHT * label_row)
 		_show_marker(marker)
 
 

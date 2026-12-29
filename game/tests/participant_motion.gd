@@ -19,6 +19,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await _check_live_motion()
 	await _check_shared_edge()
+	await _check_swap_and_stationary()
 	_check_boundaries()
 	_check_checkpoint()
 	var baseline := _replay(Main.Scheduler.Speed.NORMAL, 1.0, false)
@@ -31,7 +32,7 @@ func _run() -> void:
 		_check(_replay(speed, rate, true) == baseline,
 				"catch-up at rate %s matches the mid-walk picture and later camera and history" % rate)
 	if _failures == 0:
-		print("PASS: continuous walking, turns and gestures; exact pause and speed changes; legal camera endpoints, shared-edge picking and catch-up")
+		print("PASS: continuous motion; exact pause and catch-up; legal camera endpoints; shared-edge, swap and stationary picking")
 	quit(int(_failures > 0))
 
 
@@ -144,6 +145,94 @@ func _check_shared_edge() -> void:
 				"shared-edge presentation keeps %s's occupancy at the observed endpoint" % names[id])
 	await _capture("shared-edge")
 	main.free()
+
+
+func _check_swap_and_stationary() -> void:
+	var main := _start()
+	main.get_node("HouseHUD/TimeControls/Pause").button_pressed = true
+	var world: World = main.get_node("Dollhouse")
+	var parlor := Projector.new([&"parlor"], [])
+	var names: Dictionary[StringName, String] = {&"leena_rao": "Leena Rao", &"owen_price": "Owen Price"}
+	var first := Vector3i(-4, 0, 0)
+	for edge: Vector3i in [Vector3i.RIGHT, Vector3i.BACK]:
+		var second := first + edge
+		_check(House.can_step(first, second), "swap fixture uses an actual walkable Parlor edge")
+		var facing := Vector2i(edge.x, edge.z)
+		var actors: Dictionary[StringName, Dictionary] = {
+			&"leena_rao": {"cell": first, "facing": facing},
+			&"owen_price": {"cell": second, "facing": -facing},
+		}
+		var previous: Array[Dictionary] = parlor._project_cameras(1, actors).contestants
+		actors[&"leena_rao"].cell = second
+		actors[&"owen_price"].cell = first
+		for actor: Dictionary in actors.values():
+			actor.last_move_tick = 2
+		var observed: Array[Dictionary] = parlor._project_cameras(2, actors).contestants
+		world.show_contestants(observed, previous, names)
+		for phase: float in [0.0, 0.5, 1.0]:
+			world.update_participant_motion(phase)
+			for i in names.size():
+				var marker: Node3D = world._contestant_markers[names.keys()[i]]
+				var start := world._cell_center(previous[i].location.cell)
+				var finish := world._cell_center(observed[i].location.cell)
+				var body: StaticBody3D = marker.get_node("PickBody")
+				var offset := body.global_position - start.lerp(finish, phase)
+				_check(is_zero_approx(offset.dot(Vector3(edge))) and is_zero_approx(offset.y)
+						and (offset.length() < 0.5 if phase == 0.5 else offset.is_zero_approx()),
+						"swap stays on its floor and within the authorized edge's two cells")
+		world.update_participant_motion(0.5)
+		await _capture("swap-midpoint" if edge == Vector3i.RIGHT else "swap-midpoint-row")
+		await _check_readable_pair(main, observed, "halfway through a swap")
+
+	var stationary: Dictionary[StringName, Dictionary] = {
+		&"leena_rao": {"cell": first},
+		&"owen_price": {"cell": first},
+	}
+	var previous: Array[Dictionary] = parlor._project_cameras(3, stationary).contestants
+	var observed: Array[Dictionary] = parlor._project_cameras(4, stationary).contestants
+	world.show_contestants(observed, previous, names)
+	world.update_participant_motion(0.5)
+	await _capture("shared-stationary")
+	await _check_readable_pair(main, observed, "while sharing a stationary cell")
+	var picture := _picture(world)
+	observed.reverse()
+	previous.reverse()
+	world.show_contestants(observed, previous, names)
+	world.update_participant_motion(0.5)
+	_check(_picture(world) == picture, "stationary separation is independent of observation order")
+	main.free()
+
+
+func _check_readable_pair(main: Main, observed: Array[Dictionary], situation: String) -> void:
+	var world: World = main.get_node("Dollhouse")
+	await physics_frame
+	await physics_frame
+	var label_points: Array[Vector2] = []
+	for entry: Dictionary in observed:
+		var marker: Node3D = world._contestant_markers[entry.contestant_id]
+		var body: StaticBody3D = marker.get_node("PickBody")
+		var shape: CollisionShape3D = body.get_node("Shape")
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = world.screen_anchor(shape.global_position)
+		root.push_input(click, true)
+		await physics_frame
+		await physics_frame
+		_check(main._selected_contestant == entry.contestant_id and main._selected_room == &"parlor",
+				"%s independently picks its own body and room %s" % [entry.contestant_id, situation])
+		main._dismiss_context()
+		var label: Label3D = marker.get_node("Identity")
+		label_points.append(world.screen_anchor(label.global_position))
+		var occupancy: StaticBody3D = marker.get_node("Occupancy")
+		_check(occupancy.global_position.is_equal_approx(
+				world._cell_center(entry.location.cell) + Vector3.UP * 0.25)
+				and occupancy.collision_layer == World.PARTICIPANT_OCCUPANCY_LAYER,
+				"placement obstruction stays at the observed cell " + situation)
+	var camera := world.get_node("Camera3D") as Camera3D
+	var units_per_pixel := camera.size / root.get_visible_rect().size.y
+	_check(absf(label_points[0].y - label_points[1].y) * units_per_pixel >= 0.26,
+			"identity labels occupy separate rows " + situation)
 
 
 func _check_boundaries() -> void:
