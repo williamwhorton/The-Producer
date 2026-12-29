@@ -66,6 +66,7 @@ func _preview_exchange(scene: PackedScene, miss_first: bool) -> int:
 	for tick in range(1, 81):
 		main._process(STEP)
 		if tick == 1:
+			main._process(STEP * 0.5)
 			_check(mara.pose == &"turns_toward_sound" and daniel.pose != &"turns_toward_sound",
 					"only the witness physically turns, even when the camera's room mic misses the ring")
 			if not miss_first:
@@ -196,6 +197,7 @@ func _quiet_check_in(scene: PackedScene) -> void:
 		var remaining: int = rest.get("remaining", 0)
 		main._process(STEP)
 		if tick == 81:
+			main._process(STEP * 0.5)
 			_check(mara.pose in [&"standing_rest", &"seated_rest"] and not mara._book.visible
 					and daniel.pose == &"reading" and daniel._book.visible,
 					"quiet occupation shows rest and a visible book only for the reader")

@@ -116,7 +116,7 @@ The replay drives the controls and clock
 programmatically, with viewport mouse events for figure picks. Physical mouse
 operation and audible playback were not assessed.
 
-### Participant presentation (#182)
+### Participant presentation (#182, #235)
 
 This provisional style uses angular, flat-colored miniatures that share the
 house's lighting. A lowered posture indicates resting; a light open book and
@@ -125,7 +125,11 @@ step just taken. A speaking gesture appears only on a visible participant who
 actually speaks. A turn or raised hands is observable evidence, with no mood,
 intention, or cause label. Select a figure's body to open its context and dossier.
 Figures sharing a cell are drawn side by side for selection; their actual room
-and cell are unchanged.
+and cell are unchanged. During same-room travel, click the visible body. At a
+doorway, the figure becomes selectable on reaching the destination side, so a
+click cannot tune the mic to a room the picture hasn't entered. During a stair
+flight the figure does not take room clicks. Doll placement still checks the
+latest observed occupancy, independently of the visible figure.
 
 - Seed **47**, no equipment: at about **09:04**, Mara rests while Daniel reads
   in the Parlor. With **Mic · Parlor**, observe their book exchange at 09:05–09:06.
@@ -140,11 +144,21 @@ and cell are unchanged.
 - Seed **22**, no equipment: Daniel heads upstairs around **08:47** and reads
   there around **08:56**. Change floors without retuning the mic.
 
-Representative poses update on simulation ticks. Fast playback or occlusion
-can hide a brief pose, and the grid can allow a figure to intersect a small
-fixture. There is no facial or eye tracking, lip reading, continuous gait, or
-display of a carried book between pickup and reading. The resting pose does
-not distinguish daytime rest from voluntary rest at night.
+The camera interpolates the last executed step over the next tick interval
+(0.5 seconds at Normal), using only consecutive authorized observations and
+legal walking edges or the authored stair flight. Gait and turns follow that
+same playback clock and stop in place on pause. The upper cutaway shows the
+figure only on its exposed part of the flight. Missing coverage removes the
+figure immediately. Catch-up displays only the newest segment, so a slow
+frame or fast playback can skip brief poses; the camera does not queue old
+motion, dialogue, or actions.
+
+Changes of gesture and occupation blend into the next pose. Seat transfers
+keep discrete chair/floor support at the observed tick while the upper body
+blends; there is no sit-down or stand-up footwork through the chair. The
+provisional gait does not lock feet to individual treads. There is no facial
+or eye tracking, lip reading, or carried-book display between pickup and
+reading. Daytime and nighttime rest use the same poses.
 
 **Asset manifest entry for [#55](https://github.com/williamwhorton/The-Producer/issues/55):**
 The bodies, clothing and book are original project placeholders authored for

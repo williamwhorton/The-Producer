@@ -50,6 +50,7 @@ func _run() -> void:
 			and runtime._actors[A].cell == approach, "reaction releases the chair at the walkable approach")
 	_check_standing(B, approach)
 	_tick()
+	_main._process(_main._scenario.timing.normal_tick_usec / 2_000_000.0)
 	await _capture("parlor-interrupted", approach)
 	# The next ordinary decision can use the released seat.
 	runtime._actors[B].ordinary.remaining = 1

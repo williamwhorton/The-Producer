@@ -1,6 +1,19 @@
 extends Node3D
 ## Replaceable Rowan House miniatures. Local +Z is forward.
 
+class Pose:
+	var name: StringName
+	var seated: bool
+	var hip: float
+	var lean := 0.0
+	var bow := 0.0
+	var feet := Vector2.ZERO
+	var left: Vector3
+	var right: Vector3
+	var book_visible: bool
+
+var _from: Pose
+var _to: Pose
 var _torso: MeshInstance3D
 var _head: Node3D
 var _book: Node3D
@@ -14,6 +27,7 @@ var _stature: float
 var _materials: Dictionary[StandardMaterial3D, Color] = {}
 var _meshes: Array[MeshInstance3D] = []
 var _highlight: Material
+var _dimmed := false
 var pose: StringName
 var pick_size: Vector3
 var pick_center: Vector3
@@ -59,71 +73,91 @@ func _init(id: StringName) -> void:
 		var page := _box(_book, Vector3(side * 0.061, 0.022, 0),
 				Vector3(0.114, 0.02, 0.148), Color("#f1dfb4"))
 		page.rotation.z = side * 0.12
-	set_pose(&"stationary", &"", false)
+	var neutral := {"activity": &"stationary"}
+	set_actions(neutral, neutral, 0.0, 0.0)
+	animate(1.0, 0.0)
 
 
-func set_pose(activity: StringName, gesture: StringName, left_step: bool, seat_height := 0.0) -> void:
-	var seated := seat_height > 0.0
-	pose = activity
-	var hip := 0.43 * _stature
-	var lean := 0.0
-	var bow := 0.0
-	var feet := Vector2.ZERO
-	var book_visible := gesture == &"picks_up_book" or (activity == &"reading" and gesture == &"")
-	var book_offset := Vector3(0, -0.007, 0.244)
-	var left := Vector3(-_shoulder - 0.049, -0.15, 0.02)
-	var right := Vector3(_shoulder + 0.049, -0.15, 0.02)
+func set_actions(previous: Dictionary, current: Dictionary,
+		previous_seat_height: float, seat_height: float) -> void:
+	_from = _action_pose(previous, previous_seat_height)
+	_to = _action_pose(current, seat_height)
+	pose = _to.name
+
+
+func _action_pose(action: Dictionary, seat_height: float) -> Pose:
+	var activity: StringName = action.activity
+	var gesture: StringName = action.get("gesture", &"")
+	var sample := Pose.new()
+	sample.seated = seat_height > 0.0
+	sample.name = activity
+	sample.hip = 0.43 * _stature
+	sample.book_visible = gesture == &"picks_up_book" or (activity == &"reading" and gesture == &"")
+	sample.left = Vector3(-_shoulder - 0.049, -0.15, 0.02)
+	sample.right = Vector3(_shoulder + 0.049, -0.15, 0.02)
 	if activity == &"moving":
-		var stride := 0.17 if left_step else -0.17
-		feet = Vector2(stride, -stride)
-		left.z = -stride
-		right.z = stride
-		lean = 0.075
-	if seated:
-		pose = &"seated_rest"
-		hip = seat_height + 0.045
-		feet = Vector2(0.295, 0.285)
-		lean = -0.07
-		bow = 0.12
-		left = Vector3(-0.14, -0.105, 0.17)
-		right = Vector3(0.14, -0.105, 0.17)
+		sample.lean = 0.075
+	if sample.seated:
+		sample.name = &"seated_rest"
+		sample.hip = seat_height + 0.045
+		sample.feet = Vector2(0.295, 0.285)
+		sample.lean = -0.07
+		sample.bow = 0.12
+		sample.left = Vector3(-0.14, -0.105, 0.17)
+		sample.right = Vector3(0.14, -0.105, 0.17)
 	elif activity == &"resting":
-		pose = &"standing_rest"
-		feet = Vector2(0.05, -0.02)
-		lean = -0.04
-		bow = 0.12
+		sample.name = &"standing_rest"
+		sample.feet = Vector2(0.05, -0.02)
+		sample.lean = -0.04
+		sample.bow = 0.12
 	if gesture != &"":
-		pose = gesture
-	match pose:
+		sample.name = gesture
+	match sample.name:
 		&"reading":
-			lean = 0.09
-			bow = 0.52
-			left = Vector3(-0.117, -0.035, 0.23)
-			right = Vector3(0.117, -0.035, 0.23)
+			sample.lean = 0.09
+			sample.bow = 0.52
+			sample.left = Vector3(-0.117, -0.035, 0.23)
+			sample.right = Vector3(0.117, -0.035, 0.23)
 		&"picks_up_book":
-			lean = 0.26
-			bow = 0.28
-			left = Vector3(-0.117, 0.09, 0.30)
-			right = Vector3(0.117, 0.09, 0.30)
-			book_offset = Vector3(0, 0.12, 0.32)
+			sample.lean = 0.26
+			sample.bow = 0.28
+			sample.left = Vector3(-0.117, 0.09, 0.30)
+			sample.right = Vector3(0.117, 0.09, 0.30)
 		&"speaking":
-			right = Vector3(_shoulder + 0.20, 0.072, 0.17)
-			bow = -0.06
+			sample.right = Vector3(_shoulder + 0.20, 0.072, 0.17)
+			sample.bow = -0.06
 		&"turns_toward_sound":
-			lean = -0.07
-			bow = -0.24
-			left = Vector3(-_shoulder - 0.12, -0.05, 0.08)
-			right = Vector3(_shoulder + 0.12, -0.05, 0.08)
+			sample.lean = -0.07
+			sample.bow = -0.24
+			sample.left = Vector3(-_shoulder - 0.12, -0.05, 0.08)
+			sample.right = Vector3(_shoulder + 0.12, -0.05, 0.08)
 		&"raises_hands":
-			left = Vector3(-0.22, 0.28, 0.16)
-			right = Vector3(0.22, 0.28, 0.16)
+			sample.left = Vector3(-0.22, 0.28, 0.16)
+			sample.right = Vector3(0.22, 0.28, 0.16)
 		&"fans_self":
-			right = Vector3(0.14, 0.22, 0.25)
-			bow = -0.16
+			sample.right = Vector3(0.14, 0.22, 0.25)
+			sample.bow = -0.16
 		&"rubs_arms":
-			left = Vector3(0.09, 0.04, 0.15)
-			right = Vector3(-0.09, 0.03, 0.19)
-			bow = 0.18
+			sample.left = Vector3(0.09, 0.04, 0.15)
+			sample.right = Vector3(-0.09, 0.03, 0.19)
+			sample.bow = 0.18
+	return sample
+
+
+func animate(blend: float, stride: float, grade := 0.0) -> void:
+	var hip := _to.hip
+	var lean := lerpf(_from.lean, _to.lean, blend)
+	var bow := lerpf(_from.bow, _to.bow, blend)
+	# Use the actual support at this tick: the hips and legs must stay on
+	# the occupied cushion or the walkable floor, even during a gesture.
+	var feet := _to.feet
+	if _from.seated == _to.seated:
+		feet = _from.feet.lerp(_to.feet, blend)
+	feet += Vector2(stride, -stride)
+	var left := _from.left.lerp(_to.left, blend)
+	var right := _from.right.lerp(_to.right, blend)
+	left.z -= stride * 0.65
+	right.z += stride * 0.65
 	_torso.position = Vector3(0, hip + 0.125, lean * 0.4)
 	_torso.rotation.x = lean
 	_head.position = Vector3(0, hip + 0.36, lean)
@@ -133,15 +167,17 @@ func set_pose(activity: StringName, gesture: StringName, left_step: bool, seat_h
 		var shoulder := Vector3(side * (_shoulder + 0.036), hip + 0.22, lean * 0.6)
 		_hands[i].position = _torso.position + (left if i == 0 else right)
 		_segment(_arms[i], shoulder, _hands[i].position)
-		_boots[i].position = Vector3(side * 0.077, 0.038, feet[i] + 0.039)
+		var lift := maxf(stride if i == 0 else -stride, 0.0) * 0.28 + grade * feet[i]
+		_boots[i].position = Vector3(side * 0.077, 0.038 + lift, feet[i] + 0.039)
 		var pelvis := Vector3(side * 0.077, hip, 0)
 		var knee := Vector3(side * 0.077, hip - 0.01, feet[i])
-		_thighs[i].visible = seated
-		if seated:
+		_thighs[i].visible = _to.seated
+		if _to.seated:
 			_segment(_thighs[i], pelvis, knee)
-		_segment(_legs[i], knee if seated else pelvis, Vector3(side * 0.077, 0.07, feet[i]))
-	_book.visible = book_visible
-	_book.position = _torso.position + book_offset
+		_segment(_legs[i], knee if _to.seated else pelvis, Vector3(side * 0.077, 0.07 + lift, feet[i]))
+	_book.visible = _to.book_visible
+	_book.position = _torso.position + (left + right) * 0.5 + Vector3(0, 0.03, 0.02)
+	_book.scale = Vector3.ONE * (1.0 if _from.book_visible else maxf(0.01, blend))
 	_book.rotation.x = -0.45
 	var height := _head.position.y + 0.14
 	pick_size = Vector3(_shoulder * 2 + 0.12, height, 0.32)
@@ -157,6 +193,9 @@ func set_highlight(material: Material) -> void:
 
 
 func set_dimmed(dimmed: bool) -> void:
+	if _dimmed == dimmed:
+		return
+	_dimmed = dimmed
 	for material: StandardMaterial3D in _materials:
 		var color := _materials[material]
 		material.albedo_color = color.darkened(0.35) if dimmed else color

@@ -134,8 +134,9 @@ func _test_live_scene(main: Main) -> Array:
 			if actor.get("gesture") == &"picks_up_book":
 				last_retrieval[id] = tick
 				var body: StaticBody3D = marker.get_node("PickBody")
+				main._process(STEP * maxf(0.0, 0.5 - main._clock.tick_progress()))
 				_check(actor.get("facing") == Vector2i.RIGHT
-						and is_equal_approx(body.rotation.y, PI / 2.0)
+						and is_zero_approx(angle_difference(body.rotation.y, PI / 2.0))
 						and body.get_node("Figure").pose == &"picks_up_book",
 						"the camera figure reaches toward the bookshelf on pickup")
 			if prior.y < cell.y:
@@ -147,22 +148,31 @@ func _test_live_scene(main: Main) -> Array:
 					first_descent = tick
 					print("Seed %d: %s descends at tick %d" % [STAIR_SEED, id, tick])
 			if prior.y != cell.y:
-				_check(marker.visible and world._stair_motion.has(marker)
+				var body: StaticBody3D = marker.get_node("PickBody")
+				_check(world._participant_motion[marker].stairs
 						and marker.get_node("PickBody").collision_layer == 0,
-						"the visible stair animation cannot be picked as a room occupant")
+						"the stair animation cannot be picked as a room occupant")
+				if prior.y > cell.y:
+					main._process(STEP * (0.25 - main._clock.tick_progress()))
+					_check(marker.visible, "descent is visible on the upper cutaway's exposed stairs")
+					await _screenshot("stairs-down")
 				var start: Vector3 = world._cell_center(prior)
 				var landing: Vector3 = world._cell_center(cell)
 				# The straight flight has the same flat approach at either end.
 				var midpoint := start.lerp(landing, 0.5)
 				main._process(STEP * (0.5 - main._clock.tick_progress()))
-				_check(marker.position.is_equal_approx(midpoint),
-						"the marker moves continuously between stair landings")
+				_check(body.global_position.is_equal_approx(midpoint)
+						and marker.position.is_equal_approx(landing) and not marker.visible,
+						"motion stays on the flight and below the upper cutaway, with unchanged occupancy")
 				main._set_paused(true)
 				main._process(STEP)
-				_check(marker.position.is_equal_approx(midpoint),
+				_check(body.global_position.is_equal_approx(midpoint),
 						"pause freezes mid-flight")
 				main._set_paused(false)
-				await _screenshot("stairs-up" if prior.y < cell.y else "stairs-down")
+				if prior.y < cell.y:
+					main._process(STEP * 0.25)
+					_check(marker.visible, "ascent enters the upper cutaway on the exposed stairs")
+					await _screenshot("stairs-up")
 			else:
 				_check(marker.visible == (cell.y == House.UPPER), "other-floor markers are hidden")
 			if first_reading == -1 and actor.location.room_id == READING_ROOM and actor.activity == &"reading":
@@ -171,6 +181,7 @@ func _test_live_scene(main: Main) -> Array:
 				first_reading = tick
 				print("Seed %d: %s picks up at tick %d, ascends at %d and reads upstairs at %d"
 						% [STAIR_SEED, id, last_retrieval[id], ascended[id], tick])
+				main._process(STEP * maxf(0.0, 0.5 - main._clock.tick_progress()))
 				await _screenshot("upstairs-reading")
 			previous[id] = cell
 		if first_descent >= 0:
