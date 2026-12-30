@@ -1,0 +1,111 @@
+[
+  {
+    "id": "rowan-house",
+    "kind": "project-generated",
+    "use": "Both floors: colored floor and wall meshes, cutaways, door frames and thresholds, stairs and rail, furniture and scenery. Includes chairs, sofa, tables, desks, shelves/books, beds, cabinets, appliances and bathroom fixtures. Built from Godot primitives and colored materials at runtime using authored layout data.",
+    "source": "The Producer's Rowan House layout and dollhouse renderer.",
+    "author": "William Whorton is the repository's named licensor and recorded author of the principal #167 implementation commits.",
+    "license": "Repository Noncommercial Source-Available License 1.0, limited to material within its scope.",
+    "redistribution": "Repository terms describe noncommercial redistribution only, with retained notices, identified modifications and same terms for covered material.",
+    "attribution": "The Producer / William Whorton; retain the repository license and applicable notices.",
+    "unknowns": "No separate asset author or external model/texture source identified for the geometry in this group.",
+    "evidence": ["game/world/dollhouse.gd", "game/simulation/house_layout.gd", "game/simulation/rowan-house-plan.md", "https://github.com/williamwhorton/The-Producer/pull/240", "LICENSE.md"]
+  },
+  {
+    "id": "props-and-world-feedback",
+    "kind": "project-generated",
+    "use": "Parlor phone/ringer, thermostats, bulbs and board patches; nightly doll and drop preview; room/target highlights, exit and stair signs, sound callouts, day/night lighting, room dimming, bulb flash and the gray apparition capsule. Includes the opt-in navigation overlay.",
+    "source": "The Producer's dollhouse scene and renderer: flat colors, primitive meshes, Label3D text and light; no imported prop or effect media identified.",
+    "author": "Project contributors; repository history records William Whorton on the related changes.",
+    "license": "Repository Noncommercial Source-Available License 1.0, limited to material within its scope.",
+    "redistribution": "Repository terms describe noncommercial redistribution only, with retained notices, identified modifications and same terms for covered material.",
+    "attribution": "The Producer / William Whorton; retain the repository license and applicable notices. Godot fonts and control defaults are tracked separately.",
+    "unknowns": "No component-level artist or separate source credit found for these placeholders.",
+    "evidence": ["game/world/dollhouse.gd", "game/world/dollhouse.tscn", "game/observation/house_preview.gd", "LICENSE.md"]
+  },
+  {
+    "id": "participant-miniatures",
+    "kind": "project-generated",
+    "use": "Four participant looks using shared box-based geometry, flat-color clothing, head, limbs and open book. Code poses, blends and moves the figures; display name is a world label.",
+    "source": "Original project placeholders generated from Godot primitives; the renderer uses observed endpoints, poses and stair progress.",
+    "author": "The Producer / William Whorton, as credited in the game README.",
+    "license": "Repository Noncommercial Source-Available License 1.0, limited to material within its scope.",
+    "redistribution": "Repository terms describe noncommercial redistribution only, with retained notices, identified modifications and same terms for covered material.",
+    "attribution": "The Producer / William Whorton; retain the repository license and applicable notices.",
+    "unknowns": "No external model, material textures, rig or animation clips identified.",
+    "evidence": ["game/world/participant_figure.gd", "game/world/dollhouse.gd", "game/README.md#participant-presentation-182-235", "https://github.com/williamwhorton/The-Producer/pull/244", "LICENSE.md"]
+  },
+  {
+    "id": "dossier-portraits",
+    "kind": "project-authored",
+    "use": "Four local 96×112 SVG illustrations: test_a is Mara Ellis and test_b is Daniel Shaw in both versions of the briefing; Leena Rao and Owen Price appear in the opt-in four-person scenario.",
+    "source": "Repository SVGs composed of inline flat-color shapes; no external image, font or link dependencies found in their markup.",
+    "author": "William Whorton is the recorded introducing commit author; the SVGs contain no artist metadata.",
+    "license": "No asset-specific notice found. Repository Noncommercial Source-Available License 1.0 states its scope is only original materials the licensor has rights to.",
+    "redistribution": "Repository terms describe conditional noncommercial redistribution for covered material; applicability to each portrait has not been independently confirmed.",
+    "attribution": "Repository notice names William Whorton; no portrait-specific credit is documented.",
+    "unknowns": "Individual illustrator, creation history beyond the introducing commits and any separate source terms are unconfirmed.",
+    "files": ["game/scenarios/portraits/test_a.svg", "game/scenarios/portraits/test_b.svg", "game/scenarios/portraits/leena_rao.svg", "game/scenarios/portraits/owen_price.svg"],
+    "evidence": ["game/scenarios/house_preview.json", "game/scenarios/rowan_house_four.json", "https://github.com/williamwhorton/The-Producer/commit/1a81138c38db8d160795f308b071009dd5ec178d", "https://github.com/williamwhorton/The-Producer/commit/dc3fe62cfdb57a07e3c9359833477d3b1aeda249", "LICENSE.md"]
+  },
+  {
+    "id": "title-and-hud",
+    "kind": "project-authored",
+    "use": "Text title, briefing, dossiers, context and order menus, history, settings, results, captions and floor/playback controls. Project art is scene layout, flat panel styles, colors and text treatments.",
+    "source": "Local UI scenes and scripts using Godot Controls. No separate title logo, bespoke HUD icon sheet or artwork for menus found.",
+    "author": "Project contributors; repository history records William Whorton on the related changes.",
+    "license": "Repository Noncommercial Source-Available License 1.0, limited to material within its scope.",
+    "redistribution": "Repository terms describe noncommercial redistribution only, with retained notices, identified modifications and same terms for covered material.",
+    "attribution": "The Producer / William Whorton; retain the repository license and applicable notices.",
+    "unknowns": "No separate UI artwork credit found. Checkboxes and dropdown arrows inherit Godot defaults, tracked separately.",
+    "evidence": ["game/ui/main_menu.tscn", "game/ui/main_menu.gd", "game/ui/house_hud.tscn", "game/ui/house_hud.gd", "LICENSE.md"]
+  },
+  {
+    "id": "godot-control-art",
+    "kind": "engine-built-in",
+    "use": "Default themed controls and glyphs such as checkbox marks and dropdown arrows.",
+    "source": "Godot 4.7.2 default theme and its embedded icon sources; the game overrides selected styles, sizes and colors.",
+    "author": "Godot Engine contributors; see the upstream source headers and copyright register.",
+    "license": "Godot's engine-level MIT/Expat notice is documented upstream, with separate notices for exceptions.",
+    "redistribution": "The engine license documents its copyright and permission notice retention condition; consult the exact build's notices for distribution.",
+    "attribution": "Use the corresponding upstream engine copyright and license notices when packaging.",
+    "unknowns": "No individual control-icon design credit identified. This entry does not inventory unrelated editor icons.",
+    "evidence": ["game/project.godot", "game/ui/main_menu.tscn", "game/ui/house_hud.tscn", "https://github.com/godotengine/godot/blob/4.7.2-stable/scene/theme/default_theme.cpp", "https://github.com/godotengine/godot/blob/4.7.2-stable/COPYRIGHT.txt"]
+  },
+  {
+    "id": "default-type",
+    "kind": "external",
+    "use": "Default menu/HUD and in-world label type via Godot, with project font-size and color overrides. No standalone project font files or configured custom font found.",
+    "source": "Open Sans SemiBold bundled by Godot 4.7.2 (engine default-theme source; upstream Open Sans revision bd7e37632246368c60fdcbd374dbf9bad11969b6 in the engine's thirdparty README).",
+    "author": "The Open Sans Project Authors (copyright 2020 in Godot's notice).",
+    "license": "SIL Open Font License 1.1, as documented in the engine's third-party register.",
+    "redistribution": "The OFL text allows software bundling with the font copyright and license retained, restricts selling the font by itself and sets conditions on modifications including reserved names.",
+    "attribution": "Retain the upstream copyright and OFL notice for the font.",
+    "unknowns": "Per-glyph fallback was not measured. Additional fonts can depend on the engine build and host; audit actual fallback/locale coverage and bundled notices for any release.",
+    "evidence": ["game/project.godot", "game/world/dollhouse.gd", "game/ui/house_hud.tscn", "https://github.com/godotengine/godot/blob/4.7.2-stable/scene/theme/default_theme.cpp#L1398-L1436", "https://github.com/godotengine/godot/blob/4.7.2-stable/thirdparty/README.md#fonts", "https://github.com/godotengine/godot/blob/4.7.2-stable/COPYRIGHT.txt"]
+  },
+  {
+    "id": "application-icon",
+    "kind": "engine-built-in",
+    "use": "Window/application icon may fall back to Godot on supported desktops; there is no custom project icon configured. This is separate from in-game UI glyphs.",
+    "source": "Godot 4.7.2 default app_icon.png fallback; OS and bundle can affect presentation.",
+    "author": "Exact embedded icon's file-specific credit unverified. The separately documented Godot logo credits Andrea Calabró.",
+    "license": "Godot's published logo is CC BY 4.0; the exact license correspondence for the embedded icon has not been independently confirmed.",
+    "redistribution": "Unknown for the specific embedded icon in the selected release packaging; check the actual export and upstream icon/branding notices.",
+    "attribution": "No project icon credit. See upstream logo notice for published Godot logos.",
+    "unknowns": "Exact platform display and release packaging are unverified; no decision on using an engine icon as game branding.",
+    "evidence": ["game/project.godot", "game/export_presets.cfg", "https://github.com/godotengine/godot/blob/4.7.2-stable/main/main.cpp#L4791-L4837", "https://github.com/godotengine/godot/blob/4.7.2-stable/main/SCsub", "https://github.com/godotengine/godot/blob/4.7.2-stable/misc/logo/LICENSE.txt"]
+  },
+  {
+    "id": "mic-effects",
+    "kind": "project-generated",
+    "use": "Disconnected telephone ring (0.48 s), bulb pop (0.08 s, shared by sharp pop), knock (0.22 s) and floorboard creak (0.31 s). These are all four current audio streams.",
+    "source": "EffectSounds uses tones and seeded noise to generate short mono 22.05 kHz, 16-bit AudioStreamWAV data at runtime; no samples or audio import settings.",
+    "author": "William Whorton is the recorded introducing commit author; source labels the effects original placeholders.",
+    "license": "Repository Noncommercial Source-Available License 1.0, limited to material within its scope.",
+    "redistribution": "Repository terms describe noncommercial redistribution only, with retained notices, identified modifications and same terms for covered material.",
+    "attribution": "The Producer / William Whorton; retain the repository license and applicable notices.",
+    "unknowns": "No external recordings or distinct sound-designer credits identified.",
+    "evidence": ["game/world/effect_sounds.gd", "game/world/dollhouse.gd", "game/world/dollhouse.tscn", "https://github.com/williamwhorton/The-Producer/commit/f441a3785193b8a170d3a4f14e7e4e8bf88154d0", "LICENSE.md"]
+  }
+]

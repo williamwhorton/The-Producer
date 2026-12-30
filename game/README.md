@@ -7,6 +7,9 @@ The [approved prototype-first roadmap](../docs/roadmap.md) defers MVP scope
 (#20). The projects under `spikes/` are experiments, not dependencies or
 production content. The playable prototype uses the authored two-floor Rowan House.
 
+See the [asset inventory and sourcing checks](../docs/asset-provenance.md)
+for the prototype's graphics, typography, audio and provenance records.
+
 ## Launch and inspect
 
 Use the pinned **Godot `4.7.2.stable.official.ed1daf0bf`** executable on Bazzite
@@ -160,14 +163,9 @@ provisional gait does not lock feet to individual treads. There is no facial
 or eye tracking, lip reading, or carried-book display between pickup and
 reading. Daytime and nighttime rest use the same poses.
 
-**Asset manifest entry for [#55](https://github.com/williamwhorton/The-Producer/issues/55):**
-The bodies, clothing and book are original project placeholders authored for
-The Producer in [`world/participant_figure.gd`](world/participant_figure.gd)
-from Godot primitives, with no third-party model, texture, animation or audio
-source. Credit The Producer / William Whorton; the
-[repository license](../LICENSE.md) permits noncommercial redistribution
-under its notice and modification terms. Retention for release and final style
-remain subject to #55 and #22.
+The bodies, clothing and book are original The Producer / William Whorton
+placeholders built from Godot primitives. See `participant-miniatures` in the
+[asset manifest](../docs/asset-manifest.json) for provenance and terms.
 
 ### Skirmish preparation (#149)
 
