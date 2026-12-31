@@ -18,6 +18,11 @@ const SOUND_DISPLAY_SECONDS := 1.0
 const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
 const FLOOR_HEIGHT := 3.3
+const INSPECTION_SIZE := 4.5
+const ZOOM_STEP := 1.1
+# Logical pixels reserved by the compact HouseHUD control strips.
+const CONTROL_STRIP := 48.0
+const NIGHTLY_STRIP := 104.0
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
 const STAIR_START := 0.1
 const STAIR_END := 0.9 # Both landings have half a cell beyond their centers.
@@ -37,6 +42,10 @@ const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
 var _displayed_floor := 0
+var _overview_meshes: Dictionary[int, Array] = {}
+var _overview_size: float
+var _at_overview := true
+var _top_strip := CONTROL_STRIP
 var _participant_motion: Dictionary[Node3D, Dictionary] = {}
 var _stairs: Array
 var _room_materials: Dictionary[StringName, Dictionary] = {}
@@ -67,7 +76,6 @@ var _portable_shape := BoxShape3D.new()
 var context_selection_enabled := true
 
 @onready var _camera: Camera3D = $Camera3D
-@onready var _initial_camera_size: float = _camera.size
 @onready var _sound_labels := {
 	&"telephone_ring": $RingCue, &"bulb_pop": $PopCue,
 }
@@ -79,6 +87,8 @@ var context_selection_enabled := true
 
 func _ready() -> void:
 	_camera.look_at(Vector3(0.5, 0.25, -1.8))
+	_overview_size = _camera.size
+	get_viewport().size_changed.connect(_update_overview)
 	_selection_material.albedo_color = SELECTION_COLOR
 	_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -138,6 +148,8 @@ func show_plan(plan: Dictionary) -> void:
 	_furnish(plan.obstacles, plan.rooms)
 	if not plan.example_route.is_empty():
 		_draw_route(plan.example_route)
+	for level: int in _floor_views:
+		_overview_meshes[level] = _floor_views[level].find_children("*", "MeshInstance3D", true, false)
 	show_floor(_displayed_floor)
 
 
@@ -148,6 +160,7 @@ func show_floor(floor: int) -> void:
 		_flash_time_left = 0.0
 	_camera.position.y += (floor - _displayed_floor) * FLOOR_HEIGHT
 	_displayed_floor = floor
+	_update_overview()
 	for level: int in _floor_views:
 		_floor_views[level].visible = level == floor
 	for marker: Node3D in _contestant_markers.values():
@@ -155,6 +168,51 @@ func show_floor(floor: int) -> void:
 	_show_effects_on_floor()
 	if _portable_preview != null:
 		_portable_preview.visible = _portable_preview_floor == floor
+
+
+func reset_overview() -> void:
+	_at_overview = true
+	_update_overview()
+
+
+func set_nightly_view(active: bool) -> void:
+	_top_strip = NIGHTLY_STRIP if active else CONTROL_STRIP
+	_update_overview()
+
+
+func _update_overview() -> void:
+	var meshes: Array = _overview_meshes.get(_displayed_floor, [])
+	if meshes.is_empty():
+		return
+	var viewport := get_viewport().get_visible_rect().size
+	var fit := _house_view().grow_individual(-16.0, -8.0, -16.0, -8.0)
+	if fit.size.x <= 0.0 or fit.size.y <= 0.0:
+		return
+
+	# Fit the authored cutaway in camera-plane units. Live markers, effects and
+	# drag previews never get a vote in framing or change the view as they move.
+	var axes := _camera.global_basis
+	var low := Vector2(INF, INF)
+	var high := -low
+	for visual: MeshInstance3D in meshes:
+		var box := visual.get_aabb()
+		for corner in 8:
+			var point := visual.global_transform * box.get_endpoint(corner)
+			var projected := Vector2(axes.x.dot(point), -axes.y.dot(point))
+			low = low.min(projected)
+			high = high.max(projected)
+	var bounds := Rect2(low, high - low)
+	_overview_size = maxf(bounds.size.x / fit.size.x, bounds.size.y / fit.size.y) * viewport.y
+	if _at_overview:
+		_camera.size = _overview_size
+		var current := Vector2(axes.x.dot(_camera.global_position), -axes.y.dot(_camera.global_position))
+		var shift := bounds.get_center() - current \
+				- (fit.get_center() - viewport / 2.0) * _overview_size / viewport.y
+		_camera.global_position += axes.x * shift.x - axes.y * shift.y
+
+
+func _house_view() -> Rect2:
+	return get_viewport().get_visible_rect().grow_individual(0.0, -_top_strip, 0.0, -CONTROL_STRIP)
 
 
 func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
@@ -593,7 +651,7 @@ func _input(event: InputEvent) -> void:
 			_release_point = event.position
 		elif event is InputEventMouseButton and event.pressed \
 				and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			_zoom(event.button_index)
+			_zoom(event.button_index, event.position)
 			get_viewport().set_input_as_handled()
 			return
 		elif event is InputEventKey and event.pressed and not event.echo \
@@ -638,21 +696,30 @@ func _unhandled_input(event: InputEvent) -> void:
 				_click_position = event.position
 				_pending_click = true
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-				_zoom(event.button_index)
+				_zoom(event.button_index, event.position)
 			_:
 				return
 		get_viewport().set_input_as_handled()
 
 
 func _pan(relative: Vector2) -> void:
+	_at_overview = false
 	var units_per_pixel := _camera.size / get_viewport().get_visible_rect().size.y
 	var axes := _camera.transform.basis
 	_camera.position += (axes.y * relative.y - axes.x * relative.x) * units_per_pixel
 
 
-func _zoom(button: MouseButton) -> void:
-	var factor := 1.1 if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.1
-	_camera.size = clampf(_camera.size / factor, _initial_camera_size / 1.8, _initial_camera_size / 0.55)
+func _zoom(button: MouseButton, point := Vector2.INF) -> void:
+	var factor := ZOOM_STEP if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / ZOOM_STEP
+	var next_size := clampf(_camera.size / factor, minf(INSPECTION_SIZE, _overview_size), _overview_size)
+	if is_equal_approx(next_size, _camera.size):
+		return
+	if point == Vector2.INF:
+		point = get_viewport().get_visible_rect().get_center()
+	var anchor := _camera.project_ray_origin(point)
+	_camera.size = next_size
+	_camera.global_position += anchor - _camera.project_ray_origin(point)
+	_at_overview = false
 
 
 func _physics_process(_delta: float) -> void:
@@ -703,6 +770,8 @@ func _physics_process(_delta: float) -> void:
 
 
 func _pick(point: Vector2, include_participants := true) -> Dictionary:
+	if not _house_view().has_point(point):
+		return {}
 	var origin := _camera.project_ray_origin(point)
 	var direction := _camera.project_ray_normal(point)
 	var mask := (1 << _displayed_floor) | (PARTICIPANT_PICK_LAYER if include_participants else 0)

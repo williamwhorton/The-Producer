@@ -71,19 +71,38 @@ func _run() -> void:
 
 	var original_position := camera.position
 	var original_size := camera.size
+	var study_point := Vector3(0.50, 0, 0)
+	var study_screen := camera.unproject_position(study_point)
 	var drag := InputEventMouseMotion.new()
 	drag.position = Vector2(520, 320)
 	drag.button_mask = MOUSE_BUTTON_MASK_RIGHT
 	drag.relative = Vector2(50, 30)
 	root.push_input(drag, true)
-	_check(camera.position != original_position, "right-drag pans the orthographic camera")
-	_mouse_button(MOUSE_BUTTON_WHEEL_UP, Vector2(520, 320))
+	_check(camera.unproject_position(study_point).distance_to(study_screen + drag.relative) < 0.01,
+			"right-drag translates the house by the pointer delta")
+	study_screen = camera.unproject_position(study_point)
+	_mouse_button(MOUSE_BUTTON_WHEEL_UP, study_screen)
 	_check(camera.size < original_size, "scrolling up zooms in")
-	_mouse_button(MOUSE_BUTTON_WHEEL_DOWN, Vector2(520, 320))
+	_check(camera.unproject_position(study_point).distance_to(study_screen) < 0.15,
+			"scrolling toward a target keeps it under the pointer (%s → %s)" % [
+				study_screen, camera.unproject_position(study_point)])
+	_mouse_button(MOUSE_BUTTON_WHEEL_DOWN, study_screen)
 	_check(is_equal_approx(camera.size, original_size), "scrolling down zooms back out")
-	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
-	_check(room.text == "Mic · Study", "floor selection still works after moving the camera")
-	camera.position = original_position
+	for notch in 20:
+		_mouse_button(MOUSE_BUTTON_WHEEL_UP, study_screen)
+	await _click(camera.unproject_position(study_point))
+	_check(camera.size < original_size / 2.0 and room.text == "Mic · Study",
+			"the moved camera can pick the same Study floor from full inspection zoom")
+	var overview: Button = current_scene.get_node("HouseHUD/Overview")
+	var overview_point := overview.get_global_rect().get_center()
+	_mouse_button(MOUSE_BUTTON_LEFT, overview_point)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.position = overview_point
+	root.push_input(release, true)
+	_check(camera.position.distance_to(original_position) < 0.001
+			and is_equal_approx(camera.size, original_size) and room.text == "Mic · Study",
+			"Overview restores the floor framing without changing mic focus")
 	await _check_expanded_preview(camera, room)
 	await _check_furniture(camera, room)
 

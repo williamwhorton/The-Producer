@@ -92,6 +92,7 @@ func _ready() -> void:
 	$HouseHUD.pause_changed.connect(_set_paused)
 	$HouseHUD.speed_changed.connect(_set_speed)
 	$HouseHUD.floor_changed.connect(_show_floor)
+	$HouseHUD.overview_requested.connect($Dollhouse.reset_overview)
 	$HouseHUD.action_confirmed.connect(_confirm_action)
 	$HouseHUD.dossier_requested.connect(_open_dossier)
 	$HouseHUD.order_cancelled.connect(_cancel_order)
@@ -233,6 +234,7 @@ func _close_checkpoint() -> void:
 	_nightly_preparation_open = false
 	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
 	$Dollhouse.context_selection_enabled = true
+	$Dollhouse.set_nightly_view(false)
 	$HouseHUD.hide_round_end()
 
 
@@ -242,6 +244,7 @@ func _open_nightly_preparation() -> void:
 	_nightly_preparation_open = true
 	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
 	$Dollhouse.context_selection_enabled = false
+	$Dollhouse.set_nightly_view(true)
 	var doll_for: StringName = _scenario.nightly_doll_for
 	$HouseHUD.show_nightly_preparation(_calendar.label_at_second(_preparation_end_second),
 			_runtime.can_stage_doll(), _participant_names.get(doll_for, ""))

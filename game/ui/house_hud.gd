@@ -3,6 +3,7 @@ extends CanvasLayer
 signal pause_changed(paused: bool)
 signal speed_changed(speed: int)
 signal floor_changed(floor: int)
+signal overview_requested
 signal action_confirmed(action: StringName)
 signal order_cancelled(ticket: int)
 signal history_opened
@@ -25,6 +26,7 @@ signal flashes_reduced(reduced: bool)
 const HousePreview = preload("res://observation/house_preview.gd")
 const AFTERMATH_COLOR := Color(0.64, 0.88, 0.82)
 const CAPTION_SECONDS := 1.5
+const NAVIGATION_HINT := "Right-drag / scroll · Alt / H: highlight · F6: effects"
 const SOUND_TEXT := {
 	&"telephone_ring": "Ring",
 	&"knock": "Knock",
@@ -49,7 +51,7 @@ var _participant_names: Dictionary[StringName, String]
 @onready var _cancel: Button = $OrdersPanel/List/Cancel
 @onready var _context: VBoxContainer = $Interventions
 @onready var _round: VBoxContainer = $RoundCheckpoint/Center/Card/Content
-@onready var _nightly: VBoxContainer = $NightlyPreparation/Content
+@onready var _nightly: GridContainer = $NightlyPreparation/Content
 
 
 func _ready() -> void:
@@ -58,6 +60,7 @@ func _ready() -> void:
 	speed_menu.item_selected.connect(func(index: int) -> void:
 		speed_changed.emit(speed_menu.get_item_id(index)))
 	$Floor.item_selected.connect(floor_changed.emit)
+	$Overview.pressed.connect(overview_requested.emit)
 	_confirm.pressed.connect(_confirm_action)
 	_cancel.pressed.connect(_cancel_order)
 	$TimeControls/History.toggled.connect(_toggle_history)
@@ -106,6 +109,7 @@ func show_preparation(participant_names: Dictionary[StringName, String], briefin
 		return
 	$Heading/Subtitle.text = "SCENARIO BRIEFING"
 	$Floor.hide()
+	$Overview.hide()
 	$Footer.hide()
 	$PreparationControls/Start.hide()
 	$PreparationControls/StartPaused.hide()
@@ -122,13 +126,15 @@ func enter_preparation() -> void:
 	$Briefing.hide()
 	hide_dossier()
 	$Floor.show()
+	$Overview.show()
 	$Footer.show()
 	$PreparationControls/Start.show()
 	$PreparationControls/StartPaused.show()
 	$PreparationControls/Bulb.show()
+	$Heading/Title.hide()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
 	_room.text = "Before participants arrive"
-	$Footer/Hint.text = "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
+	$Footer/Hint.text = NAVIGATION_HINT
 	_confirm.text = "Apply change"
 
 
@@ -136,7 +142,7 @@ func show_bulb_targeting(active: bool, feedback := "") -> void:
 	$PreparationControls/Bulb.text = "Cancel bulb targeting" if active else "Prepare popping bulb"
 	$Footer/Hint.text = feedback if not feedback.is_empty() else (
 		"Click a teal-highlighted bulb to prepare or remove it  ·  Esc: cancel" if active
-		else "Select to prepare  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects")
+		else NAVIGATION_HINT)
 
 
 func select_floor(floor: int) -> void:
@@ -146,12 +152,14 @@ func select_floor(floor: int) -> void:
 func show_live_controls() -> void:
 	$Briefing.hide()
 	$Floor.show()
+	$Overview.show()
 	$Footer.show()
 	$PreparationControls.hide()
 	$TimeControls.show()
+	$Heading/Title.hide()
 	$Heading/Subtitle.text = "STUDY IN PROGRESS  /  LIVE CAMERAS"
 	show_focus("")
-	$Footer/Hint.text = "Click to focus  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
+	$Footer/Hint.text = NAVIGATION_HINT
 	_confirm.text = "Confirm order"
 
 
@@ -170,6 +178,7 @@ func show_round_end(round_number: int, date: String) -> void:
 	_pending.get_popup().hide()
 	$TimeControls.hide()
 	$Floor.hide()
+	$Overview.hide()
 	$Footer.hide()
 	$Caption.hide()
 	_round.get_node("Title").text = "Round %d complete" % round_number
@@ -185,9 +194,10 @@ func show_nightly_preparation(end_label: String, can_place_doll: bool, participa
 	_round.get_node("History").button_pressed = false
 	$RoundCheckpoint.hide()
 	$Floor.show()
+	$Overview.show()
 	$Footer.show()
-	$Footer/Hint.text = "Right-drag / scroll: navigate  ·  1 / 2: change floor while dragging  ·  Esc: cancel placement"
-	$Heading/Subtitle.text = "NIGHTLY PREPARATION  /  SIMULATION PAUSED"
+	$Footer/Hint.text = "1 / 2: change floor while dragging · Esc: cancel placement"
+	$Heading.hide()
 	_nightly.get_node("Date").text = "%s (paused)\nResume through %s" % [_round.get_node("Date").text, end_label]
 	var doll: Button = _nightly.get_node("Doll")
 	doll.tooltip_text = "%s’s dossier documents a fear of porcelain dolls." % participant_name
@@ -232,11 +242,13 @@ func hide_round_end() -> void:
 	$RoundCheckpoint/Center/Card/Content/History.button_pressed = false
 	$RoundCheckpoint.hide()
 	$NightlyPreparation.hide()
+	$Heading.show()
 	$TimeControls.show()
 	$Floor.show()
+	$Overview.show()
 	$Footer.show()
 	$Caption.show()
-	$Footer/Hint.text = "Click to focus  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
+	$Footer/Hint.text = NAVIGATION_HINT
 	_pause.grab_focus()
 
 
@@ -246,7 +258,7 @@ func show_aftermath() -> void:
 	$TimeControls/Results.show()
 	$Heading/Subtitle.text = "VICTORY  /  HAUNTING ESTABLISHED"
 	$Heading/Subtitle.add_theme_color_override("font_color", AFTERMATH_COLOR)
-	$Footer/Hint.text = "Observation only  ·  Click to focus  ·  Right-drag / scroll to navigate  ·  F6: effects"
+	$Footer/Hint.text = "Observation only · " + NAVIGATION_HINT
 
 
 func show_results(victory: bool, scenario_seed: int) -> void:
@@ -254,8 +266,10 @@ func show_results(victory: bool, scenario_seed: int) -> void:
 	$AbandonConfirmation.hide()
 	$TimeControls.hide()
 	$Floor.hide()
+	$Overview.hide()
 	$Footer.hide()
 	$Caption.hide()
+	$Heading/Title.show()
 	$Heading/Subtitle.text = "SKIRMISH RESULTS"
 	if victory:
 		$Results/Card/Content/Outcome.text = "Victory"
@@ -326,7 +340,7 @@ func show_target(room_name: String, devices: String, actions: Dictionary[StringN
 
 func place_target(anchor: Vector2) -> void:
 	var view := get_viewport().get_visible_rect()
-	if not view.has_point(anchor):
+	if not view.grow_individual(0, -$TopStrip.size.y, 0, -$BottomStrip.size.y).has_point(anchor):
 		hide_target()
 		return
 	_context.show()
@@ -334,7 +348,8 @@ func place_target(anchor: Vector2) -> void:
 	var menu_size := _context.get_combined_minimum_size()
 	var side := -menu_size.x - 18 if anchor.x < view.get_center().x else 18.0
 	var position := anchor + Vector2(side, 12)
-	_context.position = position.clamp(Vector2(14, 64), view.end - menu_size - Vector2(14, 116))
+	# Leave space for the action dropdown to open below the context controls.
+	_context.position = position.clamp(Vector2(14, 56), view.end - menu_size - Vector2(14, 116))
 	$ContextBackground.position = _context.position - Vector2(8, 6)
 	$ContextBackground.size = menu_size + Vector2(16, 12)
 	$ContextBackground.show()

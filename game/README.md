@@ -52,8 +52,9 @@ godot --path game
    hover highlighting (or release **Alt** if using hold alone). The toggle stays
    on through navigation, menu dismissal and the switch to live play for this
    run. Live fixtures highlight only while their prepared action is available.
-5. Right-drag to pan and scroll to zoom. The mic remains in the selected room
-   even offscreen or when a selected contestant walks away. Click the
+5. Right-drag to pan and scroll over a target to zoom toward it. Click **Overview**
+   beside the floor selector to fit and recenter the selected floor. The mic
+   remains in the selected room even offscreen or when a selected contestant walks away. Click the
    background or press **Esc** to dismiss the menu without changing focus.
    Navigation and selection also work while paused.
 
@@ -67,6 +68,9 @@ around 08:16. Daniel reads upstairs around 08:56. Bathroom fixtures are scenery.
 For QA, bypass the title screen with `godot --path game res://main.tscn`.
 The import command prepares the local dossier portraits. No asset downloads,
 plugins, or runtime services are needed.
+
+See the [house viewport comparison for #252](../docs/issue-252-viewport-evidence.md)
+for same-window captures and measured magnification.
 
 For the four-participant Rowan House playtest (#168), run from the repository root:
 
