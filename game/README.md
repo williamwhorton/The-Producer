@@ -62,8 +62,10 @@ choice, not a supported-display or distribution-platform requirement.
    hover highlighting (or release **Alt** if using hold alone). The toggle stays
    on through navigation, menu dismissal and the switch to live play for this
    run. Live fixtures highlight only while their prepared action is available.
-5. Right-drag to pan and scroll to zoom. The mic remains in the selected room
-   even offscreen or when a selected contestant walks away. Click the
+5. Use **Rotate left** and **Rotate right** above the floor selector to turn
+    the orthographic view by a quarter turn. Near exterior walls are cut low
+    at each angle. Right-drag to pan and scroll to zoom. The mic remains in the
+    selected room even offscreen or when a selected contestant walks away. Click the
    background or press **Esc** to dismiss the menu without changing focus.
    Navigation and selection also work while paused.
 

@@ -43,6 +43,7 @@ check --script res://tests/scenario_loading.gd
 check --script res://tests/skirmish_preparation.gd
 check --script res://tests/contestant_dossiers.gd
 check --script res://tests/second_floor.gd
+check --script res://tests/dollhouse_rotation.gd
 check --script res://tests/live_dollhouse.gd
 check --script res://tests/participant_motion.gd
 check --script res://tests/contestant_runtime.gd

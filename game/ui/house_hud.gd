@@ -3,6 +3,7 @@ extends CanvasLayer
 signal pause_changed(paused: bool)
 signal speed_changed(speed: int)
 signal floor_changed(floor: int)
+signal view_rotated(quarter_turn: int)
 signal action_confirmed(action: StringName)
 signal order_cancelled(ticket: int)
 signal history_opened
@@ -58,6 +59,8 @@ func _ready() -> void:
 	speed_menu.item_selected.connect(func(index: int) -> void:
 		speed_changed.emit(speed_menu.get_item_id(index)))
 	$Floor.item_selected.connect(floor_changed.emit)
+	$Rotation/Left.pressed.connect(view_rotated.emit.bind(-1))
+	$Rotation/Right.pressed.connect(view_rotated.emit.bind(1))
 	_confirm.pressed.connect(_confirm_action)
 	_cancel.pressed.connect(_cancel_order)
 	$TimeControls/History.toggled.connect(_toggle_history)
@@ -105,7 +108,7 @@ func show_preparation(participant_names: Dictionary[StringName, String], briefin
 		enter_preparation()
 		return
 	$Heading/Subtitle.text = "SCENARIO BRIEFING"
-	$Floor.hide()
+	_show_navigation(false)
 	$Footer.hide()
 	$PreparationControls/Start.hide()
 	$PreparationControls/StartPaused.hide()
@@ -121,7 +124,7 @@ func show_preparation(participant_names: Dictionary[StringName, String], briefin
 func enter_preparation() -> void:
 	$Briefing.hide()
 	hide_dossier()
-	$Floor.show()
+	_show_navigation(true)
 	$Footer.show()
 	$PreparationControls/Start.show()
 	$PreparationControls/StartPaused.show()
@@ -143,9 +146,14 @@ func select_floor(floor: int) -> void:
 	$Floor.select(floor)
 
 
+func _show_navigation(visible: bool) -> void:
+	$Floor.visible = visible
+	$Rotation.visible = visible
+
+
 func show_live_controls() -> void:
 	$Briefing.hide()
-	$Floor.show()
+	_show_navigation(true)
 	$Footer.show()
 	$PreparationControls.hide()
 	$TimeControls.show()
@@ -169,7 +177,7 @@ func show_round_end(round_number: int, date: String) -> void:
 	$Interventions/Action.get_popup().hide()
 	_pending.get_popup().hide()
 	$TimeControls.hide()
-	$Floor.hide()
+	_show_navigation(false)
 	$Footer.hide()
 	$Caption.hide()
 	_round.get_node("Title").text = "Round %d complete" % round_number
@@ -184,7 +192,7 @@ func show_round_end(round_number: int, date: String) -> void:
 func show_nightly_preparation(end_label: String, can_place_doll: bool, participant_name: String) -> void:
 	_round.get_node("History").button_pressed = false
 	$RoundCheckpoint.hide()
-	$Floor.show()
+	_show_navigation(true)
 	$Footer.show()
 	$Footer/Hint.text = "Right-drag / scroll: navigate  ·  1 / 2: change floor while dragging  ·  Esc: cancel placement"
 	$Heading/Subtitle.text = "NIGHTLY PREPARATION  /  SIMULATION PAUSED"
@@ -233,7 +241,7 @@ func hide_round_end() -> void:
 	$RoundCheckpoint.hide()
 	$NightlyPreparation.hide()
 	$TimeControls.show()
-	$Floor.show()
+	_show_navigation(true)
 	$Footer.show()
 	$Caption.show()
 	$Footer/Hint.text = "Click to focus  ·  Alt / H: highlight  ·  Right-drag / scroll: navigate  ·  F6: effects"
@@ -253,7 +261,7 @@ func show_results(victory: bool, scenario_seed: int) -> void:
 	close_drawers()
 	$AbandonConfirmation.hide()
 	$TimeControls.hide()
-	$Floor.hide()
+	_show_navigation(false)
 	$Footer.hide()
 	$Caption.hide()
 	$Heading/Subtitle.text = "SKIRMISH RESULTS"
