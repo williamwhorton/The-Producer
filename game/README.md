@@ -21,6 +21,16 @@ godot --headless --path game --editor --import --quit
 godot --path game
 ```
 
+The provisional native game window minimum is **1248×768 client pixels**
+([#251](https://github.com/williamwhorton/The-Producer/issues/251)). This gives
+the current HUD and dollhouse 20% more room on each axis than the **1040×640**
+logical canvas while keeping the same layout and aspect ratio. On a small
+display the minimum shrinks proportionally to fit the available work area,
+accounting for window decorations (with a conservative panel/title-bar
+allowance on Wayland, where those extents are unavailable). Fractional display
+scaling can round the native client by a pixel. This is a prototype sizing
+choice, not a supported-display or distribution-platform requirement.
+
 1. The window opens to **The Producer** title screen. **Load Game** is disabled.
    **Settings** offers the same effect mute and reduced-flash options as **F6**;
    they apply until you exit the game. Choose **New Game** to open **The Rowan
