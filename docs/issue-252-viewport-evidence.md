@@ -30,3 +30,9 @@ godot --path game --audio-driver Dummy --single-window --script res://tests/room
 ```
 
 The graphical runs passed. A concurrent graphical room-surveillance run missed the Alt-hold assertion; its standalone rerun passed. Run graphical fixtures one at a time because application focus loss clears the held highlight. The replays exercised viewport input for room picking, preparing a bulb under inspection zoom, participant selection, attended-only mic history, and dropping onto the same upstairs cell at Overview and at maximum zoom after panning. Screenshots were inspected for both floors, both magnifications, the paused order controls, mic/caption placement and the green upstairs doll preview. Input was injected into the rendered Godot window, with dummy audio; physical mouse operation and audible playback were not assessed.
+
+## PR #260 review follow-up
+
+With seed 22, clicking Mara opens the participant context menu and shows **Mic · Parlor**. Selecting **View dossier** then opens Mara Ellis's card and leaves the mic on Parlor. The graphical `contestant_dossiers.gd` replay verified both clicks; `game/.godot/issue-141-context.png` and `game/.godot/issue-141-with-hook.png` show the two states.
+
+The full headless suite passed again, including player-export privacy. The graphical `skirmish_outcome.gd` and `nightly_checkpoint.gd` replays above also passed. Nightly preparation still reported the known ObjectDB exit warning.
