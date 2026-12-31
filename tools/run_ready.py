@@ -2,6 +2,7 @@
 """On the trusted host, run one eligible assignment or opt in to continuous execution."""
 
 import argparse
+import json
 from pathlib import Path
 import re
 import signal
@@ -73,7 +74,8 @@ pilot_lock = runner.pilot_lock
 refuse_active_work = runner.refuse_active_work
 
 
-def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_before_block=None):
+def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_before_block=None,
+            continuous=False):
     issue = args.issue
     claimed = False
 
@@ -97,6 +99,37 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
         result = execute(args, claim=claim, verify_status=verify_status)
         if result != 0:
             raise runner.Blocked(f"Single-issue runner exited {result}; inspect its state and transcripts.")
+    except runner.ReviewUnableToVerify as error:
+        if not claimed:
+            raise
+        try:
+            require_status(project, issue, "In Review", pending="In Progress")
+        except (BoardError, board.ReadError, OSError) as status_error:
+            blocker.publish(issue, error, blocker.preserved_status(getattr(status_error, "observed", None)))
+            raise
+        comment_id = blocker.publish(issue, error, blocker.preserved_status("In Review"))
+        print(f"#{issue}: UNABLE_TO_VERIFY; {error}", file=sys.stderr)
+        if not continuous or comment_id is None:
+            return 1
+        failure = error.runner_failure
+        repo = Path(args.repo)
+        # Recheck after publication: the card or PR may have changed while
+        # waiting for the board or writing the diagnostic.
+        require_status(project, issue, "In Review")
+        error.require_same_pr(runner.pr_details(error.branch, issue, repo))
+        try:
+            state = json.loads(failure.state_file.read_text())
+        except (OSError, ValueError) as exc:
+            raise runner.Blocked(f"#{issue}: could not read retained review state; owner triage required.") from exc
+        if (state.get("phase"), state.get("last_verdict"), state.get("pr"), state.get("head_sha")) != (
+            "blocked", "UNABLE_TO_VERIFY", error.pr_url, error.head_sha,
+        ):
+            raise runner.Blocked(f"#{issue}: could not verify retained terminal review state; owner triage required.")
+        refuse_active_work(repo, failure.state_file.parent.parent)
+        runner.write_state(failure.state_file, owner_triage_comment_id=comment_id)
+        print(f"Tabled #{issue} for owner triage: {error.pr_url} at {error.head_sha}; "
+              "UNABLE_TO_VERIFY, Project In Review. Refreshing the Ready queue.", flush=True)
+        return 0
     except (BoardError, selector.SelectionError) as error:
         if claimed:
             if isinstance(error, BoardError):
@@ -217,7 +250,8 @@ def main(argv=None):
                         continue
                 invocation = argparse.Namespace(repo=str(repo), issue=issue, model=model, approve_issue=True,
                                                 retry_blocked=False, dry_run=False, timeout_minutes=60)
-                code = run_one(invocation, project, lambda n: select_issues([n]), runner.orchestrate)
+                code = run_one(invocation, project, lambda n: select_issues([n]), runner.orchestrate,
+                               continuous=args.continuous)
                 if code or not args.continuous:
                     return code
     except (runner.Blocked, board.ReadError, selector.SelectionError, OSError) as error:

@@ -55,7 +55,8 @@ def public_reason(error):
         "Reviewer SHA mismatch": "The review checkout did not match the required PR commit.",
         "Reviewer must be detached": "The review checkout was not detached at the required commit.",
         "Reviewer must emit one unambiguous REVIEW_VERDICT": "The reviewer did not return a valid verdict.",
-        "Independent reviewer could not verify": "The reviewer could not independently verify the PR.",
+        "Independent reviewer could not verify":
+            "The reviewer could not independently verify the PR. Owner triage is required before any further review.",
         "Reviewer could not independently verify": "The reviewer could not independently verify the PR.",
         "Reviewer requested changes": "The reviewer requested changes to the PR.",
         "PR lacks": "The PR is missing required metadata.",
@@ -102,6 +103,7 @@ def preserved_status(current):
 
 
 def publish(issue, error, disposition):
+    """Attempt one diagnostic and return its ID only on verified creation."""
     failure = getattr(error, "runner_failure", None)
     if failure is not None:
         if failure.attempted_comment:
@@ -143,6 +145,7 @@ def publish(issue, error, disposition):
               "Inspect the issue conversation and retained failure before intervening.", file=sys.stderr)
     else:
         print(f"#{issue}: verified owner-authored blocker comment (id {comment['id']}).", flush=True)
+        return comment["id"]
 
 
 def report_supervised(issue, error):

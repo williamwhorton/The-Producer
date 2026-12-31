@@ -38,6 +38,24 @@ class Blocked(RuntimeError):
     """A fail-closed, human-actionable workflow blocker."""
 
 
+class ReviewUnableToVerify(Blocked):
+    """The independent reviewer explicitly could not verify the current PR head."""
+
+    def __init__(self, pr: dict, transcript: Path):
+        super().__init__(f"Independent reviewer could not verify the PR; inspect {transcript} "
+                         "for the specific reason. Do not rerun development; PR remains open.")
+        self.pr_number = pr["number"]
+        self.pr_url = pr["url"]
+        self.branch = pr["headRefName"]
+        self.head_sha = pr["headRefOid"]
+
+    def require_same_pr(self, pr: dict) -> None:
+        if (pr["number"], pr["url"], pr["headRefOid"]) != (self.pr_number, self.pr_url, self.head_sha):
+            raise Blocked("PR number or head changed during Project handoff; verdict is stale.")
+        if pr.get("isCrossRepository") is not False:
+            raise Blocked("Cannot verify a same-repository PR for owner triage.")
+
+
 @dataclass
 class Failure:
     phase: str
@@ -157,11 +175,13 @@ def pr_details(branch: str, issue: int, cwd: Path, *, require_evidence: bool = T
 
 def review_verdict(log: str) -> str:
     # Only an explicit final verdict line counts. Free-form sentiment is insufficient.
-    matches = re.findall(r"(?im)^REVIEW_VERDICT:\s*(APPROVE|REQUEST_CHANGES|UNABLE_TO_VERIFY)\s*$", log)
-    if len(matches) != 1:
+    lines = re.findall(r"(?im)^[ \t]*REVIEW_VERDICT\b[^\r\n]*", log)
+    pattern = rf"REVIEW_VERDICT:[ \t]*({'|'.join(VERDICTS)})[ \t]*"
+    match = re.fullmatch(pattern, lines[0]) if len(lines) == 1 else None
+    if match is None:
         raise Blocked("Reviewer must emit one unambiguous REVIEW_VERDICT line; "
                       "cannot promote a PR based on unstructured or conflicting prose.")
-    return matches[0]
+    return match[1]
 
 
 def verify_checkout(cwd: Path, *, expected_branch: str | None = None,
@@ -244,21 +264,28 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int) -> str:
     agent_name = argv[argv.index("--agent") + 1] if "--agent" in argv else argv[0]
     print(f"Starting {agent_name} in {cwd}. Transcript: {log_path}", flush=True)
     with log_path.open("wb") as log:
+        stream_error = None
+
         def stream() -> None:
+            nonlocal stream_error
             assert process.stdout is not None
             decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-            while True:
-                block = os.read(process.stdout.fileno(), 4096)
-                if not block:
-                    break
-                log.write(block)
-                log.flush()
-                rendered = decoder.decode(block)
-                if rendered:
-                    print(rendered, end="", flush=True)
-            remainder = decoder.decode(b"", final=True)
-            if remainder:
-                print(remainder, end="", flush=True)
+            try:
+                while True:
+                    block = os.read(process.stdout.fileno(), 4096)
+                    if not block:
+                        break
+                    log.write(block)
+                    log.flush()
+                    rendered = decoder.decode(block)
+                    if rendered:
+                        print(rendered, end="", flush=True)
+                remainder = decoder.decode(b"", final=True)
+                if remainder:
+                    print(remainder, end="", flush=True)
+            except OSError as exc:
+                stream_error = exc
+
         process = pump = None
         try:
             env = agent_environment(cwd)
@@ -277,6 +304,16 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int) -> str:
             pump.join(timeout=2)
             if pump.is_alive():
                 raise Blocked(f"Agent stopped (transcript drain timed out); read {log_path} before retrying.")
+            if stream_error is not None:
+                raise Blocked(f"Could not preserve the complete agent transcript at {log_path}.") from stream_error
+            if code == 0:
+                # A child can close its transcript descriptors before exiting.
+                try:
+                    os.killpg(process.pid, 0)
+                except ProcessLookupError:
+                    pass
+                else:
+                    raise Blocked(f"Agent left an active process group; read {log_path} before retrying.")
         except (subprocess.TimeoutExpired, KeyboardInterrupt, Blocked) as exc:
             if process is None:
                 raise
@@ -1125,8 +1162,8 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
                                     args.timeout_minutes * 60)
             verdict = review_verdict(review_text)
             latest = pr_details(branch, issue, repo)
-            if latest["headRefOid"] != pr["headRefOid"]:
-                raise Blocked("PR head changed during review; verdict is stale.")
+            if (latest["number"], latest["headRefOid"]) != (pr["number"], actual_sha):
+                raise Blocked("PR head or number changed during review; verdict is stale.")
             write_state(state_file, last_verdict=verdict)
             if verdict == "APPROVE":
                 if verify_status is not None:
@@ -1144,9 +1181,9 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
                 print("Human visual acceptance and merge remain required.")
                 return 0
             if verdict == "UNABLE_TO_VERIFY":
-                raise Blocked("Independent reviewer could not verify the PR; "
-                              f"inspect {state_dir / f'review-{attempt}.log'} for the "
-                              "specific reason. Do not rerun development; PR remains open.")
+                outcome = ReviewUnableToVerify(pr, state_dir / f"review-{attempt}.log")
+                outcome.require_same_pr(latest)
+                raise outcome
             if attempt:
                 raise Blocked("Independent review still requests changes after one correction cycle.")
             verify_assignment(issue, info)
