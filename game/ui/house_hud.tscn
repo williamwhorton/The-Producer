@@ -267,6 +267,27 @@ popup/item_0/id = 0
 popup/item_1/text = "Upper floor"
 popup/item_1/id = 1
 
+[node name="Rotation" type="HBoxContainer" parent="."]
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = -235.0
+offset_right = -28.0
+offset_top = -96.0
+offset_bottom = -62.0
+alignment = 2
+
+[node name="Left" type="Button" parent="Rotation"]
+layout_mode = 2
+tooltip_text = "Turn the house view 90 degrees left"
+text = "Rotate left"
+
+[node name="Right" type="Button" parent="Rotation"]
+layout_mode = 2
+tooltip_text = "Turn the house view 90 degrees right"
+text = "Rotate right"
+
 [node name="Caption" type="Label" parent="."]
 anchor_left = 0.5
 anchor_right = 0.5
