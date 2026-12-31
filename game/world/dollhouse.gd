@@ -3,7 +3,7 @@ extends Node3D
 signal target_selected(room_id: StringName, target: StringName, anchor: Vector3, contestant_id: StringName)
 signal selection_dismissed
 signal cancel_requested
-signal fixture_targeted(room_id: StringName)
+signal fixture_targeted(cell: Variant)
 signal portable_dropped(placement: Dictionary)
 signal placement_floor_requested(floor: int)
 
@@ -19,13 +19,13 @@ const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
 const FLOOR_HEIGHT := 3.3
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
-const STAIR_START := 0.1
-const STAIR_END := 0.9 # Both landings have half a cell beyond their centers.
-const STAIR_TREADS := 14 # The upper floor is the last riser.
+const House = preload("res://simulation/house_layout.gd")
+const STAIR_START := House.STAIR_START
+const STAIR_END := House.STAIR_END
+const STAIR_TREADS := House.STAIR_TREADS
 const UPPER_VISIBLE_TREADS := 6
 const UPPER_STAIR_START := STAIR_END - (STAIR_END - STAIR_START) * UPPER_VISIBLE_TREADS / STAIR_TREADS
 const EffectSounds = preload("res://world/effect_sounds.gd")
-const House = preload("res://simulation/house_layout.gd")
 const ParticipantFigure = preload("res://world/participant_figure.gd")
 const BULB_HEIGHT := 2.48
 const DOLL_PARTS := [
@@ -58,6 +58,8 @@ var _highlight_toggled := false
 var _highlight_material := StandardMaterial3D.new()
 var _fixture_highlight_material: StandardMaterial3D
 var _fixture_target: StringName
+var _installed_highlight_material: StandardMaterial3D
+var _targeted_installed_sites: Array
 var _dragging_portable := false
 var _drag_point: Vector2
 var _release_point: Variant
@@ -85,6 +87,8 @@ func _ready() -> void:
 	_highlight_material.albedo_color = Color(1.0, 0.83, 0.50, 0.32)
 	_fixture_highlight_material = _highlight_material.duplicate()
 	_fixture_highlight_material.albedo_color = Color(0.36, 0.94, 0.81, 0.75)
+	_installed_highlight_material = _highlight_material.duplicate()
+	_installed_highlight_material.albedo_color = Color(1.0, 0.74, 0.35, 0.85)
 	_portable_shape.size = DOLL_CLEARANCE
 	for kind: StringName in _effect_players:
 		_effect_players[kind].stream = EffectSounds.create(kind)
@@ -159,31 +163,45 @@ func show_floor(floor: int) -> void:
 
 func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
 	var details := {
-		&"floorboards": [Vector3(0.72, 0.018, 0.45), Color("#8e7664"), 0.01],
+		&"floorboards": [Vector3(0.72, 0.012, 0.45), Color("#8e7664"), -0.002],
 		&"phone": [Vector3(0.42, 0.25, 0.34), Color("#9a4846"), 0.57],
 		&"thermostat": [Vector3(0.16, 0.32, 0.26), Color("#8ba9b7"), 1.32],
 		&"bulb": [Vector3(0.28, 0.25, 0.28), Color("#ded0a0"), BULB_HEIGHT],
 	}
 	var fixture: Array = details[target]
-	if target == &"floorboards":
-		# This marks the eligible patch without intercepting room-floor picks.
-		_mesh_box(_floor_views[cell.y], _cell_center(cell) + Vector3.UP * fixture[2],
-				fixture[0], fixture[1])
-		return
-	# The fixture shares the observed room's lighting state.
-	var anchor := _cell_center(cell)
+	if target == &"floorboards" and cell == House.STAIR_CREAK_CELL:
+		return # The tread itself is tagged when the flight is built.
+	var anchor: Vector3 = _cell_center(cell) + Vector3.UP * fixture[2]
 	if target == &"phone":
 		anchor += House.PHONE_OFFSET
 	if target == &"thermostat":
-		# Mount on the west Parlor / east Study partition, inside the site cell.
-		var wall_side := -1.0 if room == &"parlor" else 1.0
-		_box(anchor + Vector3(wall_side * 0.48, 0.76, 0), Vector3(0.10, 1.52, 0.36),
+		var wall_side: float = House.THERMOSTAT_WALLS[cell]
+		# Cut the camera-facing wall below the control so the cutaway exposes
+		# the same physical target that the ray can pick.
+		var strip_height := 1.20 if wall_side > 0.0 else 1.52
+		_box(_cell_center(cell) + Vector3(wall_side * 0.48, strip_height / 2, 0),
+				Vector3(0.10, strip_height, 0.36),
 				Color("#795f51"), room, false, cell.y)
 		anchor.x += wall_side * 0.36
-	var body := _box(anchor + Vector3.UP * fixture[2], fixture[0], fixture[1],
-			room, false, cell.y)
-	_tag_target(body, room, target)
-	_available_fixtures.get_or_add(target, []).append(room)
+	if target == &"bulb" and House.LAMP_BULBS.has(cell):
+		anchor = _bulb_position(cell)
+		fixture = [Vector3(0.33, 0.22, 0.31), Color("#d6ccc0")]
+	var body := _box(anchor, fixture[0], fixture[1], room, false, cell.y)
+	_tag_target(body, room, &"room" if target == &"floorboards" else target)
+	_tag_preparation(body, target, cell)
+	if target == &"floorboards":
+		body.set_meta(&"placement_floor", true)
+	else:
+		_available_fixtures.get_or_add(target, []).append(room)
+
+
+func _tag_preparation(body: StaticBody3D, effect: StringName, cell: Vector3i) -> void:
+	body.set_meta(&"preparation_effect", effect)
+	body.set_meta(&"preparation_cell", cell)
+
+
+func _bulb_position(cell: Vector3i) -> Vector3:
+	return _cell_center(cell) + Vector3(House.LAMP_BULBS.get(cell, Vector3.UP * BULB_HEIGHT))
 
 
 func show_available_fixtures(available: Dictionary) -> void:
@@ -203,9 +221,10 @@ func show_staged_doll(placement: Dictionary) -> void:
 		material.albedo_color = _room_lit_color(room, part[2])
 
 
-func target_fixture(target: StringName) -> void:
+func target_fixture(target: StringName, installed_sites: Array = []) -> void:
 	_pending_click = false
 	_fixture_target = target
+	_targeted_installed_sites = installed_sites
 
 
 func begin_portable_drag(point: Vector2) -> void:
@@ -245,16 +264,21 @@ func _portable_candidate(point: Vector2) -> Dictionary:
 	if hit.is_empty():
 		return {}
 	var body: StaticBody3D = hit.collider
-	var surface: StringName = body.get_meta(&"portable_surface", &"")
-	var on_furniture := surface != &""
-	var cell := House.furniture_center_cell(surface) if on_furniture else Vector3i(
-			floori(hit.position.x), _displayed_floor, floori(hit.position.z + 0.5))
+	var on_furniture := body.has_meta(&"portable_surface")
+	var position: Vector3 = hit.position
+	if on_furniture:
+		# Keep the footprint on the actual top rather than on its larger
+		# navigation footprint. Adjacent objects still block the drop.
+		var half_size: Vector3 = (body.get_node("Shape").shape.size - DOLL_CLEARANCE) / 2
+		position.x = clampf(position.x, body.position.x - half_size.x, body.position.x + half_size.x)
+		position.z = clampf(position.z, body.position.z - half_size.z, body.position.z + half_size.z)
+	var cell := Vector3i(floori(position.x), _displayed_floor, floori(position.z + 0.5))
 	var valid: bool = hit.normal.y > 0.9 and (on_furniture or body.has_meta(&"placement_floor")) \
 			and House.supports_portable(cell, on_furniture)
-	var position: Vector3 = hit.position
 	if valid:
-		position = _cell_center(cell)
-		position.y = hit.position.y
+		if not on_furniture:
+			position = _cell_center(cell)
+			position.y = hit.position.y
 		# The snapped doll must clear nearby solid geometry, including camera-
 		# visible participants. The resting face itself is not an obstruction.
 		var query := PhysicsShapeQueryParameters3D.new()
@@ -459,7 +483,7 @@ func update_sound_cues(delta: float, events: Array[Dictionary]) -> void:
 			if event.kind == &"telephone_ring" and cell == House.PHONE_CELL:
 				source += House.PHONE_OFFSET
 			elif event.kind == &"bulb_pop":
-				source.y = _cell_center(cell).y + BULB_HEIGHT + 0.35
+				source = _bulb_position(cell) + Vector3.UP * 0.35
 			label.position = source
 			_sound_time_left[event.kind] = SOUND_DISPLAY_SECONDS
 		elif event.kind == &"sharp_pop":
@@ -521,7 +545,7 @@ func update_bulb_flash(delta: float, events: Array[Dictionary]) -> void:
 		for event: Dictionary in events:
 			var cell: Vector3i = event.location.cell
 			if cell.y == _displayed_floor:
-				$BulbFlash.position = _cell_center(cell) + Vector3.UP * BULB_HEIGHT
+				$BulbFlash.position = _bulb_position(cell)
 				_flash_time_left = FLASH_SECONDS
 	_show_effects_on_floor()
 
@@ -662,11 +686,12 @@ func _physics_process(_delta: float) -> void:
 		var body := mesh.get_parent() as StaticBody3D
 		var fixture_rooms: Variant = _available_fixtures.get(body.get_meta(&"target", &"room"))
 		var available: bool = fixture_rooms == null or body.get_meta(&"room_id") in fixture_rooms
-		var target: StringName = body.get_meta(&"target", &"room")
 		mesh.material_overlay = null
 		if available and mesh.is_visible_in_tree() and body.collision_layer != 0:
-			if target == _fixture_target:
-				mesh.material_overlay = _fixture_highlight_material
+			if _fixture_target != &"" and body.get_meta(&"preparation_effect", &"") == _fixture_target:
+				mesh.material_overlay = _installed_highlight_material \
+						if body.get_meta(&"preparation_cell") in _targeted_installed_sites \
+						else _fixture_highlight_material
 			elif _highlight_held or _highlight_toggled or hovered.get("collider") == body:
 				mesh.material_overlay = _highlight_material
 	for marker: Node3D in _contestant_markers.values():
@@ -688,10 +713,10 @@ func _physics_process(_delta: float) -> void:
 	_pending_click = false
 	var hit := _pick(_click_position)
 	if _fixture_target != &"":
-		var room: StringName = NO_ROOM
-		if not hit.is_empty() and hit.collider.get_meta(&"target", &"room") == _fixture_target:
-			room = hit.collider.get_meta(&"room_id")
-		fixture_targeted.emit(room)
+		var cell: Variant = null
+		if not hit.is_empty() and hit.collider.get_meta(&"preparation_effect", &"") == _fixture_target:
+			cell = hit.collider.get_meta(&"preparation_cell")
+		fixture_targeted.emit(cell)
 		return
 	if hit.is_empty() or not hit.collider.has_meta(&"room_id"):
 		selection_dismissed.emit()
@@ -774,7 +799,7 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 
 	_place_furniture(obstacles.kitchen_counter, rooms, [
 		[Vector3(0, 0.44, -0.09), Vector3(2.94, 0.88, 0.72), Color("#b0a386")],
-		[Vector3(0, 0.94, -0.07), Vector3(2.94, 0.16, 0.76), linen],
+		[Vector3(0, 0.94, -0.07), Vector3(2.94, 0.16, 0.76), linen, &"kitchen_counter"],
 		[Vector3(0, 0.51, 0.275), Vector3(0.76, 0.64, 0.04), Color("#41464b")],
 		[Vector3(0, 0.51, 0.30), Vector3(0.56, 0.34, 0.025), Color("#252c3a")],
 		[Vector3(0, 0.78, 0.31), Vector3(0.60, 0.05, 0.06), porcelain],
@@ -797,7 +822,7 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(0.43, 1.55, 0.28), Vector3(0.10, 0.17, 0.05), Color("#555b5f")],
 	])
 	_place_furniture(obstacles.dining_table, rooms, [
-		[Vector3(0, 0.83, 0), Vector3(1.02, 0.12, 1.86), pine],
+		[Vector3(0, 0.83, 0), Vector3(1.02, 0.12, 1.86), pine, &"dining_table"],
 		[Vector3(0, 0.39, 0), Vector3(0.32, 0.79, 0.90), oak],
 	])
 	for side: float in [-1.0, 1.0]:
@@ -808,7 +833,7 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 			])
 	_place_furniture(obstacles.sideboard, rooms, [
 		[Vector3(-0.15, 0.46, 0), Vector3(0.58, 0.92, 1.83), oak],
-		[Vector3(-0.15, 0.95, 0), Vector3(0.61, 0.08, 1.90), pine],
+		[Vector3(-0.15, 0.95, 0), Vector3(0.61, 0.08, 1.90), pine, &"sideboard"],
 		[Vector3(0.15, 0.67, -0.44), Vector3(0.05, 0.23, 0.80), pine],
 		[Vector3(0.15, 0.67, 0.44), Vector3(0.05, 0.23, 0.80), pine],
 	])
@@ -830,7 +855,6 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 		[Vector3(0, 0.29, 0), Vector3(0.60, 0.58, 0.55), oak],
 		[Vector3(0, 0.62, 0), Vector3(0.64, 0.08, 0.59), pine],
 		[Vector3(0, 0.84, -0.04), Vector3(0.09, 0.34, 0.09), oak],
-		[Vector3(0, 1.13, -0.04), Vector3(0.33, 0.27, 0.33), linen],
 	]
 	_place_furniture(obstacles.master_nightstand, rooms, nightstand)
 	_place_furniture(obstacles.bedroom_nightstand, rooms, nightstand)
@@ -879,14 +903,13 @@ func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:
 	])
 
 	_place_furniture(obstacles.reading_desk, rooms, [
-		[Vector3(0, 0.85, 0.10), Vector3(1.71, 0.11, 0.73), pine],
+		[Vector3(0, 0.85, 0.10), Vector3(1.71, 0.11, 0.73), pine, &"reading_desk"],
 		[Vector3(-0.65, 0.41, 0.10), Vector3(0.33, 0.82, 0.65), oak],
 		[Vector3(0.65, 0.41, 0.10), Vector3(0.10, 0.82, 0.65), oak],
 		# Tuck the desk chair under the worktop so the north approach stays clear.
 		[Vector3(0, 0.26, -0.16), Vector3(0.49, 0.52, 0.46), oak],
 		[Vector3(0, 0.77, -0.35), Vector3(0.49, 0.64, 0.09), pine],
 		[Vector3(0.37, 1.12, 0.20), Vector3(0.07, 0.43, 0.07), oak],
-		[Vector3(0.29, 1.35, 0.20), Vector3(0.34, 0.13, 0.24), linen],
 	])
 	# This case dresses the room; the existing Study shelf is still the book source.
 	_place_furniture(obstacles.reading_bookcase, rooms, [
@@ -933,7 +956,9 @@ func _place_furniture(obstacle: Dictionary, rooms: Dictionary, parts: Array,
 		# reverses both horizontal offsets without changing box dimensions.
 		if front == Vector3i.FORWARD:
 			offset = Vector3(-offset.x, offset.y, -offset.z)
-		_box(center + offset, part[1], part[2], obstacle.room, false, floor)
+		var body := _box(center + offset, part[1], part[2], obstacle.room, false, floor)
+		if part.size() > 3:
+			body.set_meta(&"portable_surface", part[3])
 
 
 func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
@@ -975,6 +1000,8 @@ func _draw_stairs(flight: Array, rooms: Dictionary) -> void:
 			center.y = _cell_center(lower).y + tread_rise * step
 			var tread := _box(center, size, Color("#a8825e"), room_id, false, landing.y)
 			_tag_target(tread, room_id, &"stairs")
+			if flight == House.STAIRS[0] and step == House.CREAK_TREAD:
+				_tag_preparation(tread, &"floorboards", House.STAIR_CREAK_CELL)
 		# The open side borders the hall below and the edge of the cutaway upstairs.
 		# Draw the banister without adding new pick targets on the flight.
 		var rail_start := _stair_position(lower, upper, start) + rail_offset

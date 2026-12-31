@@ -43,12 +43,12 @@ same thresholds as a door. Ordinary cues stay local; loud cues cross one
 connection without remote source attribution; very loud cues can reach the
 house without attribution. Rooms do not become adjacent by stacking or through
 multiple connections. Producer microphone reach is separate from contestant
-perception: prepared effects retain their existing source-room witness rules.
-The previous Parlor and Study device sites and Study natural timber candidates
-still match their original cells. New rooms have no added installed device
-sites. Existing portable placement uses walkable floor or the Parlor table
-and Study desk; stair and furniture clearance still applies. Floor plans and
-camera views carry no private cognition or hidden natural-board positions.
+perception: prepared effects retain source-room witnesses, with the person
+crossing the prepared stair tread also a witness. The original Parlor and
+Study sites and natural timber candidates retain their cells. See the
+[eligible fixtures and surfaces](rowan-house-plan.md#intervention-eligibility-253)
+for the other circulation and room targets. Floor plans and camera views carry
+no private cognition or hidden natural-board positions.
 
 ```sh
 godot --headless --path game --script res://tests/house_navigation.gd
@@ -305,7 +305,13 @@ experience one point of brief unease on first exposure. Familiarity is private
 and specific to creaks; subsequent creaks are still heard and projected. This
 provisional appraisal adds no stress, pending reaction, or acute emergence input.
 
-House audio projects the cue only where authorized. The original two-room
+The authored stair source is also accepted in `creaky_cells`. It resolves on
+an actual move along the stair edge, not an idle tick nor a step onto its
+non-walkable source cell. Capture uses the Stair Hall microphone and presents
+the sample at the same progress as the rendered tread when that edge is still
+onscreen in time. Catch-up retains ordinary batched audio behavior.
+
+House audio projects the cue only where authorized. The original
 regression fixture uses the eligible Parlor cell at `(-2, 0, 0)`, near the doorway.
 In the normal preview, the player must prepare that patch first. Some ordinary routes
 step on it; others reach their destination without touching it. With seed 21

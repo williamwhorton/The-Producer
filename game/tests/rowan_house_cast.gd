@@ -171,13 +171,12 @@ func _capture_upper_fronts() -> void:
 func _disturbed() -> void:
 	_press(BRIEFING + "Continue")
 	for room: StringName in FLOOR_POINTS:
-		_main._select_target(room, &"room", FLOOR_POINTS[room])
-		for effect: StringName in [&"thermostat", &"floorboards"]:
-			_main._confirm_action(effect)
+		var effects := [&"thermostat", &"floorboards", &"bulb"]
 		if room == PARLOR:
-			_main._confirm_action(&"phone")
-		_press("PreparationControls/Bulb")
-		_main._prepare_targeted_bulb(room)
+			effects.append(&"phone")
+		for effect: StringName in effects:
+			_main._set_fixture_targeting(effect)
+			_main._prepare_targeted_site(Main.SkirmishPreparations.site_in_room(effect, room))
 	_press("PreparationControls/StartPaused")
 	for order: Array in [[PARLOR, &"hot"], [STUDY, &"hot"], [PARLOR, &"ring"],
 			[PARLOR, &"pop_bulb"], [STUDY, &"pop_bulb"]]:

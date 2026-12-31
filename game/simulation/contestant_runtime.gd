@@ -91,13 +91,13 @@ func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: 
 	_telephone = preparations.get("telephone", {}).duplicate()
 	_doll_hook = preparations.get("nightly_doll_for", &"")
 	for cell: Variant in preparations.get("creaky_cells", []):
-		if cell is Vector3i and House.is_walkable(cell):
+		if cell is Vector3i and (House.is_walkable(cell) or cell == House.STAIR_CREAK_CELL):
 			_prepared_creaky_cells[cell] = true
 	for cell: Vector3i in natural_floorboards:
 		_natural_creaky_cells[cell] = true
 	# The preview models one prepared fixture per eligible room.
 	for cell: Variant in preparations.get("bulb_cells", []):
-		if cell is Vector3i and House.is_walkable(cell):
+		if cell is Vector3i and (House.is_walkable(cell) or House.is_light_fixture(cell)):
 			var room := House.room_at(cell)
 			if not _bulbs.has(room):
 				_bulbs[room] = {"cell": cell, "state": Bulb.READY}
@@ -168,7 +168,7 @@ func dimmed_room_observations() -> Array[Dictionary]:
 
 
 func take_audible_events() -> Array[Dictionary]:
-	return _observations._take_audible_events(_clock.current_tick())
+	return _observations._take_audible_events(_clock.current_tick(), _clock.tick_progress())
 
 
 func focus_room(room: StringName) -> void:
@@ -292,13 +292,17 @@ func _room_witnesses(room: StringName) -> Array[StringName]:
 	return witnesses
 
 
-func _creak(cell: Vector3i) -> void:
+func _creak(cell: Vector3i, crossing: StringName = &"", play_after := 0.0) -> void:
 	var room := House.room_at(cell)
 	var tick := _clock.current_tick()
 	_clock._trace(&"floorboard_creak", {"cell": cell,
 		"natural": _natural_creaky_cells.has(cell), "prepared": _prepared_creaky_cells.has(cell)})
-	_observations._capture_sound({"kind": &"floorboard_creak", "cell": cell, "tick": tick}, tick)
-	perceive_event(cell, Cue.FLOORBOARD_CREAK, _room_witnesses(room))
+	_observations._capture_sound({"kind": &"floorboard_creak", "cell": cell, "tick": tick},
+			tick, ObservationProjector.Loudness.ORDINARY, play_after)
+	var witnesses := _room_witnesses(room)
+	if crossing != &"" and crossing not in witnesses:
+		witnesses.append(crossing)
+	perceive_event(cell, Cue.FLOORBOARD_CREAK, witnesses)
 
 
 func _step_entity() -> void:
@@ -342,10 +346,13 @@ func present_disturbance(cell: Vector3i) -> bool:
 # recipients or producer surveillance coverage. No player-facing command
 # supplies witnesses or cue appraisals.
 func perceive_event(cell: Vector3i, cue: Cue, witnesses: Array[StringName]) -> bool:
-	# A prop on furniture has a source cell that actors cannot stand in.
+	# Fixtures on furniture and the tread have sources actors cannot stand in.
 	if (not House.is_walkable(cell) and not (
 			(cue == Cue.DOLL_SEEN and House.supports_portable(cell, true))
-			or (cue == Cue.TELEPHONE_RING and cell == House.PHONE_CELL))) or cue not in Cue.values():
+			or (cue == Cue.TELEPHONE_RING and cell == House.PHONE_CELL)
+			or (cue == Cue.BULB_POP and House.is_light_fixture(cell))
+			or (cue == Cue.FLOORBOARD_CREAK and cell == House.STAIR_CREAK_CELL)
+			)) or cue not in Cue.values():
 		return false
 	for id: StringName in witnesses:
 		if not _actors.has(id):
@@ -628,6 +635,7 @@ func _step() -> void:
 	var stress_by_room: Dictionary[StringName, int] = {}
 	var believers_by_room: Dictionary[StringName, int] = {}
 	var creaks: Array[Vector3i] = []
+	var stair_creaks: Dictionary[StringName, float] = {}
 	var departures: Array[StringName] = []
 	var is_night := _calendar != null and _calendar.daylight_at_tick(_clock.current_tick()) == 0.0
 	for id: StringName in _actors:
@@ -642,11 +650,16 @@ func _step() -> void:
 			believers_by_room[room] = believers_by_room.get(room, 0) + 1
 		var route: Array[Vector3i] = actor.route
 		if not route.is_empty():
+			var from: Vector3i = actor.cell
 			if not _move_one_cell(actor):
 				_finish_ordinary(id, actor, &"failed")
 				_begin(actor, &"", [])
 				actor.erase("knock_lead")
 				actor.erase("phone_lead")
+			elif from.y != actor.cell.y and _prepared_creaky_cells.has(House.STAIR_CREAK_CELL) \
+					and from in House.STAIRS[0] and actor.cell in House.STAIRS[0]:
+				stair_creaks[id] = House.STAIR_CREAK_PROGRESS if from.y < actor.cell.y \
+						else 1.0 - House.STAIR_CREAK_PROGRESS
 			elif _natural_creaky_cells.has(actor.cell) or _prepared_creaky_cells.has(actor.cell):
 				creaks.append(actor.cell)
 		else:
@@ -670,6 +683,8 @@ func _step() -> void:
 	# on the interior threshold. Hearing does not depend on cast iteration order.
 	for cell: Vector3i in creaks:
 		_creak(cell)
+	for id: StringName in stair_creaks:
+		_creak(House.STAIR_CREAK_CELL, id, stair_creaks[id])
 	for id: StringName in departures:
 		var actor: Dictionary = _actors[id]
 		actor["departure"] = {

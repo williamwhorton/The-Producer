@@ -120,16 +120,26 @@ func _enter_preparation() -> void:
 
 func _prepare_and_start(queue_capture := "two-orders") -> void:
 	await _enter_preparation()
+	var fixtures: PopupMenu = _hud.get_node("PreparationControls/Fixtures").get_popup()
+	var world := _main.get_node("Dollhouse")
 	for room: StringName in FLOOR_POINTS:
-		await _pick_room(room)
-		for action: StringName in [&"thermostat", &"floorboards"]:
-			await _choose_action(action)
-		if room == &"parlor":
-			await _choose_action(&"phone")
-		await _click_control("PreparationControls/Bulb")
-		var bulb := Vector3(-2.5 if room == &"parlor" else 3.5,
-				preload("res://world/dollhouse.gd").BULB_HEIGHT, 1.0)
-		await _click(root.get_camera_3d().unproject_position(bulb))
+		for index in fixtures.item_count:
+			var effect: StringName = fixtures.get_item_metadata(index)
+			var cell: Variant = Main.SkirmishPreparations.site_in_room(effect, room)
+			if cell == null:
+				continue
+			var point: Vector3 = world._cell_center(cell)
+			match effect:
+				&"bulb":
+					point = world._bulb_position(cell)
+				&"floorboards":
+					point.y += 0.004
+				&"thermostat":
+					point += Vector3(Main.House.THERMOSTAT_WALLS[cell] * 0.36, 1.32, 0)
+				&"phone":
+					point += Main.House.PHONE_OFFSET + Vector3.UP * 0.57
+			fixtures.index_pressed.emit(index)
+			await _click(world.screen_anchor(point))
 	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
 		_check(false, "Start paused did not create the runtime")

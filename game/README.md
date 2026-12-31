@@ -173,16 +173,17 @@ Every new skirmish starts with no preparations installed. Once in preparation, p
 zoom, and switch floors at your leisure. **Participant dossiers** opens the same
 authored research cards available from participant markers after starting.
 
-Click a room floor for its eligible sites, or a raised device marker to work
-on that fixture alone. Select **Prepare: …** and **Apply change** to install
-it; choose **Remove: …** and **Apply change** to undo it.
+Choose an effect under **Prepare fixture**, then click a teal-highlighted
+physical target. Select that effect again and click an amber target to undo
+its preparation. Change floors while targeting to see eligible sites upstairs;
+press **Esc** to cancel. The nightly doll still uses drag-and-drop.
 
 | Effect | Provisional sites and live use |
 | --- | --- |
-| Creaky floorboards | One marked patch each in the Parlor and Study. Creaks on footsteps only. |
-| Remote thermostat | One fixture each in the Parlor and Study. Starts comfortable; choose its setpoint live. |
+| Creaky floorboards | Authored exposed timber patches on both floors and a stair tread. Creaks on actual footsteps and traversal only. |
+| Remote thermostat | Parlor, Study and upper Landing wall controls. Each starts comfortable; choose its zone's setpoint live. |
 | Disconnected phone ringer | One fixed Parlor telephone; its prepared ringer does not connect a call. |
-| Popping bulb | One fixture each in the Parlor and Study. Each prepared bulb can be popped once. |
+| Popping bulb | Overhead lights in Parlor, Study, Kitchen, Dining, Stair Hall and Landing; existing lamps in both bedrooms and Reading Room. Each prepared bulb can be popped once. |
 
 You can install any combination, including none. This slice has no setup
 timer or financial budget. **Start skirmish** commits the choices and starts
@@ -205,11 +206,10 @@ To reproduce victory, use seed 21:
 godot --path game -- --scenario-seed=21
 ```
 
-1. Choose **New Game**, continue from the briefing, then prepare **Creaky
-   floorboards** and **Remote thermostat** in the Parlor and Study, plus the
-   **Disconnected phone ringer** in the Parlor. For each room's bulb, select
-   **Prepare popping bulb** and click the highlighted physical bulb. Repeat on
-   the same bulb to remove its preparation, or press Esc to leave targeting.
+1. Choose **New Game**, continue from the briefing, then use **Prepare fixture**
+   to select and target the **Creaky floorboards**, **Remote thermostat** and
+   **Popping bulb** in each of Parlor and Study. Prepare the **Disconnected
+   phone ringer** at the red Parlor phone.
 2. Choose **Start paused** to hold at **Day 1 · 08:00** (tick 0). Using **Confirm for resume** for
    each action, queue **Set hot** in Parlor then Study, **Ring disconnected
    phone** and **Pop prepared bulb** in Parlor, then **Pop prepared bulb** in Study.
