@@ -7,6 +7,10 @@ config/name="The Producer"
 run/main_scene="res://ui/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
+[autoload]
+
+GameWindow="*res://ui/game_window.gd"
+
 [display]
 
 window/size/viewport_width=1040

@@ -93,6 +93,7 @@ func _ready() -> void:
 	$HouseHUD.speed_changed.connect(_set_speed)
 	$HouseHUD.floor_changed.connect(_show_floor)
 	$HouseHUD.overview_requested.connect($Dollhouse.reset_overview)
+	$HouseHUD.view_rotated.connect($Dollhouse.rotate_view)
 	$HouseHUD.action_confirmed.connect(_confirm_action)
 	$HouseHUD.dossier_requested.connect(_open_dossier)
 	$HouseHUD.order_cancelled.connect(_cancel_order)

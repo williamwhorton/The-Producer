@@ -23,6 +23,11 @@ const ZOOM_STEP := 1.1
 # Logical pixels reserved by the compact HouseHUD control strips.
 const CONTROL_STRIP := 48.0
 const NIGHTLY_STRIP := 104.0
+const CAMERA_PIVOT := Vector3(0.5, 0.25, -1.8)
+const WALL_CUT_HEIGHT := 0.24
+const WALL_BACKDROP_HEIGHT := 1.65
+const WALL_CUT_COLOR := Color("#252c3a")
+const WALL_BACKDROP_COLOR := Color("#566176")
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
 const STAIR_START := 0.1
 const STAIR_END := 0.9 # Both landings have half a cell beyond their centers.
@@ -41,6 +46,7 @@ const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
+var _exterior_walls: Dictionary[StaticBody3D, Vector3] = {}
 var _displayed_floor := 0
 var _overview_meshes: Dictionary[int, Array] = {}
 var _overview_size: float
@@ -101,7 +107,7 @@ func _ready() -> void:
 
 
 func show_plan(plan: Dictionary) -> void:
-	var rim := Color("#252c3a")
+	var rim := WALL_CUT_COLOR
 	var room_colors := {
 		&"parlor": Color("#697d77"), &"study": Color("#867268"),
 		&"entry_hall": Color("#917d68"), &"stair_hall": Color("#917d68"),
@@ -129,14 +135,16 @@ func show_plan(plan: Dictionary) -> void:
 				room_id, true, floor)
 	for edge: Array in plan.walls:
 		var outward: Vector3i = edge[1] - edge[0]
-		# Leave clipped exterior walls as a backdrop and cut partitions below eye level.
-		var outer_wall := House.room_at(edge[1]) == NO_ROOM
-		var tall := outer_wall and (outward.x < 0 or outward.z < 0)
-		var height := 1.65 if tall else 0.24
 		var center := _cell_center(edge[0]).lerp(_cell_center(edge[1]), 0.5)
-		var size := Vector3(1, height, 0.10) if outward.x == 0 else Vector3(0.10, height, 1)
-		_box(center + Vector3.UP * height / 2, size, Color("#566176") if tall else rim,
+		var size := Vector3(1, WALL_CUT_HEIGHT, 0.10) if outward.x == 0 \
+				else Vector3(0.10, WALL_CUT_HEIGHT, 1)
+		var exterior := House.room_at(edge[1]) == NO_ROOM
+		var bottom_offset := 0.0 if exterior else WALL_CUT_HEIGHT / 2
+		var wall := _box(center + Vector3.UP * bottom_offset, size, rim,
 				NO_ROOM, false, edge[0].y)
+		if exterior:
+			_exterior_walls[wall] = Vector3(outward)
+	_update_wall_cutaway()
 	for edge: Array in plan.exits:
 		_draw_threshold(edge[0], edge[1], "EXIT")
 	_draw_threshold(plan.back_door[0], plan.back_door[1], "BACK DOOR")
@@ -153,8 +161,40 @@ func show_plan(plan: Dictionary) -> void:
 	show_floor(_displayed_floor)
 
 
+func rotate_view(quarter_turn: int) -> void:
+	# A queued screen-space click belongs to the view it was made in. Keep the
+	# selected room, fixture targeting mode and already-proposed placements.
+	_pending_click = false
+	if _release_point != null:
+		cancel_portable_drag()
+		portable_dropped.emit({})
+	var pivot := CAMERA_PIVOT + Vector3.UP * (_displayed_floor * FLOOR_HEIGHT)
+	var turn := Basis(Vector3.UP, quarter_turn * PI / 2.0)
+	var view := _camera.transform
+	_camera.transform = Transform3D((turn * view.basis).orthonormalized(),
+			pivot + turn * (view.origin - pivot))
+	_update_wall_cutaway()
+
+
+func _update_wall_cutaway() -> void:
+	# Orthographic visibility depends on viewing direction, not the pan offset.
+	# Keep the exterior backdrop opposite the camera and cut the near side.
+	for wall: StaticBody3D in _exterior_walls:
+		var tall := _exterior_walls[wall].dot(_camera.basis.z) < 0.0
+		var height := WALL_BACKDROP_HEIGHT if tall else WALL_CUT_HEIGHT
+		var collider: CollisionShape3D = wall.get_node("Shape")
+		var visual: MeshInstance3D = wall.get_child(1)
+		var size := Vector3(visual.mesh.size.x, height, visual.mesh.size.z)
+		collider.shape.size = size
+		collider.position.y = height / 2
+		visual.mesh.size = size
+		visual.position.y = height / 2
+		visual.mesh.material.albedo_color = WALL_BACKDROP_COLOR if tall else WALL_CUT_COLOR
+
+
 func show_floor(floor: int) -> void:
 	if floor != _displayed_floor:
+		_pending_click = false
 		# Transient visual cues are not banked for a later camera visit.
 		_sound_time_left.clear()
 		_flash_time_left = 0.0

@@ -21,6 +21,16 @@ godot --headless --path game --editor --import --quit
 godot --path game
 ```
 
+The provisional native game window minimum is **1248×768 client pixels**
+([#251](https://github.com/williamwhorton/The-Producer/issues/251)). This gives
+the current HUD and dollhouse 20% more room on each axis than the **1040×640**
+logical canvas while keeping the same layout and aspect ratio. On a small
+display the minimum shrinks proportionally to fit the available work area,
+accounting for window decorations (with a conservative panel/title-bar
+allowance on Wayland, where those extents are unavailable). Fractional display
+scaling can round the native client by a pixel. This is a prototype sizing
+choice, not a supported-display or distribution-platform requirement.
+
 1. The window opens to **The Producer** title screen. **Load Game** is disabled.
    **Settings** offers the same effect mute and reduced-flash options as **F6**;
    they apply until you exit the game. Choose **New Game** to open **The Rowan
@@ -52,9 +62,10 @@ godot --path game
    hover highlighting (or release **Alt** if using hold alone). The toggle stays
    on through navigation, menu dismissal and the switch to live play for this
    run. Live fixtures highlight only while their prepared action is available.
-5. Right-drag to pan and scroll over a target to zoom toward it. Click **Overview**
-   beside the floor selector to fit and recenter the selected floor. The mic
-   remains in the selected room even offscreen or when a selected contestant walks away. Click the
+5. Use **Rotate left** and **Rotate right** above the floor selector to turn
+    the orthographic view by a quarter turn. Near exterior walls are cut low
+    at each angle. Right-drag to pan and scroll to zoom. The mic remains in the
+    selected room even offscreen or when a selected contestant walks away. Click the
    background or press **Esc** to dismiss the menu without changing focus.
    Navigation and selection also work while paused.
 
