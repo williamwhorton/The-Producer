@@ -50,6 +50,9 @@ func _run() -> void:
 	await _check_victory_results()
 	await _new_skirmish()
 	await _check_victory_during_preparation_hour()
+	if _failures != 0:
+		quit(1)
+		return
 	await _check_victory_results()
 	await _new_skirmish()
 	_check(_main.get_node("Dollhouse/Floor0").get_node_or_null("StagedDoll") == null,
@@ -178,7 +181,8 @@ func _prepare_and_start(queue_capture := "two-orders") -> void:
 			and pending.item_count == 5
 			and _main._runtime.thermostat_setting(&"parlor") == Runtime.Temperature.COMFORTABLE
 			and _main._runtime.bulb_status(&"parlor") == Runtime.Bulb.READY,
-			"Start paused keeps all five initial orders pending without racing the first tick")
+			"Start paused keeps all five initial orders pending without racing the first tick: %s"
+			% _main._pending_orders)
 	await _click_control("TimeControls/Pause")
 
 
@@ -402,6 +406,10 @@ func _pick_room(room: StringName) -> void:
 
 
 func _click_control(path: NodePath) -> void:
+	# Option selection and order counts can resize or reanchor these controls.
+	# Let that layout settle before sampling the click position.
+	_main._process(0.0)
+	await process_frame
 	await _click(_hud.get_node(path).get_global_rect().get_center())
 
 
@@ -412,7 +420,6 @@ func _click(position: Vector2) -> void:
 	root.push_input(motion, true)
 	_mouse_button(position, true)
 	await process_frame
-	_main._process(0.0)
 	_mouse_button(position, false)
 	await physics_frame
 	await physics_frame
