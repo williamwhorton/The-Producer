@@ -60,6 +60,8 @@ check --script res://tests/haunting_outcome.gd
 check --script res://tests/skirmish_outcome.gd
 check --script res://tests/rowan_house_cast.gd -- --scenario-seed=21
 check --script res://tests/rowan_house_cast.gd -- --scenario-seed=21 --rowan-house-four
+check --script res://tests/rowan_house_multi_day.gd
+check --script res://tests/rowan_house_multi_day.gd -- --rowan-house-four
 check --script res://tests/contestant_counterplay.gd
 check --script res://tests/live_observations.gd
 check --script res://tests/room_surveillance.gd
