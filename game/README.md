@@ -80,6 +80,9 @@ For QA, bypass the title screen with `godot --path game res://main.tscn`.
 The import command prepares the local dossier portraits. No asset downloads,
 plugins, or runtime services are needed.
 
+See the [house viewport comparison for #252](../docs/issue-252-viewport-evidence.md)
+for same-window captures and measured magnification.
+
 For the four-participant Rowan House playtest (#168), run from the repository root:
 
 ```sh

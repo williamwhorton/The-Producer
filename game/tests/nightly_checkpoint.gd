@@ -240,22 +240,29 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	hud.set_paused(false)
 	main._process(1.0)
 	await _click(hud.get_node(PANEL + "Continue"))
-	await _start_drag(hud.get_node(PREP + "Doll"))
+	var doll: Button = hud.get_node(PREP + "Doll")
+	await _start_drag(doll)
 	await _press_key(KEY_2)
+	var upper_site := Vector3(1.5, 3.3, 0)
+	var upper_cell := Vector3i(1, 1, 0)
+	await _drop_at(upper_site)
+	_check(main._doll_proposal.get("cell") == upper_cell, "Overview supports a snapped drop upstairs")
+	await _click(hud.get_node(PREP + "Cancel"))
+	await _start_drag(doll)
 	var camera := root.get_camera_3d()
 	var original_position := camera.position
 	var original_size := camera.size
-	var upper_site := Vector3(1.5, 3.3, 0)
 	var point := camera.unproject_position(upper_site)
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.relative = Vector2(28, 16)
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT
 	root.push_input(motion, true)
-	_mouse(point, true, MOUSE_BUTTON_WHEEL_UP)
-	var upper_cell := Vector3i(1, 1, 0)
+	point = camera.unproject_position(upper_site)
+	for notch in 20:
+		_mouse(point, true, MOUSE_BUTTON_WHEEL_UP)
 	await _drop_at(upper_site)
-	_check(camera.position != original_position and camera.size < original_size
+	_check(camera.position != original_position and camera.size < original_size / 2.0
 			and world._displayed_floor == 1 and hud.get_node("Floor").selected == 1
 			and main._doll_proposal.get("cell") == upper_cell,
 			"an in-flight drag tracks the switched floor, panned camera and zoom (floor %s, position %s, zoom %s, proposal %s)" % [

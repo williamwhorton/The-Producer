@@ -23,9 +23,23 @@ script = ExtResource("1_hud")
 
 [node name="EffectOptions" type="PopupMenu" parent="."]
 
+[node name="TopStrip" type="ColorRect" parent="."]
+anchor_right = 1.0
+offset_bottom = 48.0
+mouse_filter = 2
+color = Color(0.047, 0.059, 0.075, 1)
+
+[node name="BottomStrip" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -48.0
+mouse_filter = 2
+color = Color(0.047, 0.059, 0.075, 1)
+
 [node name="Heading" type="VBoxContainer" parent="."]
-offset_left = 28.0
-offset_top = 20.0
+offset_left = 16.0
+offset_top = 15.0
 mouse_filter = 2
 
 [node name="Title" type="Label" parent="Heading"]
@@ -35,6 +49,7 @@ text = "The Producer"
 
 [node name="Subtitle" type="Label" parent="Heading"]
 theme_override_colors/font_color = Color(0.70, 0.75, 0.81, 1)
+mouse_filter = 2
 text = "SCENARIO BRIEFING"
 
 [node name="Briefing" type="ColorRect" parent="."]
@@ -78,8 +93,8 @@ visible = false
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -600.0
-offset_top = 28.0
-offset_right = -28.0
+offset_top = 12.0
+offset_right = -16.0
 alignment = 2
 mouse_filter = 2
 
@@ -101,8 +116,8 @@ tooltip_text = "Enter the live cameras paused, before the first simulation tick.
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -560.0
-offset_top = 28.0
-offset_right = -28.0
+offset_top = 12.0
+offset_right = -16.0
 alignment = 2
 mouse_filter = 2
 
@@ -171,7 +186,7 @@ visible = false
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -275.0
-offset_top = 68.0
+offset_top = 52.0
 offset_right = -28.0
 theme_override_styles/panel = SubResource("StyleBox_panel")
 
@@ -187,7 +202,7 @@ visible = false
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -425.0
-offset_top = 68.0
+offset_top = 52.0
 offset_right = -28.0
 offset_bottom = 335.0
 theme_override_styles/panel = SubResource("StyleBox_panel")
@@ -201,7 +216,7 @@ custom_minimum_size = Vector2(287, 0)
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -315.0
-offset_top = 68.0
+offset_top = 52.0
 offset_right = -28.0
 theme_override_styles/panel = SubResource("StyleBox_panel")
 
@@ -236,30 +251,44 @@ autowrap_mode = 2
 [node name="Close" type="Button" parent="DossierPanel/Card"]
 text = "Close dossier"
 
-[node name="Footer" type="VBoxContainer" parent="."]
+[node name="Footer" type="HBoxContainer" parent="."]
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 28.0
-offset_top = -77.0
-offset_bottom = -20.0
+offset_left = 16.0
+offset_top = -44.0
+offset_bottom = -12.0
 mouse_filter = 2
+theme_override_constants/separation = 14
 
 [node name="Room" type="Label" parent="Footer"]
 theme_override_colors/font_color = Color(0.96, 0.90, 0.78, 1)
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 18
 
 [node name="Hint" type="Label" parent="Footer"]
 theme_override_colors/font_color = Color(0.70, 0.75, 0.81, 1)
+theme_override_font_sizes/font_size = 14
+
+[node name="Overview" type="Button" parent="."]
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = -251.0
+offset_right = -164.0
+offset_top = -44.0
+offset_bottom = -12.0
+text = "Overview"
+tooltip_text = "Fit the entire selected floor. Scroll to zoom; right-drag to pan."
 
 [node name="Floor" type="OptionButton" parent="."]
 anchor_left = 1.0
 anchor_right = 1.0
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = -190.0
-offset_right = -28.0
-offset_top = -56.0
-offset_bottom = -20.0
+offset_left = -158.0
+offset_right = -16.0
+offset_top = -44.0
+offset_bottom = -12.0
 item_count = 2
 selected = 0
 popup/item_0/text = "Ground floor"
@@ -295,8 +324,8 @@ anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = -355.0
 offset_right = 355.0
-offset_top = -161.0
-offset_bottom = -85.0
+offset_top = -124.0
+offset_bottom = -48.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.92, 0.73, 1)
 theme_override_colors/font_outline_color = Color(0.06, 0.05, 0.07, 1)
@@ -383,34 +412,40 @@ text = "Continue to nightly preparation"
 
 [node name="NightlyPreparation" type="PanelContainer" parent="."]
 visible = false
-offset_left = 28.0
-offset_right = 250.0
-offset_top = 105.0
+anchor_right = 1.0
+offset_left = 16.0
+offset_right = -16.0
+offset_top = 8.0
 theme_override_styles/panel = SubResource("StyleBox_panel")
 
-[node name="Content" type="VBoxContainer" parent="NightlyPreparation"]
-theme_override_constants/separation = 5
+[node name="Content" type="GridContainer" parent="NightlyPreparation"]
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 4
+columns = 4
 
 [node name="Title" type="Label" parent="NightlyPreparation/Content"]
 text = "Nightly preparation"
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 18
 
 [node name="Date" type="Label" parent="NightlyPreparation/Content"]
-autowrap_mode = 2
+theme_override_font_sizes/font_size = 14
 
 [node name="Allowance" type="Label" parent="NightlyPreparation/Content"]
-text = "Nightly allowance: 1 minor change"
+text = "Allowance: 1 minor change"
+theme_override_font_sizes/font_size = 14
+
+[node name="Status" type="Label" parent="NightlyPreparation/Content"]
+custom_minimum_size = Vector2(310, 0)
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
 autowrap_mode = 2
 
 [node name="Doll" type="Button" parent="NightlyPreparation/Content"]
 text = "Drag porcelain doll"
 focus_mode = 0
 
-[node name="Status" type="Label" parent="NightlyPreparation/Content"]
-autowrap_mode = 2
-
-[node name="Cancel" type="Button" parent="NightlyPreparation/Content"]
-text = "Clear proposed placement"
-
 [node name="Resume" type="Button" parent="NightlyPreparation/Content"]
 text = "Confirm and resume"
+
+[node name="Cancel" type="Button" parent="NightlyPreparation/Content"]
+text = "Clear proposal"
