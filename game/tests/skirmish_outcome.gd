@@ -143,6 +143,24 @@ func _prepare_and_start(queue_capture := "two-orders") -> void:
 					point += Main.House.PHONE_OFFSET + Vector3.UP * 0.57
 			fixtures.index_pressed.emit(index)
 			await _click(world.screen_anchor(point))
+		await _pick_room(room)
+		for action: StringName in [&"thermostat", &"floorboards"]:
+			await _choose_action(action)
+		if room == &"parlor":
+			await _choose_action(&"phone")
+		await _click_control("PreparationControls/Bulb")
+		var bulb := Vector3(-2.5 if room == &"parlor" else 3.5,
+				preload("res://world/dollhouse.gd").BULB_HEIGHT, 1.0)
+		var point := root.get_camera_3d().unproject_position(bulb)
+		if room == &"parlor":
+			for notch in 20:
+				var wheel := InputEventMouseButton.new()
+				wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+				wheel.pressed = true
+				wheel.position = point
+				root.push_input(wheel, true)
+		await _click(point)
+		await _click_control("Overview")
 	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
 		_check(false, "Start paused did not create the runtime")

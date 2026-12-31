@@ -18,6 +18,16 @@ const SOUND_DISPLAY_SECONDS := 1.0
 const FLASH_SECONDS := 0.16
 const DIMMED_FLOOR_FACTOR := 0.45
 const FLOOR_HEIGHT := 3.3
+const INSPECTION_SIZE := 4.5
+const ZOOM_STEP := 1.1
+# Logical pixels reserved by the compact HouseHUD control strips.
+const CONTROL_STRIP := 48.0
+const NIGHTLY_STRIP := 104.0
+const CAMERA_PIVOT := Vector3(0.5, 0.25, -1.8)
+const WALL_CUT_HEIGHT := 0.24
+const WALL_BACKDROP_HEIGHT := 1.65
+const WALL_CUT_COLOR := Color("#252c3a")
+const WALL_BACKDROP_COLOR := Color("#566176")
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
 const House = preload("res://simulation/house_layout.gd")
 const STAIR_START := House.STAIR_START
@@ -36,7 +46,12 @@ const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
+var _exterior_walls: Dictionary[StaticBody3D, Vector3] = {}
 var _displayed_floor := 0
+var _overview_meshes: Dictionary[int, Array] = {}
+var _overview_size: float
+var _at_overview := true
+var _top_strip := CONTROL_STRIP
 var _participant_motion: Dictionary[Node3D, Dictionary] = {}
 var _stairs: Array
 var _room_materials: Dictionary[StringName, Dictionary] = {}
@@ -69,7 +84,6 @@ var _portable_shape := BoxShape3D.new()
 var context_selection_enabled := true
 
 @onready var _camera: Camera3D = $Camera3D
-@onready var _initial_camera_size: float = _camera.size
 @onready var _sound_labels := {
 	&"telephone_ring": $RingCue, &"bulb_pop": $PopCue,
 }
@@ -81,6 +95,8 @@ var context_selection_enabled := true
 
 func _ready() -> void:
 	_camera.look_at(Vector3(0.5, 0.25, -1.8))
+	_overview_size = _camera.size
+	get_viewport().size_changed.connect(_update_overview)
 	_selection_material.albedo_color = SELECTION_COLOR
 	_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -95,7 +111,7 @@ func _ready() -> void:
 
 
 func show_plan(plan: Dictionary) -> void:
-	var rim := Color("#252c3a")
+	var rim := WALL_CUT_COLOR
 	var room_colors := {
 		&"parlor": Color("#697d77"), &"study": Color("#867268"),
 		&"entry_hall": Color("#917d68"), &"stair_hall": Color("#917d68"),
@@ -123,14 +139,16 @@ func show_plan(plan: Dictionary) -> void:
 				room_id, true, floor)
 	for edge: Array in plan.walls:
 		var outward: Vector3i = edge[1] - edge[0]
-		# Leave clipped exterior walls as a backdrop and cut partitions below eye level.
-		var outer_wall := House.room_at(edge[1]) == NO_ROOM
-		var tall := outer_wall and (outward.x < 0 or outward.z < 0)
-		var height := 1.65 if tall else 0.24
 		var center := _cell_center(edge[0]).lerp(_cell_center(edge[1]), 0.5)
-		var size := Vector3(1, height, 0.10) if outward.x == 0 else Vector3(0.10, height, 1)
-		_box(center + Vector3.UP * height / 2, size, Color("#566176") if tall else rim,
+		var size := Vector3(1, WALL_CUT_HEIGHT, 0.10) if outward.x == 0 \
+				else Vector3(0.10, WALL_CUT_HEIGHT, 1)
+		var exterior := House.room_at(edge[1]) == NO_ROOM
+		var bottom_offset := 0.0 if exterior else WALL_CUT_HEIGHT / 2
+		var wall := _box(center + Vector3.UP * bottom_offset, size, rim,
 				NO_ROOM, false, edge[0].y)
+		if exterior:
+			_exterior_walls[wall] = Vector3(outward)
+	_update_wall_cutaway()
 	for edge: Array in plan.exits:
 		_draw_threshold(edge[0], edge[1], "EXIT")
 	_draw_threshold(plan.back_door[0], plan.back_door[1], "BACK DOOR")
@@ -142,16 +160,51 @@ func show_plan(plan: Dictionary) -> void:
 	_furnish(plan.obstacles, plan.rooms)
 	if not plan.example_route.is_empty():
 		_draw_route(plan.example_route)
+	for level: int in _floor_views:
+		_overview_meshes[level] = _floor_views[level].find_children("*", "MeshInstance3D", true, false)
 	show_floor(_displayed_floor)
+
+
+func rotate_view(quarter_turn: int) -> void:
+	# A queued screen-space click belongs to the view it was made in. Keep the
+	# selected room, fixture targeting mode and already-proposed placements.
+	_pending_click = false
+	if _release_point != null:
+		cancel_portable_drag()
+		portable_dropped.emit({})
+	var pivot := CAMERA_PIVOT + Vector3.UP * (_displayed_floor * FLOOR_HEIGHT)
+	var turn := Basis(Vector3.UP, quarter_turn * PI / 2.0)
+	var view := _camera.transform
+	_camera.transform = Transform3D((turn * view.basis).orthonormalized(),
+			pivot + turn * (view.origin - pivot))
+	_update_wall_cutaway()
+
+
+func _update_wall_cutaway() -> void:
+	# Orthographic visibility depends on viewing direction, not the pan offset.
+	# Keep the exterior backdrop opposite the camera and cut the near side.
+	for wall: StaticBody3D in _exterior_walls:
+		var tall := _exterior_walls[wall].dot(_camera.basis.z) < 0.0
+		var height := WALL_BACKDROP_HEIGHT if tall else WALL_CUT_HEIGHT
+		var collider: CollisionShape3D = wall.get_node("Shape")
+		var visual: MeshInstance3D = wall.get_child(1)
+		var size := Vector3(visual.mesh.size.x, height, visual.mesh.size.z)
+		collider.shape.size = size
+		collider.position.y = height / 2
+		visual.mesh.size = size
+		visual.position.y = height / 2
+		visual.mesh.material.albedo_color = WALL_BACKDROP_COLOR if tall else WALL_CUT_COLOR
 
 
 func show_floor(floor: int) -> void:
 	if floor != _displayed_floor:
+		_pending_click = false
 		# Transient visual cues are not banked for a later camera visit.
 		_sound_time_left.clear()
 		_flash_time_left = 0.0
 	_camera.position.y += (floor - _displayed_floor) * FLOOR_HEIGHT
 	_displayed_floor = floor
+	_update_overview()
 	for level: int in _floor_views:
 		_floor_views[level].visible = level == floor
 	for marker: Node3D in _contestant_markers.values():
@@ -159,6 +212,51 @@ func show_floor(floor: int) -> void:
 	_show_effects_on_floor()
 	if _portable_preview != null:
 		_portable_preview.visible = _portable_preview_floor == floor
+
+
+func reset_overview() -> void:
+	_at_overview = true
+	_update_overview()
+
+
+func set_nightly_view(active: bool) -> void:
+	_top_strip = NIGHTLY_STRIP if active else CONTROL_STRIP
+	_update_overview()
+
+
+func _update_overview() -> void:
+	var meshes: Array = _overview_meshes.get(_displayed_floor, [])
+	if meshes.is_empty():
+		return
+	var viewport := get_viewport().get_visible_rect().size
+	var fit := _house_view().grow_individual(-16.0, -8.0, -16.0, -8.0)
+	if fit.size.x <= 0.0 or fit.size.y <= 0.0:
+		return
+
+	# Fit the authored cutaway in camera-plane units. Live markers, effects and
+	# drag previews never get a vote in framing or change the view as they move.
+	var axes := _camera.global_basis
+	var low := Vector2(INF, INF)
+	var high := -low
+	for visual: MeshInstance3D in meshes:
+		var box := visual.get_aabb()
+		for corner in 8:
+			var point := visual.global_transform * box.get_endpoint(corner)
+			var projected := Vector2(axes.x.dot(point), -axes.y.dot(point))
+			low = low.min(projected)
+			high = high.max(projected)
+	var bounds := Rect2(low, high - low)
+	_overview_size = maxf(bounds.size.x / fit.size.x, bounds.size.y / fit.size.y) * viewport.y
+	if _at_overview:
+		_camera.size = _overview_size
+		var current := Vector2(axes.x.dot(_camera.global_position), -axes.y.dot(_camera.global_position))
+		var shift := bounds.get_center() - current \
+				- (fit.get_center() - viewport / 2.0) * _overview_size / viewport.y
+		_camera.global_position += axes.x * shift.x - axes.y * shift.y
+
+
+func _house_view() -> Rect2:
+	return get_viewport().get_visible_rect().grow_individual(0.0, -_top_strip, 0.0, -CONTROL_STRIP)
 
 
 func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
@@ -617,7 +715,7 @@ func _input(event: InputEvent) -> void:
 			_release_point = event.position
 		elif event is InputEventMouseButton and event.pressed \
 				and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			_zoom(event.button_index)
+			_zoom(event.button_index, event.position)
 			get_viewport().set_input_as_handled()
 			return
 		elif event is InputEventKey and event.pressed and not event.echo \
@@ -662,21 +760,30 @@ func _unhandled_input(event: InputEvent) -> void:
 				_click_position = event.position
 				_pending_click = true
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-				_zoom(event.button_index)
+				_zoom(event.button_index, event.position)
 			_:
 				return
 		get_viewport().set_input_as_handled()
 
 
 func _pan(relative: Vector2) -> void:
+	_at_overview = false
 	var units_per_pixel := _camera.size / get_viewport().get_visible_rect().size.y
 	var axes := _camera.transform.basis
 	_camera.position += (axes.y * relative.y - axes.x * relative.x) * units_per_pixel
 
 
-func _zoom(button: MouseButton) -> void:
-	var factor := 1.1 if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.1
-	_camera.size = clampf(_camera.size / factor, _initial_camera_size / 1.8, _initial_camera_size / 0.55)
+func _zoom(button: MouseButton, point := Vector2.INF) -> void:
+	var factor := ZOOM_STEP if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / ZOOM_STEP
+	var next_size := clampf(_camera.size / factor, minf(INSPECTION_SIZE, _overview_size), _overview_size)
+	if is_equal_approx(next_size, _camera.size):
+		return
+	if point == Vector2.INF:
+		point = get_viewport().get_visible_rect().get_center()
+	var anchor := _camera.project_ray_origin(point)
+	_camera.size = next_size
+	_camera.global_position += anchor - _camera.project_ray_origin(point)
+	_at_overview = false
 
 
 func _physics_process(_delta: float) -> void:
@@ -728,6 +835,8 @@ func _physics_process(_delta: float) -> void:
 
 
 func _pick(point: Vector2, include_participants := true) -> Dictionary:
+	if not _house_view().has_point(point):
+		return {}
 	var origin := _camera.project_ray_origin(point)
 	var direction := _camera.project_ray_normal(point)
 	var mask := (1 << _displayed_floor) | (PARTICIPANT_PICK_LAYER if include_participants else 0)

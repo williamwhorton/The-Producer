@@ -30,6 +30,7 @@ check() {
 
 check --editor --import
 check --quit-after 2
+check --script res://tests/game_window.gd
 check --script res://tests/main_menu.gd
 check --script res://tests/smoke.gd
 check --script res://tests/smoke.gd -- --show-navigation
@@ -43,6 +44,7 @@ check --script res://tests/skirmish_preparation.gd
 check --script res://tests/skirmish_preparation.gd -- --rowan-house-four
 check --script res://tests/contestant_dossiers.gd
 check --script res://tests/second_floor.gd
+check --script res://tests/dollhouse_rotation.gd
 check --script res://tests/live_dollhouse.gd
 check --script res://tests/participant_motion.gd
 check --script res://tests/contestant_runtime.gd
@@ -59,6 +61,8 @@ check --script res://tests/haunting_outcome.gd
 check --script res://tests/skirmish_outcome.gd
 check --script res://tests/rowan_house_cast.gd -- --scenario-seed=21
 check --script res://tests/rowan_house_cast.gd -- --scenario-seed=21 --rowan-house-four
+check --script res://tests/rowan_house_multi_day.gd
+check --script res://tests/rowan_house_multi_day.gd -- --rowan-house-four
 check --script res://tests/contestant_counterplay.gd
 check --script res://tests/live_observations.gd
 check --script res://tests/room_surveillance.gd
