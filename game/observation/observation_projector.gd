@@ -98,7 +98,8 @@ func _project_room_lighting(tick: int, dimmed_cells: Array[Vector3i]) -> Array[D
 	return dimmed_rooms
 
 
-func _capture_sound(event: Dictionary, tick: int, loudness := Loudness.ORDINARY) -> void:
+func _capture_sound(event: Dictionary, tick: int, loudness := Loudness.ORDINARY,
+		play_after := 0.0) -> void:
 	var room := _covered_room(event, tick, _audio_rooms)
 	var kind: StringName = event.get("kind", &"")
 	if not _can_hear(room, loudness) or kind not in [
@@ -113,6 +114,10 @@ func _capture_sound(event: Dictionary, tick: int, loudness := Loudness.ORDINARY)
 			evidence.location["cell"] = event.cell
 	elif kind == &"bulb_pop":
 		evidence.kind = &"sharp_pop"
+	if play_after > 0.0:
+		# Hold the already-authorized microphone cue until the rendered edge
+		# reaches the tread. Never publish this internal presentation timing.
+		evidence["play_after"] = play_after
 	_pending_sounds.append(evidence)
 
 
@@ -135,10 +140,16 @@ func _capture_bulb_flash(event: Dictionary, tick: int) -> void:
 	})
 
 
-func _take_audible_events(tick: int) -> Array[Dictionary]:
-	# Transfer ownership of the batch. A caller cannot replay it or mutate our data.
-	var result := _pending_sounds
-	_pending_sounds = []
+func _take_audible_events(tick: int, progress := 1.0) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var waiting: Array[Dictionary] = []
+	for event: Dictionary in _pending_sounds:
+		if event.tick == tick and progress < event.get("play_after", 0.0):
+			waiting.append(event)
+		else:
+			event.erase("play_after")
+			result.append(event)
+	_pending_sounds = waiting
 	return _mark_freshness(result, tick)
 
 

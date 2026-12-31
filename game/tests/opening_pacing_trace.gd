@@ -47,7 +47,8 @@ func _replay(scenario: Dictionary, seed_value: int, case_name: String, verbose: 
 	for effect: StringName in Preparations.SITES:
 		if case_name == "untouched" or (case_name == "ring_only" and effect != &"phone"):
 			continue
-		for room: StringName in Preparations.SITES[effect]:
+		# Preserve the historical Parlor/Study loadout for trace comparison.
+		for room: StringName in ([&"parlor"] if effect == &"phone" else [&"parlor", &"study"]):
 			if not setup.set_prepared(effect, room, true):
 				printerr("Invalid preparation site: %s/%s" % [effect, room])
 				return false

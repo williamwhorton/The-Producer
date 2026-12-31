@@ -44,6 +44,38 @@ const STAIR_SPAN := 5
 const STAIRS := [
 	[Vector3i(5, GROUND, 3), Vector3i(5, UPPER, -2)],
 ]
+const STAIR_START := 0.1
+const STAIR_END := 0.9
+const STAIR_TREADS := 14
+const CREAK_TREAD := 7
+# The midpoint tread lies over this reserved stairwell cell, never a route node.
+const STAIR_CREAK_CELL := Vector3i(5, GROUND, 0)
+const STAIR_CREAK_PROGRESS := STAIR_START \
+		+ (STAIR_END - STAIR_START) * (CREAK_TREAD + 0.5) / STAIR_TREADS
+const PREPARABLE_BOARDS := [
+	Vector3i(-2, GROUND, 0), Vector3i(1, GROUND, 0), # Parlor and Study
+	Vector3i(1, GROUND, 2), Vector3i(4, GROUND, 1), # Foyer and lower stair hall
+	Vector3i(-2, GROUND, -3), # Dining
+	Vector3i(-2, UPPER, -4), Vector3i(-2, UPPER, 1), # Bedrooms
+	Vector3i(4, UPPER, -2), Vector3i(2, UPPER, 1), # Landing and Reading Room
+	STAIR_CREAK_CELL,
+]
+const THERMOSTAT_WALLS := {
+	Vector3i(-5, GROUND, 2): -1.0,
+	Vector3i(3, GROUND, 0): 1.0,
+	Vector3i(0, UPPER, -4): -1.0,
+}
+const CEILING_BULBS := [
+	Vector3i(-3, GROUND, 1), Vector3i(3, GROUND, 1), # Parlor and Study
+	Vector3i(-3, GROUND, -5), Vector3i(2, GROUND, -5), # Dining and Kitchen
+	Vector3i(4, GROUND, 2), Vector3i(3, UPPER, -3), # Stair bay and upper landing
+]
+# Offsets from the furniture cells to the existing lamp shades.
+const LAMP_BULBS := {
+	Vector3i(-5, UPPER, -7): Vector3(0, 1.13, -0.04),
+	Vector3i(-5, UPPER, -2): Vector3(0, 1.13, -0.04),
+	Vector3i(1, UPPER, 3): Vector3(-0.21, 1.35, 0.20),
+}
 # An exit runs from an interior threshold to the adjacent exterior. Routing stops inside.
 const EXITS := {
 	&"front": [Vector3i(3, GROUND, 3), Vector3i(3, GROUND, 4)],
@@ -90,7 +122,9 @@ const BEDROOM_WARDROBE_FRONT := Vector3i.FORWARD
 const READING_BOOKCASE_FRONT := Vector3i.FORWARD
 const REST_SEATS := [&"parlor_chair", &"reading_chair"]
 const BEDSIDE_SPOTS := [Vector3i(-2, UPPER, -5), Vector3i(-2, UPPER, 0)]
-const PORTABLE_SURFACES := [&"table", &"desk"]
+const PORTABLE_SURFACES := [
+	&"table", &"desk", &"dining_table", &"sideboard", &"kitchen_counter", &"reading_desk",
+]
 const _DIRECTIONS := [Vector3i.RIGHT, Vector3i.BACK, Vector3i.LEFT, Vector3i.FORWARD]
 
 
@@ -100,6 +134,10 @@ static func room_at(cell: Vector3i) -> StringName:
 		if room_data.floor == cell.y and room_data.bounds.has_point(Vector2i(cell.x, cell.z)):
 			return room
 	return &""
+
+
+static func is_light_fixture(cell: Vector3i) -> bool:
+	return cell in CEILING_BULBS or LAMP_BULBS.has(cell)
 
 
 static func is_walkable(cell: Vector3i) -> bool:
@@ -138,11 +176,15 @@ static func seat_approach(id: StringName) -> Vector3i:
 static func supports_portable(cell: Vector3i, on_furniture: bool) -> bool:
 	if on_furniture:
 		for id: StringName in PORTABLE_SURFACES:
-			if cell == furniture_center_cell(id):
+			var surface: Dictionary = OBSTACLES[id]
+			if room_at(cell) == surface.room and surface.bounds.has_point(Vector2i(cell.x, cell.z)):
 				return true
 		return false
 	if not is_walkable(cell):
 		return false
+	for doorway: Array in DOORS + EXITS.values() + [BACK_DOOR]:
+		if cell in doorway:
+			return false
 	for flight: Array in STAIRS:
 		var lower: Vector3i = flight[0]
 		var upper: Vector3i = flight[1]

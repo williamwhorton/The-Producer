@@ -50,7 +50,7 @@ var _checkpoint_open := false
 var _nightly_preparation_open := false
 var _preparation_end_second := 0
 var _doll_proposal: Dictionary = {}
-var _targeting_bulb := false
+var _targeted_preparation: StringName
 
 
 func _ready() -> void:
@@ -81,12 +81,12 @@ func _ready() -> void:
 	$Dollhouse.show_plan(HousePreview.floor_plan(
 			show_navigation, parameters.navigation_example_start, parameters.required_exit_id))
 	for effect: StringName in SkirmishPreparations.SITES:
-		for room: StringName in SkirmishPreparations.SITES[effect]:
-			$Dollhouse.show_preparation_site(effect, room, SkirmishPreparations.SITES[effect][room])
+		for cell: Vector3i in SkirmishPreparations.SITES[effect]:
+			$Dollhouse.show_preparation_site(effect, House.room_at(cell), cell)
 	$Dollhouse.target_selected.connect(_select_target)
 	$Dollhouse.selection_dismissed.connect(_dismiss_context)
 	$Dollhouse.cancel_requested.connect(_cancel_spatial_selection)
-	$Dollhouse.fixture_targeted.connect(_prepare_targeted_bulb)
+	$Dollhouse.fixture_targeted.connect(_prepare_targeted_site)
 	$Dollhouse.portable_dropped.connect(_propose_doll)
 	$Dollhouse.placement_floor_requested.connect(_show_floor)
 	$HouseHUD.pause_changed.connect(_set_paused)
@@ -107,7 +107,7 @@ func _ready() -> void:
 	$HouseHUD.main_menu_requested.connect(_return_to_main_menu)
 	$HouseHUD.nightly_preparation_requested.connect(_open_nightly_preparation)
 	$HouseHUD.nightly_preparation_confirmed.connect(_confirm_nightly_preparation)
-	$HouseHUD.bulb_targeting_requested.connect(_toggle_bulb_targeting)
+	$HouseHUD.fixture_preparation_requested.connect(_set_fixture_targeting)
 	$HouseHUD.portable_drag_requested.connect(_begin_doll_drag)
 	$HouseHUD.portable_cancel_requested.connect(_clear_doll_proposal)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
@@ -135,7 +135,7 @@ static func _read_launch_seed(arguments: PackedStringArray) -> Variant:
 func _start_skirmish(start_paused := false) -> void:
 	if _runtime != null:
 		return
-	_set_bulb_targeting(false)
+	_set_fixture_targeting(&"")
 	var parameters: Dictionary = _scenario.parameters
 	var projector := ObservationProjector.new(_scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	var timing: Dictionary = _scenario.timing
@@ -379,9 +379,9 @@ func _show_camera_snapshot(snapshot := {}) -> void:
 		return
 	$Dollhouse.show_available_fixtures({
 		&"phone": [_runtime.telephone_room()],
-		&"thermostat": SkirmishPreparations.SITES.thermostat.keys().filter(
+		&"thermostat": House.ROOMS.keys().filter(
 				func(room: StringName) -> bool: return _runtime.thermostat_setting(room) != -1),
-		&"bulb": SkirmishPreparations.SITES.bulb.keys().filter(
+		&"bulb": House.ROOMS.keys().filter(
 				func(room: StringName) -> bool: return _runtime.bulb_status(room) == ContestantRuntime.Bulb.READY),
 	})
 
@@ -413,8 +413,8 @@ func _dismiss_context() -> void:
 
 
 func _cancel_spatial_selection() -> void:
-	if _targeting_bulb:
-		_set_bulb_targeting(false)
+	if _targeted_preparation != &"":
+		_set_fixture_targeting(&"")
 	elif _nightly_preparation_open:
 		if _runtime.can_stage_doll():
 			_clear_doll_proposal()
@@ -422,28 +422,30 @@ func _cancel_spatial_selection() -> void:
 		_dismiss_context()
 
 
-func _toggle_bulb_targeting() -> void:
-	if _runtime == null:
-		_set_bulb_targeting(not _targeting_bulb)
-
-
-func _set_bulb_targeting(active: bool, feedback := "") -> void:
-	_targeting_bulb = active
+func _set_fixture_targeting(effect: StringName, feedback := "") -> void:
+	if _runtime != null:
+		return
+	_targeted_preparation = effect
 	_dismiss_context()
 	$Dollhouse.clear_room_selection()
-	$Dollhouse.target_fixture(&"bulb" if active else &"")
-	$HouseHUD.show_bulb_targeting(active, feedback)
+	var sites: Array = SkirmishPreparations.SITES.get(effect, [])
+	$Dollhouse.target_fixture(effect, sites.filter(
+			func(cell: Vector3i) -> bool: return _preparations.is_prepared_at(effect, cell)))
+	$HouseHUD.show_fixture_targeting(SkirmishPreparations.NAMES.get(effect, ""), feedback)
 
 
-func _prepare_targeted_bulb(room: StringName) -> void:
-	if _runtime != null or not _targeting_bulb:
+func _prepare_targeted_site(cell: Variant) -> void:
+	if _runtime != null or _targeted_preparation == &"":
 		return
-	var install := not _preparations.is_prepared(&"bulb", room)
-	if not _preparations.set_prepared(&"bulb", room, install):
-		$HouseHUD.show_bulb_targeting(true, "No eligible bulb there. Click a highlighted bulb or press Esc.")
+	var effect := _targeted_preparation
+	var name: String = SkirmishPreparations.NAMES[effect]
+	var install: bool = cell is Vector3i and not _preparations.is_prepared_at(effect, cell)
+	if not cell is Vector3i or not _preparations.set_prepared_at(effect, cell, install):
+		$HouseHUD.show_fixture_targeting(name, "No eligible site there. Click a highlighted site or press Esc.")
 		return
-	var change := "Bulb prepared" if install else "Preparation removed"
-	_set_bulb_targeting(false, "%s · %s" % [change, HousePreview.room_name(room)])
+	var change := "Prepared" if install else "Removed"
+	var site := "Stair tread" if cell == House.STAIR_CREAK_CELL else HousePreview.room_name(House.room_at(cell))
+	_set_fixture_targeting(&"", "%s: %s · %s" % [change, name, site])
 
 
 func _close_target() -> void:
@@ -469,7 +471,9 @@ func _show_history() -> void:
 
 func _show_target() -> void:
 	if _runtime == null:
-		_show_preparation_target()
+		var no_actions: Dictionary[StringName, String] = {}
+		$HouseHUD.show_target(HousePreview.room_name(_selected_room),
+				"Choose Prepare fixture to target a site.", no_actions)
 		return
 	var room_name := HousePreview.room_name(_selected_room)
 	_shown_bulb_status = _runtime.bulb_status(_selected_room)
@@ -509,37 +513,8 @@ func _show_target() -> void:
 	_offered_actions = actions
 
 
-func _show_preparation_target() -> void:
-	var actions: Dictionary[StringName, String] = {}
-	var details: Array[String] = []
-	for effect: StringName in SkirmishPreparations.SITES:
-		if not SkirmishPreparations.SITES[effect].has(_selected_room) \
-				or _selected_target not in [&"room", effect]:
-			continue
-		var name: String = SkirmishPreparations.NAMES[effect]
-		var prepared := _preparations.is_prepared(effect, _selected_room)
-		if prepared:
-			details.append(name + " · prepared")
-		if effect == &"bulb":
-			if not prepared:
-				details.append(name + " · select Prepare popping bulb to target")
-			continue
-		actions[effect] = ("Remove: " if prepared else "Prepare: ") + name
-	if actions.is_empty() and details.is_empty():
-		if HOUSE_TARGET_NAMES.has(_selected_target):
-			details.append(HOUSE_TARGET_NAMES[_selected_target])
-		details.append("No preparation sites here")
-	$HouseHUD.show_target(HousePreview.room_name(_selected_room), "\n".join(details), actions)
-	_offered_actions = actions
-
-
 func _confirm_action(action: StringName) -> void:
-	if _checkpoint_open or not _context_open or not _offered_actions.has(action):
-		return
-	if _runtime == null:
-		_preparations.set_prepared(action, _selected_room,
-				not _preparations.is_prepared(action, _selected_room))
-		_show_target()
+	if _runtime == null or _checkpoint_open or not _context_open or not _offered_actions.has(action):
 		return
 	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
 		return

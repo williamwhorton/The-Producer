@@ -101,9 +101,9 @@ mouse_filter = 2
 [node name="Cast" type="MenuButton" parent="PreparationControls"]
 text = "Participant dossiers"
 
-[node name="Bulb" type="Button" parent="PreparationControls"]
+[node name="Fixtures" type="MenuButton" parent="PreparationControls"]
 visible = false
-text = "Prepare popping bulb"
+text = "Prepare fixture"
 
 [node name="Start" type="Button" parent="PreparationControls"]
 text = "Start skirmish"

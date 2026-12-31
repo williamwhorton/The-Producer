@@ -18,7 +18,7 @@ signal new_skirmish_requested
 signal main_menu_requested
 signal nightly_preparation_requested
 signal nightly_preparation_confirmed(choice: StringName)
-signal bulb_targeting_requested
+signal fixture_preparation_requested(effect: StringName)
 signal portable_drag_requested(point: Vector2)
 signal portable_cancel_requested
 signal effect_audio_muted(muted: bool)
@@ -72,7 +72,13 @@ func _ready() -> void:
 	$DossierPanel/Card/Close.pressed.connect(hide_dossier)
 	$PreparationControls/Start.pressed.connect(skirmish_started.emit.bind(false))
 	$PreparationControls/StartPaused.pressed.connect(skirmish_started.emit.bind(true))
-	$PreparationControls/Bulb.pressed.connect(bulb_targeting_requested.emit)
+	var fixtures: PopupMenu = $PreparationControls/Fixtures.get_popup()
+	var names: Dictionary = preload("res://simulation/skirmish_preparations.gd").NAMES
+	for effect: StringName in names:
+		fixtures.add_item(names[effect])
+		fixtures.set_item_metadata(fixtures.item_count - 1, effect)
+	fixtures.index_pressed.connect(func(index: int) -> void:
+		fixture_preparation_requested.emit(fixtures.get_item_metadata(index)))
 	$Briefing/Center/Card/Content/Continue.pressed.connect(enter_preparation)
 	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
@@ -117,6 +123,7 @@ func show_preparation(participant_names: Dictionary[StringName, String], briefin
 	$Footer.hide()
 	$PreparationControls/Start.hide()
 	$PreparationControls/StartPaused.hide()
+	$PreparationControls/Fixtures.hide()
 	var content := $Briefing/Center/Card/Content
 	content.get_node("Title").text = briefing.title
 	content.get_node("Premise").text = briefing.premise + "\n\n" + briefing.surveillance
@@ -135,6 +142,10 @@ func enter_preparation() -> void:
 	$Footer.show()
 	$PreparationControls/Start.show()
 	$PreparationControls/StartPaused.show()
+	$PreparationControls/Fixtures.show()
+	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
+	_room.text = "Before participants arrive"
+	show_fixture_targeting("")
 	$PreparationControls/Bulb.show()
 	$Heading/Title.hide()
 	$Heading/Subtitle.text = "PREPARATION  /  SIMULATION STOPPED"
@@ -143,11 +154,11 @@ func enter_preparation() -> void:
 	_confirm.text = "Apply change"
 
 
-func show_bulb_targeting(active: bool, feedback := "") -> void:
-	$PreparationControls/Bulb.text = "Cancel bulb targeting" if active else "Prepare popping bulb"
+func show_fixture_targeting(name: String, feedback := "") -> void:
+	$PreparationControls/Fixtures.text = "Prepare fixture" if name.is_empty() else name
 	$Footer/Hint.text = feedback if not feedback.is_empty() else (
-		"Click a teal-highlighted bulb to prepare or remove it  ·  Esc: cancel" if active
-		else NAVIGATION_HINT)
+		"Teal: prepare  ·  Amber: remove  ·  Esc: cancel" if not name.is_empty()
+		else "Choose a preparation, then click its site  ·  Right-drag / scroll: navigate  ·  F6: effects")
 
 
 func select_floor(floor: int) -> void:

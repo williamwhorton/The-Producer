@@ -141,12 +141,41 @@ remain closed in play. North is toward decreasing row numbers.
 | Shared Bathroom | Sink and toilet face south; the tub is approached from its west side at `(4,1,-6)`. The shared approach row connects all three fixtures to the landing threshold. |
 | Reading Room | Desk and armchair face north into row 2. The bookcase also opens **north**, toward `(4,1,2)`; the chair immediately west sits beside the case, clear of its opening. The flush shelf fronts and open row leave roughly 0.9 m of standing depth to the end of the next cell. This is a furnishing; book retrieval remains in the Study. |
 
-| Prepared effect | Authored location and observed evidence |
-|---|---|
-| Parlor phone | Red fixture at the east end of the coffee table, in its blocked center cell `(-3,0,-1)`. The fixture pick and local ring cue use the same cell and tabletop offset; the captured ring reports that physical cell. An investigator stops and faces the phone from the clear south cell `(-3,0,0)`; no route enters the table. The tabletop's separate nightly staging point remains usable. |
-| Thermostats | Parlor west wall `(-5,0,2)` and Study east partition `(3,0,0)`, visible on short retained wall sections. Selection at either fixture controls its own room's temperature. |
-| Prepared floorboards | The floor-level patches at `(-2,0,0)` in Parlor and `(1,0,0)` in Study are traversable and sound underfoot. Captured creaks retain the existing room-only origin. The separate natural Study timber candidates and seed are unchanged. |
-| Popping bulbs | Cutaway ceiling-light proxies above `(-3,0,1)` in Parlor and `(3,0,1)` in Study. #234 raises the proxies, flash and local pop cue above the walking envelope; their simulation cells and effect eligibility are unchanged. An adjacent mic receives only the unlocated sharp pop under the existing rules. |
+### Intervention eligibility (#253)
+
+| Area | Exposed preparable timber | Bulb fixture | Temperature control | Supported doll surfaces besides clear floor |
+|---|---|---|---|---|
+| Parlor | Existing board `(-2,0,0)` | Existing overhead | Existing west wall | Coffee table, clear of the phone |
+| Study | Existing board `(1,0,0)` | Existing overhead | Existing east partition | Desk |
+| Foyer | Board beside the entry circulation | Shares light with the open stair bay | — | — |
+| Stair Hall | Board beside the flight and one tread on the flight | Overhead beside the lower flight | — | Clear floor beside the lower approach only |
+| Rear Hall | Updated utility flooring | No separate targetable bulb | — | — |
+| Dining | Exposed board beyond the table | Over dining table | — | Table and sideboard |
+| Kitchen | Updated washable floor | Over work aisle | — | Clear worktop away from stove and sink |
+| Powder Room, Master Bathroom, Shared Bathroom | Wet-area floors | No exposed targetable bulb | — | No suitable furnished top: bowls, bath and shower fittings |
+| Master Bedroom, Bedroom | Exposed boards outside the bed footprints | Existing bedside lamps | — | Lamp occupies the nightstand; bed and wardrobe are not staging tops |
+| Upper Landing | Board beside the arrival | Upper circulation light | West partition, landing zone only | Clear floor beside the arrival, e.g. `(4,1,-3)` |
+| Reading Room | Exposed board beside the reading area | Existing desk lamp | — | Clear part of desk beside the lamp |
+
+The only telephone is the existing red Parlor phone at `(-3,0,-1)`. Its pick
+and ring cue use the same tabletop position. An investigator still stops and
+faces the phone from `(-3,0,0)`, without entering the table. Elsewhere, the
+absence of phone, exposed timber, compatible lamp or zone control represents
+this property's fittings, not phase restrictions by room. Each preparation
+addresses one authored physical target. Furniture and doorway thresholds,
+stair treads and both stair access cells remain clear; adjacent landing
+positions and supported, collision-free tops can take the one nightly doll.
+
+The stair's eighth timber tread uses the existing flight edge in either
+direction. Its reserved source cell `(5,0,0)` is in the lower stairwell,
+not a walkable floor cell. Crossing this edge makes the prepared tread creak;
+standing on either landing does not. The traverser can hear it even while
+changing floors. The Stair Hall mic hears the ordinary room-local sound at
+the animated step; the caption and mono feed do not identify the board or its
+cause. Natural Study boards keep their independent authored candidates and
+seeded selection. Bulb flash and local pop cue follow the ceiling or lamp
+position; an adjacent mic still hears only an unlocated sharp pop. The new
+landing control uses the existing room-scale temperature effect.
 
 ### Ordinary rest (#234)
 

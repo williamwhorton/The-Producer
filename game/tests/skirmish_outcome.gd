@@ -50,6 +50,9 @@ func _run() -> void:
 	await _check_victory_results()
 	await _new_skirmish()
 	await _check_victory_during_preparation_hour()
+	if _failures != 0:
+		quit(1)
+		return
 	await _check_victory_results()
 	await _new_skirmish()
 	_check(_main.get_node("Dollhouse/Floor0").get_node_or_null("StagedDoll") == null,
@@ -120,7 +123,26 @@ func _enter_preparation() -> void:
 
 func _prepare_and_start(queue_capture := "two-orders") -> void:
 	await _enter_preparation()
+	var fixtures: PopupMenu = _hud.get_node("PreparationControls/Fixtures").get_popup()
+	var world := _main.get_node("Dollhouse")
 	for room: StringName in FLOOR_POINTS:
+		for index in fixtures.item_count:
+			var effect: StringName = fixtures.get_item_metadata(index)
+			var cell: Variant = Main.SkirmishPreparations.site_in_room(effect, room)
+			if cell == null:
+				continue
+			var point: Vector3 = world._cell_center(cell)
+			match effect:
+				&"bulb":
+					point = world._bulb_position(cell)
+				&"floorboards":
+					point.y += 0.004
+				&"thermostat":
+					point += Vector3(Main.House.THERMOSTAT_WALLS[cell] * 0.36, 1.32, 0)
+				&"phone":
+					point += Main.House.PHONE_OFFSET + Vector3.UP * 0.57
+			fixtures.index_pressed.emit(index)
+			await _click(world.screen_anchor(point))
 		await _pick_room(room)
 		for action: StringName in [&"thermostat", &"floorboards"]:
 			await _choose_action(action)
@@ -177,7 +199,8 @@ func _prepare_and_start(queue_capture := "two-orders") -> void:
 			and pending.item_count == 5
 			and _main._runtime.thermostat_setting(&"parlor") == Runtime.Temperature.COMFORTABLE
 			and _main._runtime.bulb_status(&"parlor") == Runtime.Bulb.READY,
-			"Start paused keeps all five initial orders pending without racing the first tick")
+			"Start paused keeps all five initial orders pending without racing the first tick: %s"
+			% _main._pending_orders)
 	await _click_control("TimeControls/Pause")
 
 
@@ -401,6 +424,10 @@ func _pick_room(room: StringName) -> void:
 
 
 func _click_control(path: NodePath) -> void:
+	# Option selection and order counts can resize or reanchor these controls.
+	# Let that layout settle before sampling the click position.
+	_main._process(0.0)
+	await process_frame
 	await _click(_hud.get_node(path).get_global_rect().get_center())
 
 
@@ -411,7 +438,6 @@ func _click(position: Vector2) -> void:
 	root.push_input(motion, true)
 	_mouse_button(position, true)
 	await process_frame
-	_main._process(0.0)
 	_mouse_button(position, false)
 	await physics_frame
 	await physics_frame
