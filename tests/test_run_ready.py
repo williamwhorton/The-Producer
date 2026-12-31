@@ -31,6 +31,7 @@ class PilotTests(unittest.TestCase):
         self.identity = Mock(return_value={"login": pilot.board.OWNER})
         self.comments = []
         self.comment_failure = None
+        self.comment_response = {}
         self.board_read = Mock(return_value=("Board", "board-url", {"Ready": [14, 15]}))
         self.branch = "main"
         self.stdout, self.stderr = io.StringIO(), io.StringIO()
@@ -45,7 +46,8 @@ class PilotTests(unittest.TestCase):
         if self.comment_failure:
             raise self.comment_failure
         return {"id": 42, "user": {"login": pilot.board.OWNER}, "body": body,
-                "issue_url": f"https://api.github.com/repos/{pilot.board.REPOSITORY}/issues/14"}
+                "issue_url": f"https://api.github.com/repos/{pilot.board.REPOSITORY}/issues/14",
+                **self.comment_response}
 
     def fake_runner(self, args, *, claim, verify_status):
         self.assertEqual((args.model, args.approve_issue, args.retry_blocked),
@@ -342,6 +344,172 @@ class PilotTests(unittest.TestCase):
         self.assertIn("WAIT #16", self.stdout.getvalue())
         with pilot.pilot_lock(self.run_home):
             pass  # Released on interrupt.
+
+    def install_unable_to_verify_fixture(self, *, reviewer="REVIEW_VERDICT: UNABLE_TO_VERIFY",
+                                         handoff_head=None, active_run=False, fail_state=False):
+        """Run the real orchestrator and queue loop with stubbed external operations."""
+        self.repo.mkdir()
+        self.sha = "a" * 40
+        self.state_dir = self.run_home / "issue-14"
+        orchestrate = pilot.runner.orchestrate
+        self.agent_logs = []
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Review", "In Review"]
+
+        def pr_details(branch, issue, repo):
+            self.assertEqual(issue, 14)
+            self.assertEqual(repo, self.repo)
+            return {"number": 90, "url": f"https://github.com/{pilot.board.REPOSITORY}/pull/90",
+                    "headRefName": branch, "isCrossRepository": False,
+                    "headRefOid": handoff_head if self.comments and handoff_head else self.sha}
+
+        def execute(args, **callbacks):
+            if args.issue != 14:
+                return self.fake_runner(args, **callbacks)
+
+            def command(argv, cwd, **kwargs):
+                if argv[:3] == ["git", "worktree", "add"]:
+                    Path(argv[-2]).mkdir()
+                return self.sha
+
+            def agent(argv, cwd, transcript, timeout):
+                text = reviewer if transcript.name == "review-0.log" else "Implemented"
+                transcript.write_text(text)
+                self.agent_logs.append(transcript)
+                if transcript.name == "review-0.log" and active_run:
+                    other = self.run_home / "issue-99"
+                    other.mkdir()
+                    (other / "state.json").write_text('{"phase": "developing"}')
+                return text
+
+            write_state = pilot.runner.write_state
+
+            def save_state(path, **fields):
+                if fail_state and fields.get("phase") == "blocked":
+                    raise OSError("state could not be saved")
+                write_state(path, **fields)
+
+            with (patch.object(pilot.runner, "preflight", return_value={"title": "Prototype"}),
+                  patch.object(pilot.runner, "run_cmd", side_effect=command),
+                  patch.object(pilot.runner, "verify_checkout"),
+                  patch.object(pilot.runner, "prepare_review_checks"),
+                  patch.object(pilot.runner, "write_state", side_effect=save_state),
+                  patch.object(pilot.runner, "run_agent", side_effect=agent),
+                  patch.object(pilot.runner, "cleanup_worktrees", side_effect=AssertionError("unexpected cleanup"))):
+                return orchestrate(args, **callbacks)
+
+        self.execute.side_effect = execute
+        return self.enterContext(patch.object(pilot.runner, "pr_details", side_effect=pr_details))
+
+    def assert_tabled_artifacts(self, *, isolated):
+        state = json.loads((self.state_dir / "state.json").read_text())
+        self.assertEqual((state["phase"], state["last_verdict"], state["head_sha"]),
+                         ("blocked", "UNABLE_TO_VERIFY", self.sha))
+        self.assertTrue(Path(state["development_worktree"]).is_dir())
+        self.assertTrue(Path(state["review_worktree"]).is_dir())
+        self.assertEqual([p.name for p in self.agent_logs], ["developer-0.log", "review-0.log"])
+        self.assertEqual(self.agent_logs[1].read_text(), "REVIEW_VERDICT: UNABLE_TO_VERIFY")
+        self.assertEqual(state.get("owner_triage_comment_id"), 42 if isolated else None)
+        body, = self.comments
+        self.assertIn(state["pr"], body)
+        self.assertIn("`issue-14/state.json`", body)
+        self.assertIn("Project status preserved: **In Review**", body)
+        self.assertNotIn("READY FOR YOUR ACCEPTANCE", self.stdout.getvalue())
+
+    def test_unable_to_verify_continuous_selects_independent_work_and_idles_with_dependent_waiting(self):
+        lookup = self.install_unable_to_verify_fixture()
+        self.project.status.side_effect = [*self.project.status.side_effect,
+                                           "Ready", "In Progress", "In Progress", "In Review"]
+        self.board_read.side_effect = [
+            ("Board", "board-url", {"Ready": numbers}) for numbers in ([14, 15, 16], [15, 16], [16])
+        ]
+        real_select = pilot.selector.select
+        prerequisite = {"number": 14, "state": "open",
+                        "html_url": f"https://github.com/{pilot.board.REPOSITORY}/issues/14"}
+
+        def select(numbers, read_issue, read, read_comments):
+            return real_select(numbers, lambda n: (
+                {"number": n, "title": f"Work {n}"}, {}, [prerequisite] if n == 16 else [],
+            ), read, read_comments)
+
+        self.selection.side_effect = select
+        with (patch.object(pilot.selector, "exclusion", return_value=None),
+              patch.object(pilot.selector, "publication_exclusion", return_value=None),
+              patch.object(pilot.selector, "native_option", return_value="High"),
+              patch.object(pilot.selector, "open_prs", return_value=[]),
+              patch.object(pilot.selector, "local_work", return_value={}),
+              patch.object(pilot.selector, "issue_pr_exclusion", return_value=None),
+              patch.object(pilot.time, "sleep", side_effect=KeyboardInterrupt) as idle):
+            self.assertEqual(self.run_cli("--continuous", "--poll-seconds", "1"), 130)
+        self.assert_tabled_artifacts(isolated=True)
+        self.assertEqual(lookup.call_count, 3)
+        idle.assert_called_once_with(1)
+        self.assertEqual([c.args[0].issue for c in self.execute.call_args_list], [14, 15])
+        self.assertEqual(self.project.post.call_args_list, [call(14, "In Progress"), call(15, "In Progress")])
+        self.assertIn('WAIT #16 "Work 16": #14: prerequisite is open', self.stdout.getvalue())
+        self.assertIn("Tabled #14", self.stdout.getvalue())
+        self.assertIn("Idle:", self.stdout.getvalue())
+
+    def test_unable_to_verify_single_exits_nonzero_with_owner_triage(self):
+        lookup = self.install_unable_to_verify_fixture()
+        self.assertEqual(self.run_cli(), 1)
+        self.assert_tabled_artifacts(isolated=False)
+        self.assertEqual(lookup.call_count, 2)
+        self.board_read.assert_called_once_with(7)
+        self.project.post.assert_called_once_with(14, "In Progress")
+
+    def assert_unable_to_verify_stops_on_unverified_comment(self):
+        self.install_unable_to_verify_fixture()
+        self.assertEqual(self.run_cli("--continuous"), 1)
+        self.board_read.assert_called_once_with(7)
+        self.project.post.assert_called_once_with(14, "In Progress")
+        self.assert_tabled_artifacts(isolated=False)
+        self.assertNotIn("Tabled #14", self.stdout.getvalue())
+
+    def test_unable_to_verify_stops_on_failed_comment(self):
+        self.comment_failure = pilot.board.ReadError("creation failed")
+        self.assert_unable_to_verify_stops_on_unverified_comment()
+
+    def test_unable_to_verify_stops_on_missing_comment_id(self):
+        self.comment_response = {"id": None}
+        self.assert_unable_to_verify_stops_on_unverified_comment()
+
+    def test_unable_to_verify_stops_on_stale_pr_after_comment(self):
+        self.install_unable_to_verify_fixture(handoff_head="b" * 40)
+        self.assertEqual(self.run_cli("--continuous"), 1)
+        self.assert_tabled_artifacts(isolated=False)
+        self.assertIn("verdict is stale", self.stderr.getvalue())
+        self.board_read.assert_called_once_with(7)
+
+    def test_unable_to_verify_stops_on_ambiguous_verdict(self):
+        self.install_unable_to_verify_fixture(
+            reviewer="REVIEW_VERDICT: UNABLE_TO_VERIFY\nREVIEW_VERDICT: malformed")
+        self.assertEqual(self.run_cli("--continuous"), 1)
+        self.board_read.assert_called_once_with(7)
+        self.assertIn("one unambiguous REVIEW_VERDICT line", self.stderr.getvalue())
+        state = json.loads((self.state_dir / "state.json").read_text())
+        self.assertNotIn("last_verdict", state)
+
+    def test_unable_to_verify_stops_on_uncertain_card_after_comment(self):
+        self.install_unable_to_verify_fixture()
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Review",
+                                           pilot.BoardError("Project API unavailable")]
+        self.assertEqual(self.run_cli("--continuous"), 1)
+        self.assert_tabled_artifacts(isolated=False)
+        self.project.post.assert_called_once_with(14, "In Progress")
+        self.board_read.assert_called_once_with(7)
+
+    def test_unable_to_verify_stops_if_local_run_is_still_active(self):
+        self.install_unable_to_verify_fixture(active_run=True)
+        self.assertEqual(self.run_cli("--continuous"), 1)
+        self.assert_tabled_artifacts(isolated=False)
+        self.assertIn("Active or unfinished run", self.stderr.getvalue())
+        self.board_read.assert_called_once_with(7)
+
+    def test_unable_to_verify_stops_if_terminal_state_write_fails(self):
+        self.install_unable_to_verify_fixture(fail_state=True)
+        self.assertEqual(self.run_cli("--continuous"), 1)
+        self.assertIn("could not verify retained terminal review state", self.stderr.getvalue())
+        self.board_read.assert_called_once_with(7)
 
     def test_continuous_stops_after_nonzero_runner_exit(self):
         def quota_failure(args, *, claim, verify_status):

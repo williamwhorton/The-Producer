@@ -96,6 +96,30 @@ class ParserTests(unittest.TestCase):
 
 
 class StartupIdentityTests(unittest.TestCase):
+    def test_completed_agent_with_surviving_child_cannot_handoff(self):
+        script = ("import os, signal\n"
+                  "if os.fork() == 0:\n"
+                  "    os.close(1)\n"
+                  "    os.close(2)\n"
+                  "    signal.pause()\n"
+                  "else:\n"
+                  "    print('REVIEW_VERDICT: UNABLE_TO_VERIFY', flush=True)\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            log = folder / "review.log"
+            with self.assertRaisesRegex(mod.Blocked, "active process group"):
+                mod.run_agent([sys.executable, "-c", script], folder, log, 5)
+            self.assertIn("REVIEW_VERDICT: UNABLE_TO_VERIFY", log.read_text())
+
+    def test_agent_cannot_handoff_after_transcript_write_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "open") as open_log:
+            folder = Path(tmp)
+            output = open_log.return_value.__enter__.return_value
+            output.flush.side_effect = OSError("disk full")
+            with self.assertRaisesRegex(mod.Blocked, "Could not preserve the complete agent transcript"):
+                mod.run_agent([sys.executable, "-c", "print('REVIEW_VERDICT: UNABLE_TO_VERIFY')"],
+                              folder, folder / "review.log", 5)
+
     def test_agent_subprocess_replaces_stale_inherited_pwd(self):
         with tempfile.TemporaryDirectory() as temp:
             child = Path(temp) / "target-worktree"
