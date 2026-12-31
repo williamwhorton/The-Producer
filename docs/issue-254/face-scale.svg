@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="610" height="245" viewBox="0 0 610 245"
+     role="img" aria-labelledby="title description">
+  <title id="title">Original face-scale study at 100% display size</title>
+  <desc id="description">Three face poses shown as a large key and at the projected gameplay sizes of 8 by 17 and 15 by 30 pixels, on two contrast treatments.</desc>
+  <defs>
+    <path id="skin" fill="#e5ae88" d="M2 18Q2 3 15 1Q28 3 28 18L26 44Q23 58 15 60Q7 58 4 44Z"/>
+    <path id="hair" fill="#482e30" d="M2 23V13Q4 0 15 0Q28 0 29 14L28 24L24 15L11 12L6 18L4 28Z"/>
+    <g id="neutral">
+      <use href="#skin"/><use href="#hair"/>
+      <path fill="none" stroke="#482e30" stroke-width="2.5" d="M6 25h6m6 0h6M6 31h6m6 0h6m-13 16h8"/>
+    </g>
+    <g id="engaged">
+      <use href="#skin"/><use href="#hair"/>
+      <path fill="none" stroke="#482e30" stroke-width="2.5" d="m6 26 6 2m6 0 6-2M6 33l3 2 3-1m6 0 3 1 3-2m-13 15q4 4 8 0"/>
+    </g>
+    <g id="abrupt">
+      <use href="#skin"/><use href="#hair"/>
+      <path fill="none" stroke="#482e30" stroke-width="2.5" d="m6 23 3-3 3 1m6 0 3-1 3 3"/>
+      <path fill="#482e30" d="M6 28h6v7H6zm12 0h6v7h-6zm-7 16q4-4 8 0v6h-8z"/>
+    </g>
+    <g id="examples">
+      <use href="#neutral" x="26" y="9"/>
+      <use href="#engaged" x="72" y="9"/>
+      <use href="#abrupt" x="118" y="9"/>
+      <use href="#neutral" transform="translate(199 31) scale(.2666667 .2833333)"/>
+      <use href="#engaged" transform="translate(236 31) scale(.2666667 .2833333)"/>
+      <use href="#abrupt" transform="translate(273 31) scale(.2666667 .2833333)"/>
+      <use href="#neutral" transform="translate(329 24) scale(.5)"/>
+      <use href="#engaged" transform="translate(372 24) scale(.5)"/>
+      <use href="#abrupt" transform="translate(415 24) scale(.5)"/>
+    </g>
+  </defs>
+  <rect width="610" height="245" fill="#171e25"/>
+  <g fill="#f5e5cb" font-family="sans-serif">
+    <text x="18" y="27" font-size="16" font-weight="bold">Face-scale mockup · static 2D drawings</text>
+    <g font-size="11">
+      <text x="18" y="53">30 × 60 px key</text>
+      <text x="197" y="53">8 × 17 px · default</text>
+      <text x="333" y="53">15 × 30 px · close</text>
+      <text x="474" y="106">Higher contrast</text>
+      <text x="474" y="193">Lower contrast</text>
+      <text x="18" y="232">Left to right: neutral, engaged, abrupt response. View at 100%.</text>
+    </g>
+  </g>
+  <rect x="18" y="63" width="435" height="73" rx="5" fill="#9aa998"/>
+  <use href="#examples" y="62"/>
+  <rect x="18" y="147" width="435" height="73" rx="5" fill="#56564c"/>
+  <g opacity=".4"><use href="#examples" y="146"/></g>
+</svg>
