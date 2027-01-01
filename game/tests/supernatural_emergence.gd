@@ -5,6 +5,7 @@ const Scheduler = preload("res://simulation/event_scheduler.gd")
 const Loader = preload("res://simulation/scenario_loader.gd")
 const Projector = preload("res://observation/observation_projector.gd")
 const House = preload("res://simulation/house_layout.gd")
+const Emergence = preload("res://simulation/supernatural_emergence.gd")
 
 const TICK_USEC := 100
 const A := &"test_a"
@@ -32,6 +33,7 @@ func _initialize() -> void:
 	_cast = loaded.scenario.cast
 	_test_no_emotional_input()
 	_test_house_and_local_input()
+	_test_episode_cadence()
 	_test_seeded_emergence()
 	if _failures == 0:
 		print("PASS: seeded private emergence, localized conditions, belief, and observation isolation")
@@ -77,12 +79,43 @@ func _test_house_and_local_input() -> void:
 			"first chance uses the house total and one selected local concentration")
 
 
+func _test_episode_cadence() -> void:
+	var trace: Array[Dictionary] = []
+	var clock := Scheduler.new(21, TICK_USEC, 2, 4, Callable.create(trace, &"append"))
+	var emergence := Emergence.new(clock)
+	var local_stress: Dictionary[StringName, int] = {PARLOR: 1}
+	var no_input: Dictionary[StringName, int] = {}
+	for tick in range(1, 16):
+		clock.advance(TICK_USEC)
+		var stressed := (tick >= 3 and tick <= 11) or tick == 15
+		emergence._step(local_stress if stressed else no_input, no_input)
+	var checks := _events({"trace": trace}, &"emergence_check")
+	_check(checks.map(func(entry: Dictionary) -> int: return entry.tick) == [3, 11, 15]
+			and emergence._entity.is_empty(),
+			"roll on onset, eight eligible ticks later, and immediately after a depleted episode")
+
+	# With the same live input and no producer orders, a seed can succeed at
+	# onset. The fixture controls psychic conditions, not the victory state.
+	var unaided := false
+	for seed_value in range(128):
+		var seeded_clock := Scheduler.new(seed_value, TICK_USEC, 2, 4)
+		var ghost := Emergence.new(seeded_clock)
+		seeded_clock.advance(TICK_USEC)
+		ghost._step(local_stress, no_input)
+		if ghost._entity.get("emerged_tick") == 1:
+			unaided = true
+			break
+	_check(unaided, "live psychic input can cause immediate emergence without any live orders")
+
+
 func _run(seed_value: int, appraisal: Runtime.RingAppraisal, heat: bool, fast := false,
 		emergence_seed := -1) -> Dictionary:
 	var cast := _cast.duplicate(true)
 	cast[A]["ring_appraisal"] = appraisal
 	var fixture := _fixture(seed_value, cast)
 	var runtime: Runtime = fixture.runtime
+	# Keep the short paired belief/roll fixture independent of production cadence.
+	runtime._emergence._check_interval = 1
 	if emergence_seed != -1:
 		# Vary the emergence roll without changing who walks where before it.
 		runtime._emergence._rng.seed = emergence_seed ^ runtime._emergence._SEED_SALT
@@ -125,7 +158,7 @@ func _test_seeded_emergence() -> void:
 	var checks := _events(hot, &"emergence_check")
 	var unassisted_checks := _events(unexplained, &"emergence_check")
 	_check(checks.size() == 4 and unassisted_checks.size() >= 4,
-			"the house checks once per eligible tick and stops rolling after emergence")
+			"the one-tick fixture checks while eligible and stops rolling after emergence")
 	if checks.size() != 4 or unassisted_checks.size() < 4:
 		return
 	var check: Dictionary = checks[3].details

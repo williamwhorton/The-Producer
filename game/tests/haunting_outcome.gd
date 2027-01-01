@@ -44,6 +44,7 @@ func _fixture(threshold: int) -> Dictionary:
 			&"front", preparations, projector, [], threshold)
 	# Retain the early emergence roll while holding the investigator's local
 	# ordinary occupation long enough to compare heating and subsequent relief.
+	runtime._emergence._check_interval = 1
 	runtime._emergence._rng.seed = 1 ^ runtime._emergence._SEED_SALT
 	runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
 	return {"runtime": runtime, "clock": clock, "trace": trace}

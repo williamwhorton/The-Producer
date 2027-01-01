@@ -199,6 +199,8 @@ func _test_relief(cast: Dictionary[StringName, Dictionary]) -> void:
 	for restore_comfort: bool in [true, false]:
 		var clock := _clock()
 		var runtime := Runtime.new(cast, clock, MOTIVES, {}, {}, &"front", PREPARATIONS)
+		# Keep the same knock and route while isolating thermal recovery.
+		runtime._emergence._check_interval = 1
 		runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT)
 		clock.advance(3 * TICK_USEC)
 		var a: Dictionary = runtime._actors[A]

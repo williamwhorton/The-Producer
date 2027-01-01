@@ -1,5 +1,5 @@
 extends SceneTree
-## #213: drive the shipping scene with deterministic Normal-speed frame budgets.
+## #213/#255: drive the shipping scene with deterministic Normal-speed frame budgets.
 ## Private trace and projection samples are available only in the headless editor.
 
 const Main = preload("res://main.gd")
@@ -8,12 +8,24 @@ const House = preload("res://simulation/house_layout.gd")
 const Scene = preload("res://main.tscn")
 
 const SEEDS := [21, 22, 47]
-const CASES := ["quiet", "low", "concentrated"]
-const PROFILES := ["baseline", "half_calendar", "long_anchor"]
+const OPENINGS := ["quiet", "low", "concentrated"]
+const CASES := OPENINGS + ["heat_on", "heat_off", "spaced"]
+const PROFILES := ["baseline", "half_calendar", "long_anchor", "pre_255", "per_tick"]
+const HISTORICAL_PROFILES := ["half_calendar", "long_anchor"]
 const ROOMS := [&"parlor", &"study"]
 const HORIZON_USEC := 3_600_000_000
 const RING_AFTER_TICK := 24
 const DOLL_CELL := Vector3i(-3, 0, 1)
+const COOL_AFTER_TICK := 60
+const SPACED_ORDERS := {
+	24: [[&"parlor", &"ring"]],
+	1425: [[&"parlor", &"hot"], [&"study", &"hot"]],
+	1605: [[&"parlor", &"comfortable"], [&"study", &"comfortable"]],
+	3225: [[&"parlor", &"hot"], [&"study", &"hot"], [&"parlor", &"ring"]],
+	3345: [[&"parlor", &"pop_bulb"]],
+	3465: [[&"study", &"pop_bulb"], [&"parlor", &"ring"]],
+	6825: [[&"parlor", &"comfortable"], [&"study", &"comfortable"]],
+}
 
 var _main: Main
 var _verbose := false
@@ -34,21 +46,34 @@ func _run() -> void:
 		quit(1)
 		return
 	var args := OS.get_cmdline_user_args()
+	args.erase("--rowan-house-four")
+	if not args.is_empty() and args[0] == "--matrix" and args.size() <= 3 \
+			and (args.size() < 2 or args[1] in PROFILES) \
+			and (args.size() < 3 or args[2] in CASES):
+		var profile := "baseline" if args.size() == 1 else args[1]
+		var cases := CASES if args.size() < 3 else [args[2]]
+		for seed_value: int in SEEDS:
+			for case_name: String in cases:
+				if not _replay(seed_value, case_name, profile):
+					quit(1)
+					return
+		quit()
+		return
 	if not args.is_empty():
 		if (args.size() != 4 or args[0] != "--trace" or not args[1].is_valid_int()
 				or args[2] not in CASES or args[3] not in PROFILES):
-			printerr("Usage: -- --trace SEED quiet|low|concentrated baseline|half_calendar|long_anchor")
+			printerr("Usage: -- --matrix [PROFILE [CASE]] OR --trace SEED CASE PROFILE (optional --rowan-house-four)")
 			quit(1)
 			return
 		_verbose = true
 		quit(0 if _replay(args[1].to_int(), args[2], args[3]) else 1)
 		return
 	for seed_value: int in SEEDS:
-		for case_name: String in CASES:
+		for case_name: String in OPENINGS:
 			if not _replay(seed_value, case_name, "baseline"):
 				quit(1)
 				return
-		for profile: String in PROFILES.slice(1):
+		for profile: String in HISTORICAL_PROFILES:
 			if not _replay(seed_value, "concentrated", profile):
 				quit(1)
 				return
@@ -78,23 +103,30 @@ func _replay(seed_value: int, case_name: String, profile: String) -> bool:
 func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 	_main._scenario_seed = seed_value
 	var timing: Dictionary = _main._scenario.timing
+	_facts["cast_size"] = _main._scenario.cast.size()
 	if profile == "half_calendar":
 		timing.calendar_seconds_per_tick /= 2
 	var tick_usec: int = timing.normal_tick_usec
-	if case_name != "quiet":
+	if case_name in ["low", "concentrated", "spaced"]:
 		_main._preparations.set_prepared(&"phone", &"parlor", true)
-	if case_name == "concentrated":
+	if case_name in ["concentrated", "spaced", "heat_on", "heat_off"]:
 		for room: StringName in ROOMS:
-			for effect: StringName in [&"thermostat", &"floorboards", &"bulb"]:
-				_main._preparations.set_prepared(effect, room, true)
+			_main._preparations.set_prepared(&"thermostat", room, true)
+			if case_name in ["concentrated", "spaced"]:
+				for effect: StringName in [&"floorboards", &"bulb"]:
+					_main._preparations.set_prepared(effect, room, true)
 	_main._start_skirmish(true)
 	var runtime := _main._runtime
 	var clock := _main._clock
 	var emergence := runtime._emergence
 	if profile == "long_anchor":
 		emergence._anchor_threshold *= 4
+	if profile in ["pre_255", "per_tick"]:
+		emergence._check_interval = 1
+	if profile == "pre_255":
+		emergence._anchor_threshold = 24
 	_facts.merge({"timing": timing, "anchor_threshold": emergence._anchor_threshold,
-		"boards": runtime._natural_creaky_cells.keys()})
+		"check_interval": emergence._check_interval, "boards": runtime._natural_creaky_cells.keys()})
 	clock._trace_sink = _observe
 	runtime._trace_state()
 	if not _require(emergence._entity.is_empty() and emergence._room_energy.is_empty(),
@@ -103,9 +135,10 @@ func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 
 	var victory: Array[int] = []
 	runtime.haunting_established.connect(func() -> void: victory.append(_main._clock.current_tick()))
-	if case_name == "concentrated":
+	if case_name in ["concentrated", "heat_on", "heat_off"]:
 		for room: StringName in ROOMS:
 			_order(room, &"hot")
+	if case_name == "concentrated":
 		_order(&"parlor", &"ring")
 		for room: StringName in ROOMS:
 			_order(room, &"pop_bulb")
@@ -118,14 +151,22 @@ func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 	var active_usec := 0
 	var peak_energy := 0
 	var peak_anchor := 0
+	var energy := 0
 	var checkpoints: Array[Dictionary] = []
 	var cpu_start := Time.get_ticks_usec()
 	while active_usec < HORIZON_USEC and runtime.outcome() == Runtime.Outcome.ACTIVE:
-		if case_name == "low" and clock.current_tick() == RING_AFTER_TICK:
+		var before := clock.current_tick()
+		if case_name == "low" and before == RING_AFTER_TICK:
 			_order(&"parlor", &"ring")
+		if case_name == "heat_off" and before == COOL_AFTER_TICK:
+			for room: StringName in ROOMS:
+				_order(room, &"comfortable")
+		if case_name == "spaced":
+			for order: Array in SPACED_ORDERS.get(before, []):
+				_order(order[0], order[1])
 		_main._process(tick_usec / 1_000_000.0)
 		active_usec += tick_usec
-		var energy := 0
+		energy = 0
 		for value: int in emergence._room_energy.values():
 			energy += value
 		peak_energy = maxi(peak_energy, energy)
@@ -142,7 +183,7 @@ func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 			if not _require(clock.current_tick() == boundary and runtime.camera_snapshot() == snapshot,
 					"nightly deliberation must preserve clock and world"):
 				return false
-			var stage := case_name == "low" and checkpoints.is_empty()
+			var stage := case_name in ["low", "spaced"] and checkpoints.is_empty()
 			if stage:
 				var occupied: bool = snapshot.contestants.any(func(row: Dictionary) -> bool:
 					return row.location.cell == DOLL_CELL)
@@ -158,7 +199,12 @@ func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 				"window_end_tick": _main._calendar.tick_at_second(_main._preparation_end_second)})
 	var headless_ms := (Time.get_ticks_usec() - cpu_start) / 1000.0
 	var tick := clock.current_tick()
-	var expected_orders: int = {"quiet": 0, "low": 1, "concentrated": 5}[case_name]
+	var expected_orders: int = {"quiet": 0, "low": 1, "concentrated": 5,
+		"heat_on": 2, "heat_off": 4 if tick > COOL_AFTER_TICK else 2, "spaced": 0}[case_name]
+	if case_name == "spaced":
+		for queued_after: int in SPACED_ORDERS:
+			if queued_after < tick:
+				expected_orders += SPACED_ORDERS[queued_after].size()
 	if not _require(tick * tick_usec == active_usec and _counts.get("accepted_order", 0) == expected_orders,
 			"exact Normal-speed tick budget and all expected orders"):
 		return false
@@ -175,6 +221,7 @@ func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 		"normal_active_seconds": active_usec / 1_000_000.0, "headless_elapsed_ms": headless_ms,
 		"first": _first, "counts": _counts, "roll_gap_ticks": gaps, "actors": _actors,
 		"peak_energy": peak_energy, "peak_anchor": peak_anchor, "checkpoints": checkpoints,
+		"final_energy": energy,
 		"outcome": Runtime.Outcome.keys()[runtime.outcome()],
 		"victory_tick": victory.front() if not victory.is_empty() else null})
 	print(JSON.stringify(_facts))
