@@ -17,6 +17,8 @@ if __name__ == "__main__":
 if __package__:
     from . import blocker, queue_replenishment as queue
     from . import orchestrate as runner, read_ready as board, ready_selection as selector
+    from .assignment_spec import UTC_TIMESTAMP
+    from .sync_project_status import comment_status
 else:
     import blocker
     import orchestrate as runner
@@ -121,7 +123,8 @@ refuse_active_work = runner.refuse_active_work
 
 
 def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_before_block=None,
-            continuous=False, replenish_selection=None):
+            continuous=False, claim_wait_seconds=CLAIM_WAIT_SECONDS, run_home=None,
+            replenish_selection=None):
     issue = args.issue
     if run_home is None:
         repo = Path(args.repo)
@@ -129,7 +132,6 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
     path = runner.claim_record_path(run_home, issue)
     intent = None
     started = False
-    claimed = False
 
     def record(**fields):
         runner.write_state(path, **fields)
@@ -144,7 +146,10 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
         started = True
 
     def claim(number):
-        nonlocal claimed
+        nonlocal intent
+        if number != issue or intent is not None:
+            raise BoardError(f"#{issue}: refusing a mismatched or duplicate claim")
+        runner.require_reconciled_claim(run_home, number)
         last_eligible = (replenish_selection is not None
                          and queue.last_eligible_at_claim(number, project.number, replenish_selection))
         result = recheck(number)
@@ -152,10 +157,23 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
             print("\n".join(result.lines), file=sys.stderr)
             raise BoardError(f"#{number} is no longer eligible; no replacement assignment will be started.")
         require_status(project, number, claim_from)
-        project.post(number, "In Progress")
-        require_status(project, number, "In Progress", pending=claim_from)
-        claimed = True
-        return last_eligible
+        # Existing confirmed-start evidence can only be replaced by a fresh
+        # attempt under the single-run lock, and is retained as history.
+        if path.exists():
+            path.rename(path.with_name(f"{path.stem}-history-{runner.secrets.token_hex(8)}.json"))
+        run_home.mkdir(parents=True, exist_ok=True)
+        now = utc_now()
+        intent = dict(issue=number, project=project.number, transition_from=claim_from,
+                      transition_to="In Progress", intent_at=now, command=None, verified_at=None,
+                      build_started_at=None, last_observed_status=claim_from, last_observed_at=now)
+        runner.write_state(path, **intent)
+        print(f"#{issue}: claim intent recorded at {path}.", flush=True)
+        record(command=project.post(number, "In Progress"))
+        require_status(project, number, "In Progress", pending=claim_from,
+                       wait_seconds=claim_wait_seconds, observe=observe)
+        project.require_claim_command(number, intent["command"])
+        record(verified_at=utc_now())
+        return runner.ClaimLaunch(build_started, last_eligible)
 
     def verify_status(number, expected, *, pending=None):
         # The PR-open event owns In Review. Never replay a status command if
@@ -349,7 +367,8 @@ def main(argv=None):
         project_number = board.configured_project()
     except ValueError as error:
         parser.error(str(error))
-    if args.replenish_ready and (args.dry_run or project_number != queue.PROJECT):
+    if args.replenish_ready and (args.dry_run or args.reconcile_claim is not None
+                                 or project_number != queue.PROJECT):
         parser.error("--replenish-ready requires a live Project 2 run")
 
     def select_issues(numbers):
@@ -410,6 +429,7 @@ def main(argv=None):
                                                 retry_blocked=False, dry_run=False, timeout_minutes=60)
                 code = run_one(invocation, project, lambda n: select_issues([n]), runner.orchestrate,
                                continuous=args.continuous,
+                               claim_wait_seconds=args.claim_wait_seconds or CLAIM_WAIT_SECONDS,
                                replenish_selection=select_issues if args.replenish_ready else None)
                 if code or not args.continuous:
                     return code
