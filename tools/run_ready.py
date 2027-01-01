@@ -14,10 +14,12 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
 if __package__:
-    from . import blocker, orchestrate as runner, read_ready as board, ready_selection as selector
+    from . import blocker, queue_replenishment as queue
+    from . import orchestrate as runner, read_ready as board, ready_selection as selector
 else:
     import blocker
     import orchestrate as runner
+    import queue_replenishment as queue
     import read_ready as board
     import ready_selection as selector
 
@@ -75,12 +77,14 @@ refuse_active_work = runner.refuse_active_work
 
 
 def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_before_block=None,
-            continuous=False):
+            continuous=False, replenish_selection=None):
     issue = args.issue
     claimed = False
 
     def claim(number):
         nonlocal claimed
+        last_eligible = (replenish_selection is not None
+                         and queue.last_eligible_at_claim(number, project.number, replenish_selection))
         result = recheck(number)
         if result.eligible != [number]:
             print("\n".join(result.lines), file=sys.stderr)
@@ -89,6 +93,7 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
         project.post(number, "In Progress")
         require_status(project, number, "In Progress", pending=claim_from)
         claimed = True
+        return last_eligible
 
     def verify_status(number, expected, *, pending=None):
         # The PR-open event owns In Review. Never replay a status command if
@@ -96,7 +101,10 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
         require_status(project, number, expected, pending=pending)
 
     try:
-        result = execute(args, claim=claim, verify_status=verify_status)
+        callbacks = dict(claim=claim, verify_status=verify_status)
+        if replenish_selection is not None:
+            callbacks["before_review"] = lambda state, pr: queue.signal(state, issue, pr, project.number)
+        result = execute(args, **callbacks)
         if result != 0:
             raise runner.Blocked(f"Single-issue runner exited {result}; inspect its state and transcripts.")
     except runner.ReviewUnableToVerify as error:
@@ -187,6 +195,8 @@ def main(argv=None):
     mode.add_argument("--continuous", action="store_true", help="keep processing approved Ready work until stopped")
     parser.add_argument("--poll-seconds", type=int, help="continuous idle interval in seconds (1–3600, default 60)")
     parser.add_argument("--expect-issue", type=int, help="refuse a different issue than the one you prepared")
+    parser.add_argument("--replenish-ready", action="store_true",
+                        help="opt in to the last-assignment PR signal for Project 2")
     args = parser.parse_args(argv)
     if args.continuous and args.expect_issue is not None:
         parser.error("--expect-issue cannot be combined with --continuous; use it with a single assignment or preview")
@@ -196,6 +206,8 @@ def main(argv=None):
         project_number = board.configured_project()
     except ValueError as error:
         parser.error(str(error))
+    if args.replenish_ready and (args.dry_run or project_number != queue.PROJECT):
+        parser.error("--replenish-ready requires a live Project 2 run")
 
     def select_issues(numbers):
         return selector.select(numbers, board.ready_issue, board.gh_json, board.issue_comments)
@@ -251,7 +263,8 @@ def main(argv=None):
                 invocation = argparse.Namespace(repo=str(repo), issue=issue, model=model, approve_issue=True,
                                                 retry_blocked=False, dry_run=False, timeout_minutes=60)
                 code = run_one(invocation, project, lambda n: select_issues([n]), runner.orchestrate,
-                               continuous=args.continuous)
+                               continuous=args.continuous,
+                               replenish_selection=select_issues if args.replenish_ready else None)
                 if code or not args.continuous:
                     return code
     except (runner.Blocked, board.ReadError, selector.SelectionError, OSError) as error:

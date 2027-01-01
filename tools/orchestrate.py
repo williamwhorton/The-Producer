@@ -1076,7 +1076,7 @@ def verify_assignment(issue, details, *, require_ready=False):
         raise Blocked(f"Cannot verify assignment #{issue}: {error}") from error
 
 
-def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> int:
+def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None, before_review=None) -> int:
     repo = Path(args.repo).expanduser().resolve()
     if not repo.is_dir():
         raise Blocked(f"Repository directory not found: {repo}")
@@ -1119,11 +1119,11 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
                       development_worktree=str(dev), created_at=stamp, approved_by_human=True)
     completed = False
     interrupted = False
-    if board_managed:
-        claim(issue)
+    last_eligible = board_managed and claim(issue) is True and before_review is not None
     state_dir.mkdir(parents=True, exist_ok=False)
     try:
-        write_state(state_file, phase="starting", **assignment)
+        signal_state = {"queue_replenishment": {"request_id": f"queue-v1-{run_id}"}} if last_eligible else {}
+        write_state(state_file, phase="starting", **assignment, **signal_state)
         print(f"Run log/state: {state_dir}")
         run_cmd(["git", "worktree", "add", "-b", branch, str(dev),
                  f"origin/{BASE_BRANCH}"], repo, timeout=120)
@@ -1138,6 +1138,8 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None) -> 
         verify_checkout(dev, expected_branch=branch)
         pr = pr_details(branch, issue, repo)
         write_state(state_file, phase="reviewing", pr=pr["url"], head_sha=pr["headRefOid"])
+        if last_eligible:
+            before_review(state_file, pr)
         for attempt in range(2):
             # Fetch remote head, then review the exact GitHub PR commit detached.
             run_cmd(["git", "fetch", "origin", branch], repo, timeout=120)

@@ -292,6 +292,8 @@ def resume(args, repo, run_home, project):
         if approved_scope(repo, issue) != scope:
             raise run_ready.BoardError("Issue scope changed during Build; reconcile before review.")
         verify_status(issue, "In Review", pending="In Progress")
+        if history[0].get(run_ready.queue.STATE_KEY) is not None:
+            run_ready.queue.signal(run_home / f"issue-{issue}" / "state.json", issue, pr, project.number)
         verdict = runner.run_independent_review(repo, reviewer, state_dir, issue, pr, model, timeout)
         runner.write_state(state_file, last_verdict=verdict)
         if verdict != "APPROVE":

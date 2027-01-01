@@ -144,7 +144,7 @@ def branch_issue(branch):
     return int(match[1]) if match else None
 
 
-def local_work():
+def local_work(*, unresolved_only=False):
     """Use the runner's primary-checkout-relative run and registered worktree conventions."""
     current = Path.cwd()
     try:
@@ -167,6 +167,16 @@ def local_work():
     for entry in sorted(entries):
         match = re.fullmatch(r"issue-(\d+)(?:-(?:(?:review|correct)-pr|resume)-.+)?", entry.name)
         if match:
+            if unresolved_only:
+                try:
+                    state = json.loads((entry / "state.json").read_text())
+                    if (state.get("issue") == int(match[1])
+                            and state.get("phase") == "ready_for_human_acceptance"
+                            and not state.get("cleanup_pending")):
+                        continue
+                except (OSError, ValueError, AttributeError):
+                    # Unreadable retained evidence still requires owner triage.
+                    pass
             found[int(match[1])] = f"existing local run {entry.name}; Lead triage"
     for tree in trees:
         number = branch_issue(tree.get("branch", "").removeprefix("refs/heads/"))

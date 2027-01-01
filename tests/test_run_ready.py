@@ -90,6 +90,15 @@ class PilotTests(unittest.TestCase):
         self.project.post.assert_not_called()
         self.assertTrue((self.run_home / "ready-pilot.lock").is_file())
 
+    def test_empty_startup_with_replenishment_enabled_cannot_signal(self):
+        self.selection.side_effect = [Selection([], ["No eligible work."])]
+        with patch.object(pilot.queue, "signal") as signal:
+            self.assertEqual(self.run_cli("--replenish-ready", number="2"), 0)
+        signal.assert_not_called()
+        self.execute.assert_not_called()
+        self.project.post.assert_not_called()
+        self.board_read.assert_called_once_with(2)
+
     def test_dry_run_has_no_writes_or_sessions(self):
         self.branch = "agent/issue-14"
         self.assertEqual(self.run_cli("--dry-run", "--expect-issue", "14"), 0)
