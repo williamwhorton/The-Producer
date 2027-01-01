@@ -24,7 +24,7 @@ UNAVAILABLE = "(unavailable)"
 MISSING = "(not set)"
 
 # See GitHub's GraphQL Projects reference and the gh api pagination manual.
-PROJECT_QUERY = """
+PROJECT_QUERY_TEMPLATE = """
 query ($owner: String!, $number: Int!, $endCursor: String) {
   user(login: $owner) {
     projectV2(number: $number) {
@@ -32,9 +32,10 @@ query ($owner: String!, $number: Int!, $endCursor: String) {
       field(name: "Status") {
         ... on ProjectV2SingleSelectField { options { id name } }
       }
-      items(first: 100, after: $endCursor, archivedStates: [NOT_ARCHIVED]) {
+      items(first: 100, after: $endCursor, archivedStates: ARCHIVED_STATES) {
+        ITEM_COUNT
         nodes {
-          type
+          ITEM_IDENTITY type
           fieldValueByName(name: "Status") {
             ... on ProjectV2ItemFieldSingleSelectValue { optionId }
           }
@@ -48,6 +49,12 @@ query ($owner: String!, $number: Int!, $endCursor: String) {
   }
 }
 """
+PROJECT_QUERY = (PROJECT_QUERY_TEMPLATE.replace("ARCHIVED_STATES", "[NOT_ARCHIVED]")
+                 .replace("ITEM_COUNT", "").replace("ITEM_IDENTITY ", ""))
+COMPLETE_PROJECT_QUERY = (PROJECT_QUERY_TEMPLATE
+                          .replace("ARCHIVED_STATES", "[NOT_ARCHIVED, ARCHIVED], "
+                                   "orderBy: {field: POSITION, direction: ASC}")
+                          .replace("ITEM_COUNT", "totalCount").replace("ITEM_IDENTITY", "id isArchived"))
 
 
 class ReadError(Exception):
@@ -91,20 +98,27 @@ def gh_json(context, *args, missing_issue_ok=False):
         raise ReadError(f"{context}: GitHub returned invalid JSON") from error
 
 
-def project_issues(number, *, status_names=("Ready",)):
+def project_pages(number, query=PROJECT_QUERY):
     pages = gh_json(
         f"Project #{number}", "graphql", "--paginate", "--slurp", "-f",
-        f"query={PROJECT_QUERY}", "-f", f"owner={OWNER}", "-F", f"number={number}",
+        f"query={query}", "-f", f"owner={OWNER}", "-F", f"number={number}",
     )
     if not isinstance(pages, list) or not pages:
         raise ReadError("GitHub returned no Project pages")
-    numbers = {name: [] for name in status_names}
     for index, page in enumerate(pages):
         if page.get("errors"):
             raise ReadError(f"Project #{number}: GitHub GraphQL API error; check project access")
         project = (page["data"]["user"] or {}).get("projectV2")
         if not project:
             raise ReadError(f"Project #{number} not found for {OWNER}; check PROJECT_NUMBER and access")
+        if project["items"]["pageInfo"]["hasNextPage"] is not (index < len(pages) - 1):
+            raise ReadError(f"Project #{number}: incomplete or inconsistent item pagination")
+        yield project
+
+
+def project_issues(number, *, status_names=("Ready",)):
+    numbers = {name: [] for name in status_names}
+    for project in project_pages(number):
         options = (project["field"] or {}).get("options", [])
         requested = {}
         for name in status_names:
@@ -113,8 +127,6 @@ def project_issues(number, *, status_names=("Ready",)):
                 raise ReadError(f"Project #{number}: expected one {name} option in the Status field")
             requested[ids[0]] = name
         items = project["items"]
-        if items["pageInfo"]["hasNextPage"] is not (index < len(pages) - 1):
-            raise ReadError(f"Project #{number}: incomplete or inconsistent item pagination")
         for item in items["nodes"]:
             status = (item["fieldValueByName"] or {}).get("optionId")
             if item["type"] == "REDACTED" and (status is None or status in requested):

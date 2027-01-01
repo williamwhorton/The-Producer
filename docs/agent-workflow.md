@@ -48,6 +48,12 @@ Use the [human-authorized correction command](agent-orchestration.md#correct-an-
 
 If Build was interrupted before opening a PR, use [supervised retained-worktree recovery](agent-orchestration.md#resume-interrupted-development-in-its-retained-worktree) to continue approved work on the same branch. The owner inspects a read-only preview and explicitly authorizes one attempt with its token and the original model. The attempt preserves prior state and transcripts, verifies the native Project transitions, and requires a fresh exact-head review for handoff.
 
+### Event-driven Lead replenishment
+
+The owner can opt in to the [last-assignment PR signal](agent-orchestration.md#opt-in-ready-replenishment-signal). The trusted Ready runner sends it on the genuine PR when the assignment was the only eligible work at claim and no eligible work remains at the post-PR recheck. Independent review proceeds without waiting for the Lead.
+
+The Lead may prepare already-approved, bounded Backlog work whose native prerequisites have verified accepted completion. Recheck live status, scope and exclusions before acting; the signal is capture-time evidence, not publication or execution authority. Record verified publication separately from pending owner action. Use the owner-authorized `/assignment sync-v2` workflow and leave unresolved scope, dependencies or approvals to the Creative Director. Record the disposition on the source **issue** using the request ID; do not directly mutate Project Status, create design decisions in response to the event, or acknowledge on the PR. The owner still controls publication authorization, acceptance and merge.
+
 ## Issue intake and triage
 Follow [GitHub issue types, fields and priority conventions](project-board-setup.md).
 

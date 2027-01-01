@@ -217,6 +217,24 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return re.search(r"Preview token: ([0-9a-f]{64})", out)[1]
 
+    def test_armed_resume_uses_original_request_before_independent_review(self):
+        self.number = 2
+        request = {"request_id": "queue-v1-164-20261231T000000Z-a1b2c3"}
+        self.write_original(queue_replenishment=request)
+
+        def verify_signal(state_file, issue, pr, project):
+            self.assertEqual(state_file, self.original / "state.json")
+            self.assertEqual((issue, pr["number"], project), (self.issue, 100, 2))
+            self.assertEqual(json.loads(state_file.read_text())["queue_replenishment"], request)
+            self.assertFalse(any("producer-reviewer" in command for command, _ in self.calls))
+
+        with patch.object(recovery.run_ready.queue, "signal", side_effect=verify_signal) as signal:
+            token = self.preview()
+            signal.assert_not_called()
+            code, output = self.cli("--approve-resume", token)
+            self.assertEqual(code, 0, output)
+            signal.assert_called_once()
+
     def attempt_states(self):
         return [json.loads(path.read_text()) for path in sorted(self.home.glob("issue-164-resume-*/state.json"))]
 
