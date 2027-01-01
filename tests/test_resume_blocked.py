@@ -102,6 +102,11 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(issue, 164)
         self.status_writes.append(status)
         self.card = "Backlog" if self.withdraw_on_claim else status
+        return {"id": len(self.status_writes), "created_at": "2026-12-31T12:00:00Z"}
+
+    def require_claim_command(self, issue, command):
+        self.assertEqual(issue, self.issue)
+        self.assertEqual(command["id"], len(self.status_writes))
 
     def run_command(self, argv, cwd, **options):
         self.calls.append((argv, cwd))
@@ -140,11 +145,12 @@ class RecoveryTests(unittest.TestCase):
             raise recovery.runner.Blocked("PR lookup failed")
         return self.pr_history
 
-    def agent(self, command, cwd, log, timeout):
+    def agent(self, command, cwd, log, timeout, *, on_start=None):
         role = command[command.index("--agent") + 1]
         self.calls.append((command, cwd))
         self.assertIn(self.model, command)
         if role == "build":
+            on_start()
             self.build_started = True
             self.assertEqual(cwd, self.dev)
             self.assertEqual(self.card, "In Progress")
@@ -194,8 +200,8 @@ class RecoveryTests(unittest.TestCase):
             patch.object(recovery.runner, "run_agent", side_effect=self.agent),
             patch.object(recovery.board, "ready_issue", return_value=(self.native, self.fields, self.blockers)),
             patch.object(recovery.board, "gh_json", side_effect=self.github),
-            patch.object(recovery.board, "publication_exclusion",
-                         return_value="no current owner-authorized v2 publication" if self.unpublished else None),
+              patch.object(recovery.board, "publication_revision",
+                           return_value=None if self.unpublished else "current fixture publication"),
             patch.object(recovery.selector, "open_prs", return_value=self.open_prs, side_effect=read_prs),
             patch.object(recovery.selector, "issue_pr_exclusion", return_value=self.linked_pr),
             contextlib.redirect_stdout(output), contextlib.redirect_stderr(output),
@@ -304,12 +310,12 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.status_writes, ["In Progress"])
         self.assertEqual(self.card, "In Progress")
         self.assertFalse(self.build_started)
-        self.assertEqual(len(self.comments), 1)
-        body, = self.comments
-        self.assertIn("preparing_resume", body)
-        self.assertIn("could not fully verify PR closing links", body)
-        self.assertIn("Project status preserved: **In Progress**", body)
-        self.assertIn("issue-164-resume-", body)
+        self.assertEqual(self.comments, [])
+        self.assertIn("no confirmed Build start", out)
+        claim = json.loads(recovery.runner.claim_record_path(self.home, self.issue).read_text())
+        self.assertEqual(claim["last_observed_status"], "In Progress")
+        self.assertTrue(claim["verified_at"])
+        self.assertIsNone(claim["build_started_at"])
         state, = self.attempt_states()
         self.assertEqual(state["reason"], "PR #101: closing issue links could not be fully verified")
         self.assert_artifacts_retained()
