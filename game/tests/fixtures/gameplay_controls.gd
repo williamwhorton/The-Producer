@@ -11,7 +11,7 @@ static func mouse(view: Viewport, point: Vector2, pressed: bool) -> void:
 
 
 static func begin_drag(hud: CanvasLayer, effect: StringName) -> void:
-	var item: Button = hud.get_node("Inventory/Items/" + effect)
+	var item: Button = hud.get_node("Inventory/Items/%s/Controls/Item" % effect)
 	mouse(hud.get_viewport(), item.get_global_rect().get_center(), true)
 
 

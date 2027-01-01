@@ -10,7 +10,7 @@ const VICTORY_TICK := 34
 const BRIEFING := "Briefing/Center/Card/Content/"
 const NIGHTLY := "RoundCheckpoint/Center/Card/Content/"
 const PREP := "NightlyPreparation/Content/"
-const DOLL_ITEM := "Inventory/Items/doll"
+const DOLL_ITEM := "Inventory/Items/doll/Controls/Item"
 # Exposed floor, clear of the Study participant's starting silhouette.
 const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.50, 0, 1.0)}
 
@@ -61,6 +61,7 @@ func _run() -> void:
 			"restarting after victory clears the staged prop")
 	await _enter_preparation()
 	_main._scenario.timing.nightly_checkpoint_second = 8 * 3600 + 48
+	await _click_control("Inventory/Items/doll/Controls/Retain")
 	await _click_control("PreparationControls/Start")
 	_main._process(STEP)
 	await _click_control(NIGHTLY + "Continue")
@@ -156,6 +157,8 @@ func _prepare_and_start(queue_capture := "two-orders", quick_outcome := true) ->
 				await physics_frame
 			_check(_main._preparations.is_prepared_at(effect, cell),
 					"installed %s in %s through its physical fixture" % [effect, room])
+	if queue_capture == "two-orders-window":
+		await _click_control("Inventory/Items/doll/Controls/Retain")
 	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
 		_check(false, "Start paused did not create the runtime")

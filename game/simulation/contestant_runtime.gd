@@ -2,6 +2,7 @@ extends RefCounted
 ## Private, scene-free contestant behavior for the authored prototype house.
 
 signal haunting_established
+signal prepared_bulb_spent(room: StringName)
 
 const Scheduler = preload("res://simulation/event_scheduler.gd")
 const Calendar = preload("res://simulation/scenario_calendar.gd")
@@ -254,6 +255,7 @@ func replace_spent_bulb(room: StringName) -> bool:
 func _pop_bulb(room: StringName) -> void:
 	var bulb: Dictionary = _bulbs[room]
 	bulb.state = Bulb.SPENT
+	prepared_bulb_spent.emit(room)
 	var cell: Vector3i = bulb.cell
 	var tick := _clock.current_tick()
 	var event := {"kind": &"bulb_pop", "cell": cell, "tick": tick}

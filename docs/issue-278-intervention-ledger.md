@@ -1,6 +1,6 @@
 # Intervention resource foundation (#278)
 
-The [approved #175 decision](https://github.com/williamwhorton/The-Producer/issues/175) separates initial acquisition points, abstract kit capacity and nightly effort. [#253](https://github.com/williamwhorton/The-Producer/issues/253) supplies physical targeting; [#184](https://github.com/williamwhorton/The-Producer/issues/184) supplies the existing checkpoint. This ledger is executable in isolation. Current gameplay still uses the existing preparation, live orders and one-change checkpoint.
+The [approved #175 decision](https://github.com/williamwhorton/The-Producer/issues/175) separates initial acquisition points, abstract kit capacity and nightly effort. [#253](https://github.com/williamwhorton/The-Producer/issues/253) supplies physical targeting; [#184](https://github.com/williamwhorton/The-Producer/issues/184) supplies the existing checkpoint. This ledger is executable in isolation. [#281](issue-281/README.md) uses it for initial preparation, successful bulb activation and retained-doll accounting at the existing one-change checkpoint.
 
 ## Provisional fixture
 

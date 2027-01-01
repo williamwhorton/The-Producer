@@ -208,6 +208,7 @@ func _check_whole_house() -> void:
 	# nightly boundary; no extra capabilities or time paths in the player build.
 	var timing: Dictionary = _main._scenario.timing
 	timing.start_second = timing.nightly_checkpoint_second - timing.calendar_seconds_per_tick * 10
+	await _click_control("Inventory/Items/doll/Controls/Retain")
 	await _click_control("PreparationControls/StartPaused")
 	var runtime := _main._runtime
 	var mara: Dictionary = runtime._actors[&"test_a"]

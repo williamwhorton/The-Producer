@@ -79,6 +79,7 @@ var _invalid_room_material := StandardMaterial3D.new()
 var _valid_drop_material: StandardMaterial3D
 var _installed_highlight_material: StandardMaterial3D
 var _targeted_installed_sites: Array
+var _targeted_valid_sites: Array
 var _dragging_portable := false
 var _drag_point: Vector2
 var _release_point: Variant
@@ -352,6 +353,7 @@ func target_fixture(target: StringName, installed_sites: Array = [], valid_sites
 	_pending_click = false
 	_fixture_target = target
 	_targeted_installed_sites = installed_sites
+	_targeted_valid_sites = valid_sites
 	_fixture_rooms.clear()
 	for cell: Vector3i in valid_sites:
 		_fixture_rooms.append(House.room_at(cell))
@@ -853,7 +855,8 @@ func _physics_process(_delta: float) -> void:
 		var available: bool = fixture_rooms == null or body.get_meta(&"room_id") in fixture_rooms
 		mesh.material_overlay = null
 		if available and mesh.is_visible_in_tree() and body.collision_layer != 0:
-			if _fixture_target != &"" and body.get_meta(&"preparation_effect", &"") == _fixture_target:
+			if _fixture_target != &"" and body.get_meta(&"preparation_effect", &"") == _fixture_target \
+					and body.get_meta(&"preparation_cell") in _targeted_valid_sites:
 				mesh.material_overlay = _installed_highlight_material \
 						if body.get_meta(&"preparation_cell") in _targeted_installed_sites \
 						else _fixture_highlight_material

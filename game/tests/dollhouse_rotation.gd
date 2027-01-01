@@ -111,6 +111,7 @@ func _check_preparation() -> void:
 
 
 func _check_live_and_nightly() -> void:
+	await _click_control("Inventory/Items/doll/Controls/Retain")
 	await _click_control("PreparationControls/StartPaused")
 	await _click(_world.screen_anchor(Vector3(-1.5, 0, 2)))
 	_check(_hud.get_node("Footer/Room").text == "Mic · Parlor", "room click focuses the Parlor")
