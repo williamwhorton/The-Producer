@@ -25,6 +25,8 @@ class PilotTests(unittest.TestCase):
         self.repo = Path(tmp.name) / "The-Producer"
         self.run_home = self.repo.parent / ".The-Producer-agent-runs"
         self.project = Mock(spec=pilot.Project)
+        self.project.number = 7
+        self.project.post.return_value = {"id": 42, "created_at": "2026-12-31T12:00:00Z"}
         self.selection = Mock(side_effect=[Selection([14, 15], ["Next issue: #14"]),
                                           Selection([14], ["Next issue: #14"])])
         self.execute = Mock(side_effect=self.fake_runner)
@@ -52,8 +54,9 @@ class PilotTests(unittest.TestCase):
     def fake_runner(self, args, *, claim, verify_status):
         self.assertEqual((args.model, args.approve_issue, args.retry_blocked),
                          ("openai/test", True, False))
-        claim(args.issue)
+        launch = claim(args.issue)
         verify_status(args.issue, "In Progress")
+        launch()
         print("one fake Build + independent Reviewer")
         verify_status(args.issue, "In Review", pending="In Progress")
         return 0
@@ -62,6 +65,8 @@ class PilotTests(unittest.TestCase):
         def git(argv, _repo):
             if argv == ["git", "branch", "--show-current"]:
                 return self.branch
+            if argv == ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/agent"]:
+                return ""
             self.assertEqual(argv, ["git", "remote", "get-url", "origin"])
             return "https://github.com/" + pilot.board.REPOSITORY
 
@@ -75,7 +80,7 @@ class PilotTests(unittest.TestCase):
               patch.object(pilot, "Project", return_value=self.project),
               patch.object(pilot.runner, "orchestrate", self.execute),
               redirect_stdout(self.stdout), redirect_stderr(self.stderr)):
-            argv = ["--model", "openai/test", *args]
+            argv = list(args) if "--reconcile-claim" in args else ["--model", "openai/test", *args]
             if with_signals:
                 with patch.object(pilot.sys, "argv", ["run_ready.py", *argv]):
                     return pilot.cli()
@@ -135,23 +140,136 @@ class PilotTests(unittest.TestCase):
     def test_withdrawal_or_error_after_claim_comment_stops_without_more_writes(self):
         for observed in ("Backlog", pilot.BoardError("Project API unavailable")):
             with self.subTest(observed=observed):
+                path = pilot.runner.claim_record_path(self.run_home, 14)
+                if path.exists():
+                    path.rename(path.with_suffix(".fixture-history"))
                 self.selection.side_effect = [Selection([14], []), Selection([14], [])]
                 self.project.post.reset_mock()
                 self.project.status.side_effect = ["Ready", observed]
                 self.assertEqual(self.run_cli(), 1)
                 self.project.post.assert_called_once_with(14, "In Progress")
                 self.assertNotIn("one fake Build", self.stdout.getvalue())
+                self.assertEqual(self.claim_record()["last_observed_status"],
+                                 observed if isinstance(observed, str) else "Ready")
+                self.assertIsNone(self.claim_record()["build_started_at"])
 
     def test_claim_transition_timeout_never_starts_build(self):
         self.project.status.return_value = "Ready"
-        with patch.object(pilot.time, "monotonic", side_effect=[0, 0, 121]):
+        with patch.object(pilot.time, "monotonic", side_effect=[0, 0, 601]):
             self.assertEqual(self.run_cli(), 1)
         self.assertIn("stayed Ready", self.stderr.getvalue())
         self.assertNotIn("one fake Build", self.stdout.getvalue())
+        self.assertIn("no confirmed Build start", self.stderr.getvalue())
+        self.assertEqual(self.claim_record()["last_observed_status"], "Ready")
+        self.assertIsNone(self.claim_record()["verified_at"])
+        self.assertEqual(self.claim_record()["command"]["id"], 42)
+        # The workflow changed the card after exit. Neither that change nor a
+        # later Ready read clears the unresolved command in the local journal.
+        self.project.status.return_value = "In Progress"
+        self.check_reconciliation("Current native Project status: In Progress", "No confirmed Build start.")
+        self.project.status.return_value = "Ready"
+        self.selection.side_effect = [Selection([14], [])]
+        self.assertEqual(self.run_cli(), 1)
+        self.project.post.assert_called_once_with(14, "In Progress")
+        self.assertIn("unresolved claim", self.stderr.getvalue())
+
+    def claim_record(self):
+        return json.loads(pilot.runner.claim_record_path(self.run_home, 14).read_text())
+
+    def test_claim_delayed_past_legacy_deadline_starts_once(self):
+        self.project.status.side_effect = ["Ready", "Ready", "Ready", "In Progress", "In Progress", "In Review"]
+        with (patch.object(pilot.time, "monotonic", side_effect=[0, 0, 120, 123, 126, 127, 128, 129]),
+              patch.object(pilot.time, "sleep")):
+            self.assertEqual(self.run_cli(), 0)
+        claim = self.claim_record()
+        self.assertEqual(claim["command"]["id"], 42)
+        self.assertTrue(claim["verified_at"])
+        self.assertTrue(claim["build_started_at"])
+        self.project.post.assert_called_once_with(14, "In Progress")
+        self.assertEqual(self.stdout.getvalue().count("one fake Build"), 1)
+
+    def test_claim_read_returning_in_progress_after_configured_window_stops(self):
+        self.project.status.side_effect = ["Ready", "In Progress"]
+        with patch.object(pilot.time, "monotonic", side_effect=[0, 0, 6]):
+            self.assertEqual(self.run_cli("--claim-wait-seconds", "5"), 1)
+        self.assertEqual(self.claim_record()["last_observed_status"], "In Progress")
+        self.assertIsNone(self.claim_record()["verified_at"])
+        self.assertIsNone(self.claim_record()["build_started_at"])
+        self.assertIn("after the 5s verification window", self.stderr.getvalue())
+
+    def test_claim_interrupted_during_comment_write_is_not_retried(self):
+        self.project.status.return_value = "Ready"
+
+        def interrupt(*_args):
+            intent = self.claim_record()
+            self.assertIsNone(intent["command"])
+            self.assertEqual(intent["transition_from"], "Ready")
+            signal.raise_signal(signal.SIGTERM)
+
+        self.project.post.side_effect = interrupt
+        self.assertEqual(self.run_cli(with_signals=True), 130)
+        self.assertEqual(self.claim_record()["last_observed_status"], "Ready")
+        self.assertIsNone(self.claim_record()["build_started_at"])
+        self.assertIn("command write unconfirmed", self.stderr.getvalue())
+        self.project.post.assert_called_once_with(14, "In Progress")
+
+    def test_claim_post_api_timeout_stays_ambiguous(self):
+        self.project.status.return_value = "Ready"
+        self.project.post.side_effect = pilot.board.ReadError("POST timed out")
+        self.assertEqual(self.run_cli(), 1)
+        self.assertIsNone(self.claim_record()["command"])
+        self.assertIsNone(self.claim_record()["build_started_at"])
+        self.assertIn("POST timed out", self.claim_record()["stop_reason"])
+        self.project.post.assert_called_once_with(14, "In Progress")
+
+    def test_claim_with_superseding_command_before_build_stops(self):
+        self.project.status.side_effect = ["Ready", "In Progress"]
+        self.project.require_claim_command.side_effect = [
+            None, pilot.BoardError("a competing owner command may supersede the claim"),
+        ]
+        self.assertEqual(self.run_cli(), 1)
+        self.assertTrue(self.claim_record()["verified_at"])
+        self.assertIsNone(self.claim_record()["build_started_at"])
+        self.project.post.assert_called_once_with(14, "In Progress")
+
+    def test_claim_reconciliation_reports_retained_work_and_open_pr(self):
+        self.project.status.return_value = "In Progress"
+        self.check_reconciliation("retained work", "existing local run issue-14", "#90",
+                                  local={14: "existing local run issue-14"}, prs=[
+                                      ({"number": 90, "headRefName": "agent/issue-14-test"}, set()),
+                                  ])
+
+    def test_claim_reconciliation_no_state_does_not_assume_abandonment(self):
+        self.project.status.return_value = "In Progress"
+        with (patch.object(pilot.selector, "local_work", return_value={}),
+              patch.object(pilot.selector, "issue_pr_exclusion", return_value=None),
+              patch.object(pilot.selector, "open_prs", return_value=[])):
+            self.assertEqual(self.run_cli("--reconcile-claim", "14"), 0, self.stderr.getvalue())
+        self.assertIn("whether Build started is unknown", self.stdout.getvalue())
+        self.assertIn("Only the owner can confirm", self.stdout.getvalue())
+        self.identity.assert_not_called()
+        self.project.post.assert_not_called()
+        self.execute.assert_not_called()
+        self.assertFalse(self.run_home.exists())
+
+    def check_reconciliation(self, *expected, local=None, prs=()):
+        identity_calls = self.identity.call_count
+        post_calls = self.project.post.call_count
+        with (patch.object(pilot.selector, "local_work", return_value=local or {}),
+              patch.object(pilot.selector, "issue_pr_exclusion", return_value=None),
+              patch.object(pilot.selector, "open_prs", return_value=prs),
+              patch.object(pilot.runner, "run_cmd", return_value=""),
+              redirect_stdout(self.stdout)):
+            self.assertEqual(pilot.reconcile_claim(self.repo, self.project, 14), 0)
+        for text in expected:
+            self.assertIn(text, self.stdout.getvalue())
+        self.assertEqual(self.identity.call_count, identity_calls)
+        self.assertEqual(self.project.post.call_count, post_calls)
+        self.assertEqual(self.comments, [])
 
     def test_review_transition_lost_is_not_replayed(self):
         self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Progress"]
-        with patch.object(pilot.time, "monotonic", side_effect=[0, 0, 0, 0, 121]):
+        with patch.object(pilot.time, "monotonic", side_effect=[0, 0, 0, 0, 0, 121]):
             self.assertEqual(self.run_cli(), 1)
         self.assertIn("stayed In Progress; expected In Review", self.stderr.getvalue())
         self.project.post.assert_called_once_with(14, "In Progress")
@@ -161,13 +279,17 @@ class PilotTests(unittest.TestCase):
         args = argparse.Namespace(issue=14, repo=str(self.repo), model="openai/test",
                                   dry_run=False, approve_issue=True, retry_blocked=False,
                                   timeout_minutes=2)
+        def agent_result(_argv, _cwd, transcript, _timeout, *, on_start=None):
+            if on_start is not None:
+                on_start()
+            return "Implemented" if transcript.name == "developer-0.log" else f"REVIEW_VERDICT: {verdict}"
+
         with (patch.object(pilot.runner, "preflight", return_value={"title": "Prototype"}),
               patch.object(pilot.runner, "run_cmd", return_value="a" * 40),
               patch.object(pilot.runner, "verify_checkout"),
               patch.object(pilot.runner, "prepare_review_checks"),
               patch.object(pilot.runner, "pr_details", side_effect=pr),
-              patch.object(pilot.runner, "run_agent",
-                           side_effect=["Implemented", f"REVIEW_VERDICT: {verdict}"]) as agent,
+              patch.object(pilot.runner, "run_agent", side_effect=agent_result) as agent,
               patch.object(pilot.runner, "cleanup_worktrees") as cleanup,
               patch.object(pilot.board, "gh_json", side_effect=self.github),
               patch.object(pilot.time, "sleep"),
@@ -223,7 +345,7 @@ class PilotTests(unittest.TestCase):
 
     def test_failed_runner_marks_blocked_only_while_still_in_progress(self):
         def fail(args, *, claim, verify_status):
-            claim(args.issue)
+            claim(args.issue)()
             raise pilot.runner.Blocked("Build permission denied")
 
         self.execute.side_effect = fail
@@ -235,7 +357,7 @@ class PilotTests(unittest.TestCase):
                 self.comments.clear()
                 self.selection.side_effect = [Selection([14], []), Selection([14], [])]
                 self.project.post.reset_mock()
-                self.project.status.side_effect = ["Ready", "In Progress", status, "Blocked"]
+                self.project.status.side_effect = ["Ready", "In Progress", status, "In Progress", "Blocked"]
                 self.assertEqual(self.run_cli(), 1)
                 self.assertEqual(self.project.post.call_args_list, expected)
                 self.assertIn("Build permission denied", self.stderr.getvalue())
@@ -250,11 +372,11 @@ class PilotTests(unittest.TestCase):
 
     def test_unverified_blocked_transition_does_not_claim_success(self):
         def fail(args, *, claim, verify_status):
-            claim(args.issue)
+            claim(args.issue)()
             raise pilot.runner.Blocked("ChatGPT usage limit reached.")
 
         self.execute.side_effect = fail
-        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "Backlog"]
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Progress", "Backlog"]
         self.assertEqual(self.run_cli(), 1)
         self.assertEqual(self.project.post.call_args_list, [call(14, "In Progress"), call(14, "Blocked")])
         body, = self.comments
@@ -264,11 +386,11 @@ class PilotTests(unittest.TestCase):
 
     def test_comment_failure_reports_both_failures_without_retry_or_extra_status_write(self):
         def fail(args, *, claim, verify_status):
-            claim(args.issue)
+            claim(args.issue)()
             raise pilot.runner.Blocked("ChatGPT usage limit reached.")
 
         self.execute.side_effect = fail
-        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "Blocked"]
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Progress", "Blocked"]
         self.comment_failure = pilot.board.ReadError("creation timed out")
         self.assertEqual(self.run_cli(), 1)
         self.assertEqual(len(self.comments), 1)
@@ -371,7 +493,9 @@ class PilotTests(unittest.TestCase):
                     Path(argv[-2]).mkdir()
                 return self.sha
 
-            def agent(argv, cwd, transcript, timeout):
+            def agent(argv, cwd, transcript, timeout, *, on_start=None):
+                if on_start is not None:
+                    on_start()
                 text = reviewer if transcript.name == "review-0.log" else "Implemented"
                 transcript.write_text(text)
                 self.agent_logs.append(transcript)
@@ -513,11 +637,11 @@ class PilotTests(unittest.TestCase):
 
     def test_continuous_stops_after_nonzero_runner_exit(self):
         def quota_failure(args, *, claim, verify_status):
-            claim(args.issue)
+            claim(args.issue)()
             return 9
 
         self.execute.side_effect = quota_failure
-        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "Blocked"]
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Progress", "Blocked"]
         self.assertEqual(self.run_cli("--continuous"), 1)
         self.board_read.assert_called_once_with(7)
         self.execute.assert_called_once()
@@ -701,10 +825,10 @@ class PilotTests(unittest.TestCase):
             return process
 
         def execute(args, *, claim, verify_status):
-            claim(args.issue)
+            launch = claim(args.issue)
             pilot.runner.run_agent(
                 [sys.executable, "-c", "import threading; threading.Event().wait()"],
-                self.repo, log, 5,
+                self.repo, log, 5, on_start=launch,
             )
             self.fail("interrupted agent returned normally")
 
@@ -720,7 +844,7 @@ class PilotTests(unittest.TestCase):
 
     def run_with_descendant_holding_transcript(self, *, interrupt):
         self.repo.mkdir()
-        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Progress", "Blocked"]
+        self.project.status.side_effect = ["Ready", "In Progress", "In Progress", "In Progress", "In Progress", "Blocked"]
         orchestrate = pilot.runner.orchestrate
         popen, join, killpg = subprocess.Popen, threading.Thread.join, os.killpg
         children, pumps = [], []
@@ -914,8 +1038,23 @@ class PilotTests(unittest.TestCase):
 
     def test_status_write_uses_exact_existing_owner_command(self):
         body = "/status In Progress"
-        comment = {"body": body, "user": {"login": pilot.board.OWNER}}
+        comment = {"body": body, "user": {"login": pilot.board.OWNER}, "id": 42,
+                   "created_at": "2026-12-31T12:00:00Z", "updated_at": "2026-12-31T12:00:00Z"}
         with patch.object(pilot.board, "gh_json", return_value=comment) as request:
             pilot.Project(7).post(14, "In Progress")
         self.assertEqual(request.call_args.args[1:],
                          ("--method", "POST", f"repos/{pilot.board.REPOSITORY}/issues/14/comments", "-f", f"body={body}"))
+
+    def test_claim_command_must_still_exist_and_have_no_competing_owner_command(self):
+        timestamp = "2026-12-31T12:00:00Z"
+        command = {"id": 42, "created_at": timestamp}
+        comment = {**command, "updated_at": timestamp, "body": "/status In Progress",
+                   "user": {"login": pilot.board.OWNER}}
+        competing = {**comment, "id": 43, "body": "/status Backlog"}
+        project = pilot.Project(7)
+        with patch.object(pilot.board, "issue_comments", return_value=[comment]):
+            project.require_claim_command(14, command)
+        for comments in ([], [{**comment, "body": "/status Ready"}], [comment, competing]):
+            with self.subTest(comments=comments), patch.object(pilot.board, "issue_comments", return_value=comments):
+                with self.assertRaises(pilot.BoardError):
+                    project.require_claim_command(14, command)

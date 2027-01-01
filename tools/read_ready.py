@@ -10,11 +10,11 @@ import sys
 
 if __package__:
     from .ready_selection import (
-        SelectionError, dependency_waits, exclusion, native_option, native_options, publication_exclusion, select,
+        SelectionError, dependency_waits, exclusion, native_option, native_options, publication_revision, select,
     )
 else:
     from ready_selection import (
-        SelectionError, dependency_waits, exclusion, native_option, native_options, publication_exclusion, select,
+        SelectionError, dependency_waits, exclusion, native_option, native_options, publication_revision, select,
     )
 
 OWNER = "williamwhorton"
@@ -169,15 +169,18 @@ def verified_scope(number, details):
     if (details["url"] != url or native["html_url"] != url or native["number"] != number
             or any(native[key] != details[key] for key in ("title", "body"))):
         raise SelectionError("GitHub issue identity or scope could not be verified across reads.")
-    reason = exclusion(native, fields, blockers) or publication_exclusion(native, gh_json, issue_comments)
+    reason = exclusion(native, fields, blockers)
     if reason:
         raise SelectionError(f"#{number} is not authorized for implementation: {reason}")
+    revision = publication_revision(native, gh_json, issue_comments)
+    if revision is None:
+        raise SelectionError(f"#{number}: no current owner-authorized v2 publication; review scope and run /assignment sync-v2")
     waits = dependency_waits(blockers, gh_json, {})
     if waits:
         raise SelectionError("; ".join(f"{label}: {reason}" for (_, label), reason in waits.items()))
     return (details, native["type"]["name"], native_option(fields, "Priority"),
             native_options(fields, "Workstream", allow_multiple=True),
-            sorted(blocker["html_url"] for blocker in blockers))
+            sorted(blocker["html_url"] for blocker in blockers), revision)
 
 
 def issue_lines(number):
