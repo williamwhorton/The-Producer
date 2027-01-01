@@ -11,7 +11,11 @@ resident still qualifies. No death, survivor or body-count requirement applies.
 
 ### Prototype rules and tuning
 
-- Seeded emergence is unchanged. A newly emerged ghost starts at zero anchoring.
+- A location begins without an entity or stored psychic energy. Seeded emergence
+  checks on the first tick with positive stored energy, then every **8 ticks**
+  while energy remains positive somewhere in the house. A fully depleted house
+  resets that cadence; the next onset can roll immediately. There is no producer
+  order prerequisite. A newly emerged ghost starts at zero anchoring.
   It can manifest on a later tick using positive energy already accounted for
   in its origin room. Knocks spend no energy and still follow the territorial
   rules for witnesses, cooldown and ward suppression. At zero energy a temporary
@@ -24,7 +28,8 @@ resident still qualifies. No death, survivor or body-count requirement applies.
   loses **2**, floored at zero: leaving or recovering to zero stress can weaken
   an anchor even if stored energy remains. No new participant response is needed.
 - The score is bounded at the configurable scenario-runtime threshold
-  (provisional default **24**). Reaching it latches permanence in memory for
+  (provisional default **600**; see [#255 measurements](../issue-255-haunting-escalation.md)).
+  Reaching it latches permanence in memory for
   the current scenario. Ordinary recovery, departure and temporary suppression
   cannot undo it.
 - Starting on the next tick, a permanent ghost adds **2** to its origin room

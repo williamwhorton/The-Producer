@@ -45,6 +45,8 @@ func _run(seed_value: int, fast: bool = false, audio_rooms: Array = [PARLOR, STU
 	projector.focus_room(PARLOR)
 	var runtime := Runtime.new(cast, clock, {}, {}, {}, &"front",
 			{"thermostat_rooms": [PARLOR]}, projector)
+	# Preserve the paired routes and early knock; this fixture tests agency.
+	runtime._emergence._check_interval = 1
 	if emergence_seed != -1:
 		# Isolate manifestation from chance differences in ordinary movement.
 		runtime._emergence._rng.seed = emergence_seed ^ runtime._emergence._SEED_SALT

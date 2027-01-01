@@ -9,8 +9,9 @@ const _ROOM_DECAY := 1
 const _BELIEF_BONUS := 5
 const _MAX_CHANCE := 35
 const _SEED_SALT := 0x36
+const _EMERGENCE_CHECK_INTERVAL := 8
 
-const DEFAULT_ANCHOR_THRESHOLD := 24
+const DEFAULT_ANCHOR_THRESHOLD := 600
 const _STRONG_ACUTE_INPUT := 4
 const _STRONG_ANCHOR_GAIN := 3
 const _SUSTAINED_ANCHOR_GAIN := 1
@@ -20,6 +21,8 @@ const _INT_MAX := 9223372036854775807
 
 var _clock: Scheduler
 var _anchor_threshold: int
+var _check_interval := _EMERGENCE_CHECK_INTERVAL
+var _next_check_tick := 0
 var _rng := RandomNumberGenerator.new()
 var _room_energy: Dictionary[StringName, int] = {}
 var _acute_input: Dictionary[StringName, int] = {}
@@ -73,7 +76,15 @@ func _step(stress_by_room: Dictionary[StringName, int], believers_by_room: Dicti
 		_step_anchor(stress_by_room.get(entity_room, 0), _acute_input.get(entity_room, 0))
 	_acute_input.clear()
 	if origin == &"":
+		_next_check_tick = 0
 		return
+
+	# Check at the onset of a live concentration, then give that episode
+	# time to change before checking again. A new episode has its own onset.
+	var tick := _clock.current_tick()
+	if tick < _next_check_tick:
+		return
+	_next_check_tick = tick + _check_interval
 
 	var chance := mini(_MAX_CHANCE, _add_energy(house_energy, local_score))
 	var roll := _rng.randi_range(1, 100)
@@ -82,7 +93,7 @@ func _step(stress_by_room: Dictionary[StringName, int], believers_by_room: Dicti
 		"chance": chance, "roll": roll})
 	if roll <= chance:
 		# Creation preserves the psychic conditions and starts unanchored.
-		_entity = {"emerged_tick": _clock.current_tick(), "origin_room": origin}
+		_entity = {"emerged_tick": tick, "origin_room": origin}
 		if _imprint_cells.has(origin):
 			_entity["imprint_cell"] = _imprint_cells[origin]
 		_clock._trace(&"entity_emerged", _entity)

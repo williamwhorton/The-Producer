@@ -178,6 +178,9 @@ func _disturbed() -> void:
 			_main._set_fixture_targeting(effect)
 			_main._prepare_targeted_site(Main.SkirmishPreparations.site_in_room(effect, room))
 	_press("PreparationControls/StartPaused")
+	# Exercise the same quick outcome in both casts without tuning the shipping run.
+	_main._runtime._emergence._check_interval = 1
+	_main._runtime._emergence._anchor_threshold = 24
 	for order: Array in [[PARLOR, &"hot"], [STUDY, &"hot"], [PARLOR, &"ring"],
 			[PARLOR, &"pop_bulb"], [STUDY, &"pop_bulb"]]:
 		_main._select_target(order[0], &"room", FLOOR_POINTS[order[0]])
@@ -407,6 +410,8 @@ func _test_counterplay() -> void:
 	var scenario := _main._scenario
 	var runtime := Runtime.new(scenario.cast, clock, scenario.motives, scenario.trusted_contacts,
 			{}, &"front", {"thermostat_rooms": [PARLOR]})
+	# Hold the original first-knock opportunity for the paired ward assertions.
+	runtime._emergence._check_interval = 1
 	_check(runtime.queue_temperature(PARLOR, Runtime.Temperature.HOT) > 0, "heat order accepted")
 	var success_tick := 87 if _four else 59
 	for tick in range(success_tick + 8):

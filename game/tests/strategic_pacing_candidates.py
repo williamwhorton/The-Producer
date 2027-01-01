@@ -1,4 +1,4 @@
-"""Run three one-factor #213 experiments in disposable copies of the Godot project."""
+"""Compare #213 and #255 pacing candidates in disposable Godot project copies."""
 
 import argparse
 import json
@@ -32,7 +32,21 @@ CANDIDATES = {
             ),
         ),
     ),
+    "periodic_checks": (
+        "supernatural_emergence.gd",
+        (("if tick < _next_check_tick:", "if (tick - 1) % _check_interval != 0:"),),
+    ),
+    "half_stress_credit": (
+        "supernatural_emergence.gd",
+        (
+            (
+                "energy = _add_energy(energy, stress_by_room.get(room, 0))",
+                "energy = _add_energy(energy, (stress_by_room.get(room, 0) + 1) >> 1)",
+            ),
+        ),
+    ),
 }
+HISTORICAL = ("double_dwell", "spaced_rolls", "intermittent_sustained_input")
 
 
 def run_godot(project, *args):
@@ -40,7 +54,7 @@ def run_godot(project, *args):
         ["godot", "--headless", "--path", str(project), "--no-header", *args],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=240,
         check=True,
     )
     # Godot can report a script error yet return exit status zero.
@@ -67,12 +81,14 @@ def compare(candidate):
         path.write_text(source, encoding="utf-8")
 
         run_godot(project, "--editor", "--import")
-        output = run_godot(project, "--script", "res://tests/" + TRACE)
+        profile = "pre_255" if candidate in HISTORICAL else "baseline"
+        output = run_godot(project, "--script", "res://tests/" + TRACE, "--", "--matrix", profile)
         rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
-        baseline_cases = [row for row in rows if row["profile"] == "baseline"]
-        if len(baseline_cases) != 9:
-            raise RuntimeError(f"{candidate}: expected nine matched seed/case summaries")
-        for row in baseline_cases:
+        if len(rows) != 18:
+            raise RuntimeError(f"{candidate}: expected eighteen matched seed/case summaries")
+        for row in rows:
+            if candidate in HISTORICAL and row["case"] not in ("quiet", "low", "concentrated"):
+                continue
             row["profile"] = candidate
             print(json.dumps(row, sort_keys=True))
 
@@ -81,5 +97,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", nargs="?", choices=CANDIDATES)
     args = parser.parse_args()
-    for name in ([args.candidate] if args.candidate else CANDIDATES):
+    for name in ([args.candidate] if args.candidate else HISTORICAL):
         compare(name)

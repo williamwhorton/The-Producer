@@ -125,6 +125,9 @@ func _play(scenario: Dictionary, seed_value: int, mode: String, ticks: int,
 		scenario.parameters.additional_reading_spots, Runtime.DEFAULT_ANCHOR_THRESHOLD, [], calendar)
 	clock.set_speed(speed)
 	if mode == "five_orders":
+		# Preserve the short #49 route for this activity comparison.
+		runtime._emergence._check_interval = 1
+		runtime._emergence._anchor_threshold = 24
 		clock.set_paused(true)
 		runtime.queue_temperature(&"parlor", Runtime.Temperature.HOT)
 		runtime.queue_temperature(&"study", Runtime.Temperature.HOT)

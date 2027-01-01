@@ -21,12 +21,12 @@ func _run() -> void:
 	await scene_changed
 	_bind_scene()
 	if concentrated:
-		await _prepare_and_start()
+		await _prepare_and_start("opening-queue", false)
 	else:
 		await _enter_preparation()
 		if mode == "low":
-			await _pick_room(&"parlor")
-			await _choose_action(&"phone")
+			_main._set_fixture_targeting(&"phone")
+			_main._prepare_targeted_site(Main.SkirmishPreparations.site_in_room(&"phone", &"parlor"))
 		await _click_control("PreparationControls/Start")
 		await _pick_room(&"study")
 		_main._dismiss_context()
@@ -40,7 +40,7 @@ func _run() -> void:
 
 	var start := Time.get_ticks_usec()
 	_main.set_process(true)
-	var target_tick := VICTORY_TICK if concentrated else 120
+	var target_tick := 120
 	var issued_ring := false
 	while _main._clock.current_tick() < target_tick:
 		await process_frame
@@ -58,10 +58,12 @@ func _run() -> void:
 				quit(1)
 				return
 	var seconds := (Time.get_ticks_usec() - start) / 1_000_000.0
-	var expected := Runtime.Outcome.VICTORY if concentrated else Runtime.Outcome.ACTIVE
-	_check(_main._clock.current_tick() == target_tick and _main._runtime.outcome() == expected
+	_check(_main._clock.current_tick() == target_tick and _main._runtime.outcome() == Runtime.Outcome.ACTIVE
+			and (not concentrated or (_main._runtime.bulb_status(&"parlor") == Runtime.Bulb.SPENT
+				and _main._runtime.bulb_status(&"study") == Runtime.Bulb.SPENT
+				and not _hud.get_node("TimeControls/Results").visible))
 			and (mode != "low" or issued_ring), "expected live rehearsal milestone")
 	print("Rendered Normal: seed 21, %s, tick %d, %.3f wall seconds, %s" % [
 		mode, _main._clock.current_tick(), seconds, Runtime.Outcome.keys()[_main._runtime.outcome()]])
-	await _screenshot(mode, 213)
+	await _screenshot(mode, 255)
 	quit(0 if _failures == 0 else 1)

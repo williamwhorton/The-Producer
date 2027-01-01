@@ -153,6 +153,9 @@ func _play(scenario: Dictionary, seed_value: int, input: String, ticks: int, mic
 		scenario.parameters.additional_reading_spots)
 	runtime.focus_room(mic)
 	if input == "five_orders":
+		# Preserve the short #49 outcome for the controlled speech comparison.
+		runtime._emergence._check_interval = 1
+		runtime._emergence._anchor_threshold = 24
 		runtime.queue_temperature(&"parlor", Runtime.Temperature.HOT)
 		runtime.queue_temperature(&"study", Runtime.Temperature.HOT)
 		runtime.queue_telephone_ring()
