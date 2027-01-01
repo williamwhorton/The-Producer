@@ -177,7 +177,8 @@ func _apply_operation(units: Dictionary[int, Dictionary], operation: Dictionary)
 			if not _in_kit(unit) or occupant != 0:
 				return false
 		Catalogue.Operation.RELOCATE:
-			if unit.state != State.INSTALLED or occupant != 0:
+			# A precise tabletop move can keep the same ledger slot.
+			if unit.state != State.INSTALLED or (occupant != 0 and occupant != operation.unit):
 				return false
 		Catalogue.Operation.RESET:
 			if not _in_kit(unit) or occupant == 0:

@@ -12,6 +12,7 @@ const SELECTION := "Inventory/DollControls/Selection"
 const PARLOR := &"parlor"
 const BULB := Vector3i(-3, 0, 1)
 const TABLE := Vector3(-2.72, 0.445, -0.75)
+const SAME_CELL_TABLE := Vector3(-2.55, 0.445, -0.63)
 const FLOOR := Vector3(-2.5, 0, 1)
 const OTHER_FLOOR := Vector3(-1.5, 0, 2)
 const STUDY_FLOOR := Vector3(0.5, 0, 1)
@@ -90,9 +91,23 @@ func _dolls() -> void:
 	_check(_remaining(2), "undo last preserves the other placement")
 	await _drag(&"doll", STUDY_FLOOR)
 	_check(_remaining(0), "a revised relocation can use a different room")
+	var revised_plan := _main._night_operations.duplicate(true)
+	await _drag(&"doll", FLOOR)
+	_check(_main._night_operations == revised_plan and _remaining(0),
+			"moving onto the other doll's drafted position preserves the valid plan")
+	var original: Dictionary = _main._runtime.prepared_dolls()[ids[0]]
+	await _drag(&"doll", SAME_CELL_TABLE)
+	var relocation: Dictionary = _main._night_operations.back()
+	_check(_remaining(0) and relocation.cell == original.cell and relocation.on_furniture
+			and relocation.position.distance_to(SAME_CELL_TABLE) < 0.01
+			and _main._runtime.prepared_dolls()[ids[0]] == original,
+			"a precise same-cell tabletop relocation replaces the draft without moving the committed doll")
 	await _click(NIGHT + "Resume")
 	_check(_main._runtime.prepared_dolls().size() == 2 and _stock().kit_used == 0,
 			"both changes publish together, with no stock increase")
+	_check(_main._runtime.prepared_dolls()[ids[0]].position.distance_to(SAME_CELL_TABLE) < 0.01
+			and _world._staged_dolls[ids[0]].position.distance_to(SAME_CELL_TABLE) < 0.01,
+			"commit moves the original doll to the new tabletop position")
 	await _next_night()
 	_select_doll(ids[0])
 	await _click("Inventory/DollControls/Recover")
