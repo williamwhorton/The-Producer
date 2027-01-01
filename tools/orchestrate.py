@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import codecs
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 import datetime as dt
@@ -54,6 +55,17 @@ class ReviewUnableToVerify(Blocked):
             raise Blocked("PR number or head changed during Project handoff; verdict is stale.")
         if pr.get("isCrossRepository") is not False:
             raise Blocked("Cannot verify a same-repository PR for owner triage.")
+
+
+@dataclass(frozen=True)
+class ClaimLaunch:
+    """A verified claim's Build-start callback and independent queue signal eligibility."""
+
+    on_start: Callable[[], None]
+    last_eligible: bool = False
+
+    def __call__(self) -> None:
+        self.on_start()
 
 
 @dataclass
@@ -1141,7 +1153,9 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None, bef
                       development_worktree=str(dev), created_at=stamp, approved_by_human=True)
     completed = False
     interrupted = False
-    last_eligible = board_managed and claim(issue) is True and before_review is not None
+    launch = claim(issue) if board_managed else None
+    last_eligible = (isinstance(launch, ClaimLaunch) and launch.last_eligible
+                     and before_review is not None)
     state_dir.mkdir(parents=True, exist_ok=False)
     try:
         signal_state = {"queue_replenishment": {"request_id": f"queue-v1-{run_id}"}} if last_eligible else {}
