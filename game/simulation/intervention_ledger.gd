@@ -79,6 +79,14 @@ func open_night(night: int) -> bool:
 # Replace the entire draft. Each operation uses a unit once; operations are
 # evaluated in order and a failed replacement leaves the previous draft intact.
 func revise_night(night: int, operations: Array) -> bool:
+	return _validate_night(night, operations, true)
+
+
+func can_revise_night(night: int, operations: Array) -> bool:
+	return _validate_night(night, operations, false)
+
+
+func _validate_night(night: int, operations: Array, save: bool) -> bool:
 	if _open_night == 0 or night != _open_night or operations.size() > NIGHTLY_ALLOWANCE:
 		return false
 	var proposed := _units.duplicate(true)
@@ -99,8 +107,9 @@ func revise_night(night: int, operations: Array) -> bool:
 			return false
 		used[id] = true
 		effort += cost
-	_draft_units = proposed
-	_draft_effort = effort
+	if save:
+		_draft_units = proposed
+		_draft_effort = effort
 	return true
 
 
@@ -108,9 +117,15 @@ func commit_night(night: int) -> bool:
 	if _open_night == 0 or night != _open_night:
 		return false
 	_units = _draft_units
+	_last_committed_night = night
+	return cancel_night(night)
+
+
+func cancel_night(night: int) -> bool:
+	if _open_night == 0 or night != _open_night:
+		return false
 	_draft_units = {}
 	_draft_effort = 0
-	_last_committed_night = night
 	_open_night = 0
 	return true
 

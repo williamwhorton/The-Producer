@@ -6,6 +6,8 @@
 **Issue:** [#16 — Producer actions and surveillance](https://github.com/williamwhorton/The-Producer/issues/16)  
 **Related decisions:** [v0.3 vision](../vision.md), [ADR-0004](ADR-0004-producer-observation-boundary.md), [ADR-0005](ADR-0005-house-surveillance-and-communications.md). Supernatural behavior remains under #6 and related work.
 
+**Nightly economy update (2027-01-01):** [#175](https://github.com/williamwhorton/The-Producer/issues/175) supersedes this ADR's original flat, one-slot rule with a finite initial kit and a renewable nightly effort allowance. The unseen, nonstructural execution boundary still applies. See the [Rowan House implementation and provisional values](../issue-282/README.md).
+
 ## Creative Director's direction — APPROVED principles
 
 The player should have a **broad, physically plausible repertoire**, not be constrained to an exhaustive prewritten list of individual scare buttons. The **producer has prior access to the house** and can arrange its condition and install devices **before contestants arrive**. During the contest, available preinstalled mechanisms can be triggered to manufacture apparent hauntings. Disturbances must have a **plausible in-fiction cause**: a prepared prop, concealed actor, installed device, mechanical action, timed alteration, or later a genuinely supernatural cause. This is a *fictional game-design plausibility standard*, **not** a mandate to realistically engineer each prop or teach real-world fabrication.

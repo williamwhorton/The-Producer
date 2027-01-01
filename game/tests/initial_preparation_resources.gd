@@ -40,7 +40,7 @@ func _enter_setup() -> void:
 	_world = _main.get_node("Dollhouse")
 	await _click("Briefing/Center/Card/Content/Continue")
 	_check_resources(23, 0, 0)
-	_check(_snapshot().kit_capacity == 2, "Rowan House has kit space for one doll")
+	_check(_snapshot().kit_capacity == 4, "Rowan House has four units of kit space")
 	_check(_main._runtime == null and _main._equipment_entries().is_empty(), "fresh setup has no run or installed controls")
 
 
@@ -108,7 +108,7 @@ func _install_heavy() -> void:
 	_check(_snapshot().units[bulb_id].state == Ledger.State.SPENT, "actual pop spends exactly the installed bulb")
 	_check_resources(0, 0, 8)
 	_main._open_nightly_preparation()
-	_check(not _hud.get_node(ITEM_PATH % ["doll", "Item"]).is_visible_in_tree(), "empty kit cannot stage a free doll")
+	_check(_hud.get_node(ITEM_PATH % ["doll", "Item"]).disabled, "empty kit cannot stage a free doll")
 	_main._confirm_nightly_preparation(&"skip")
 	_main._new_skirmish()
 	_check(current_scene == _main, "New Skirmish is gated until results")
@@ -116,23 +116,25 @@ func _install_heavy() -> void:
 
 
 func _retain_heavy() -> void:
-	for effect: StringName in [&"floorboards", &"thermostat", &"phone", &"bulb"]:
+	for effect: StringName in [&"floorboards", &"thermostat", &"phone"]:
 		_check(not _hud.has_node(ITEM_PATH % [effect, "Retain"]), "%s is install-only in setup" % effect)
 		_main._change_kit(effect, true)
 	_check_resources(23, 0, 0)
 	var doll_for: StringName = _main._scenario.nightly_doll_for
 	_main._scenario.nightly_doll_for = &""
 	_main._refresh_preparation_inventory()
-	_check(not _hud.get_node(ITEM_PATH % ["doll", "Item"]).is_visible_in_tree(),
-			"setup does not offer a doll when the scenario has no nightly placement")
-	_main._change_kit(&"doll", true)
-	_check_resources(23, 0, 0)
+	_check(not _hud.get_node(ITEM_PATH % ["doll", "Retain"]).disabled,
+			"doll availability does not require a named participant hook")
 	_main._scenario.nightly_doll_for = doll_for
 	_main._refresh_preparation_inventory()
 	await _click(ITEM_PATH % ["doll", "Retain"])
 	_check_resources(21, 2, 1)
-	_check(_hud.get_node(ITEM_PATH % ["doll", "Retain"]).disabled, "a second doll is not offered")
 	_main._change_kit(&"doll", true)
+	_check_resources(19, 4, 2)
+	_check(_hud.get_node(ITEM_PATH % ["bulb", "Retain"]).disabled, "a full kit cannot acquire a spare")
+	_main._change_kit(&"bulb", true)
+	_check_resources(19, 4, 2)
+	await _click(ITEM_PATH % ["doll", "Refund"])
 	_check_resources(21, 2, 1)
 	await _click(ITEM_PATH % ["doll", "Refund"])
 	_check_resources(23, 0, 0)
@@ -151,7 +153,7 @@ func _retain_heavy() -> void:
 	await Controls.drop(_hud, _world.screen_anchor(tabletop))
 	_check(not _main._doll_proposal.is_empty(), "retained doll enables a valid nightly proposal")
 	await _capture("nightly")
-	await _click("NightlyPreparation/Content/Cancel")
+	await _click("NightlyPreparation/Content/DraftButtons/Cancel")
 	_check(_snapshot() == before and _main._doll_proposal.is_empty(), "cleared proposal preserves the committed inventory")
 	Controls.begin_drag(_hud, &"doll")
 	await Controls.drop(_hud, _world.screen_anchor(tabletop))
