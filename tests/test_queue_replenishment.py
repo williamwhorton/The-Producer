@@ -240,14 +240,19 @@ class SignalTests(unittest.TestCase):
 class ClaimTests(unittest.TestCase):
     def test_only_single_eligible_at_claim_arms_the_hook(self):
         for eligible in ([ISSUE], [ISSUE, 21], [], board.ReadError("API failed")):
-            with self.subTest(eligible=eligible):
-                project = Mock(number=2)
-                project.status.side_effect = ["Ready", "In Progress"]
-                args = argparse.Namespace(issue=ISSUE)
+            with self.subTest(eligible=eligible), tempfile.TemporaryDirectory() as temp:
+                project = Mock(spec=pilot.Project, number=2)
+                project.status.side_effect = ["Ready", "In Progress", "In Progress"]
+                project.post.return_value = {"id": 42, "created_at": "2026-12-31T12:00:00Z"}
+                args = argparse.Namespace(issue=ISSUE, repo=str(Path(temp) / "repo"))
                 recheck = Mock(return_value=selector.Selection([ISSUE], []))
 
                 def execute(_args, *, claim, verify_status, before_review):
-                    self.assertEqual(claim(ISSUE), eligible == [ISSUE])
+                    launch = claim(ISSUE)
+                    self.assertIsInstance(launch, runner.ClaimLaunch)
+                    self.assertEqual(launch.last_eligible, eligible == [ISSUE])
+                    verify_status(ISSUE, "In Progress")
+                    launch()
                     return 0
 
                 selection = (Mock(side_effect=eligible) if isinstance(eligible, Exception)
@@ -257,10 +262,12 @@ class ClaimTests(unittest.TestCase):
                     self.assertEqual(pilot.run_one(args, project, recheck, execute, replenish_selection=selection), 0)
                 recheck.assert_called_once_with(ISSUE)
                 project.post.assert_called_once_with(ISSUE, "In Progress")
+                record = runner.claim_record_path(Path(temp) / ".repo-agent-runs", ISSUE)
+                self.assertTrue(json.loads(record.read_text())["build_started_at"])
 
     def test_before_review_hook_requires_valid_pr_and_retains_id(self):
-        for has_pr in (True, False):
-            with self.subTest(has_pr=has_pr), tempfile.TemporaryDirectory() as temp:
+        for has_pr, armed in ((True, True), (True, False), (False, True)):
+            with self.subTest(has_pr=has_pr, armed=armed), tempfile.TemporaryDirectory() as temp:
                 repo = Path(temp) / "repo"
                 repo.mkdir()
                 args = argparse.Namespace(repo=str(repo), issue=ISSUE, model="openai/test", retry_blocked=False,
@@ -269,7 +276,9 @@ class ClaimTests(unittest.TestCase):
                 checkout = dict(number=PR, url=PR_URL, headRefOid=SHA)
                 ir = Mock(side_effect=[checkout, checkout] if has_pr else runner.Blocked("no valid PR"))
 
-                def agent(*_args):
+                def agent(*_args, on_start=None):
+                    if on_start is not None:
+                        on_start()
                     calls.append("agent")
                     return "REVIEW_VERDICT: APPROVE"
 
@@ -289,9 +298,11 @@ class ClaimTests(unittest.TestCase):
                       patch.object(runner, "cleanup_worktrees", return_value=([], [])),
                       redirect_stdout(io.StringIO())):
                     if has_pr:
-                        self.assertEqual(runner.orchestrate(args, claim=lambda _: True, before_review=hook), 0)
-                        self.assertEqual(calls, ["agent", "signal", "agent"])
+                        self.assertEqual(runner.orchestrate(args, claim=lambda _: runner.ClaimLaunch(lambda: calls.append("started"), armed),
+                                                          before_review=hook), 0)
+                        self.assertEqual(calls, ["started", "agent"] + (["signal"] if armed else []) + ["agent"])
                     else:
                         with self.assertRaisesRegex(runner.Blocked, "no valid PR"):
-                            runner.orchestrate(args, claim=lambda _: True, before_review=hook)
-                        self.assertEqual(calls, ["agent"])
+                            runner.orchestrate(args, claim=lambda _: runner.ClaimLaunch(lambda: calls.append("started"), armed),
+                                                          before_review=hook)
+                        self.assertEqual(calls, ["started", "agent"])
