@@ -129,6 +129,7 @@ def run_one(args, project, recheck, execute, *, claim_from="Ready", verify_befor
     path = runner.claim_record_path(run_home, issue)
     intent = None
     started = False
+    claimed = False
 
     def record(**fields):
         runner.write_state(path, **fields)
