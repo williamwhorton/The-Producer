@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "replace-with-stable-id",
+  "name": "Replace with a display name",
+  "description": "Describe what happens in the world without predicting anyone's reaction.",
+  "phenomenon": {"sense": "sound", "cue": "Replace with a reusable observable cue"},
+  "apparent_origin": "Where the cue appears to originate",
+  "staged_cause": "Abstract fictional cause for the player preparation",
+  "eligibility": "Required property, fixture, surface, period or other public context",
+  "placement": "fixture",
+  "activation": "remote",
+  "initial": "Replace with the permitted pre-start operation, or null if ineligible.",
+  "nightly": null,
+  "lifecycle": {"kind": "repeatable", "notes": "Explain persistence, consumption, removal or reset as applicable."},
+  "relative_resources": {"effort": "unrated", "rarity": "unrated", "bulk": "unrated"},
+  "assets": "Existing presentation assets or proposed asset needs",
+  "capabilities": "Existing or missing engine and control capabilities",
+  "provenance": "Real source, or clearly identified original concept",
+  "uncertainties": "Open design, feasibility or verification questions",
+  "status": "candidate"
+}
