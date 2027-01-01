@@ -59,7 +59,10 @@ func _run() -> void:
 			await _screenshot("first-knock", 172)
 	var expected := Runtime.Outcome.VICTORY if full else Runtime.Outcome.ACTIVE
 	if not _check(_main._clock.current_tick() == final_tick and first_knock == full
-			and _main._runtime.outcome() == expected, "rendered run reaches the expected final milestone"):
+			and _main._runtime.outcome() == expected,
+			"rendered milestone: tick %d/%d, audible knock %s, outcome %s/%s" % [
+				_main._clock.current_tick(), final_tick, first_knock,
+				Runtime.Outcome.keys()[_main._runtime.outcome()], Runtime.Outcome.keys()[expected]]):
 		quit(1)
 		return
 	print("Normal: seed %d, tick %d, %.3f wall seconds, knock %s, outcome %s" % [

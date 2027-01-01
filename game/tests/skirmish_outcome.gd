@@ -141,8 +141,21 @@ func _prepare_and_start(queue_capture := "two-orders", quick_outcome := true) ->
 					point += Vector3(Main.House.THERMOSTAT_WALLS[cell] * 0.36, 1.32, 0)
 				&"phone":
 					point += Main.House.PHONE_OFFSET + Vector3.UP * 0.57
-			Controls.begin_drag(_hud, effect)
-			await Controls.drop(_hud, world.screen_anchor(point))
+			# Some fixtures sit behind furniture in the default cutaway.
+			# Find an actual sightline and return to the opening view afterward.
+			var turns := 0
+			while turns < 4 and not _main._preparations.is_prepared_at(effect, cell):
+				Controls.begin_drag(_hud, effect)
+				await Controls.drop(_hud, world.screen_anchor(point))
+				if not _main._preparations.is_prepared_at(effect, cell):
+					world.rotate_view(1)
+					turns += 1
+					await physics_frame
+			if turns > 0 and turns < 4:
+				world.rotate_view(-turns)
+				await physics_frame
+			_check(_main._preparations.is_prepared_at(effect, cell),
+					"installed %s in %s through its physical fixture" % [effect, room])
 	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
 		_check(false, "Start paused did not create the runtime")

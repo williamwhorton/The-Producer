@@ -8,6 +8,8 @@ Godot 4.7.2 on Linux, X11, NVIDIA RTX 3080 Ti / OpenGL Compatibility. The native
 
 `bash game/tests/headless.sh` passed, including the Linux privacy export, the exported-pack content check and the isolated player boot with no diagnostic output. Some headless replays reported non-failing Godot ObjectDB cleanup warnings.
 
+**Separate historical probe:** `godot --path game --resolution 1600x900 --audio-driver Dummy --script res://tests/opening_pacing_window.gd -- --scenario-seed=21` verified the seed, loadout, five orders, tick-zero start and Study microphone. It reached victory at tick 37 but did not capture the `Knock` expected by the historical #172 timing assertion. This probe is outside the headless suite; the required caption privacy and outcome replays passed. The cause of the historical timing mismatch was not verified against a clean baseline.
+
 | Criterion | Verification |
 | --- | --- |
 | Shell and camera | `game_window.gd` drives native resize/maximize/restore and dock open/close. `dollhouse_rotation.gd` exercises four orientations on both floors, with pan, zoom, fixture picking and portable placement. |
