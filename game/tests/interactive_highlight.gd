@@ -2,6 +2,7 @@ extends SceneTree
 
 const Main = preload("res://main.gd")
 const World = preload("res://world/dollhouse.gd")
+const Controls = preload("res://tests/fixtures/gameplay_controls.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
 
 var _failures := 0
@@ -21,13 +22,11 @@ func _run() -> void:
 	var world: World = main.get_node("Dollhouse")
 	var hud := main.get_node("HouseHUD")
 	var mic: Label = hud.get_node("Footer/Room")
-	var context: Control = hud.get_node("Interventions")
 	var pause: Button = hud.get_node("TimeControls/Pause")
 	var parlor := world._floors[&"parlor"]
 	var upstairs := world._floors[&"reading_room"]
 	var bulb := _fixture(world, &"bulb", &"parlor")
 	var phone := _fixture(world, &"phone", &"parlor")
-	var confirm: Button = hud.get_node("Interventions/Confirm")
 	main.set_process(false)
 	main._scenario_seed = 21
 	await _click_button(hud.get_node("Briefing/Center/Card/Content/Continue"))
@@ -36,13 +35,12 @@ func _run() -> void:
 	await _key(KEY_H, true, true)
 	_check(bulb.material_overlay != null and phone.material_overlay != null,
 			"toggle survives release and key repeat; both sites are selectable in prep")
-	var gear: PopupMenu = hud.get_node("PreparationControls/Fixtures").get_popup()
-	gear.index_pressed.emit(3)
-	await _click(world.screen_anchor(bulb.global_position))
-	_check(main._preparations.is_prepared(&"bulb", &"parlor"), "select then click prepares the fixture")
+	Controls.begin_drag(hud, &"bulb")
+	await Controls.drop(hud, world.screen_anchor(bulb.global_position))
+	_check(main._preparations.is_prepared(&"bulb", &"parlor"), "drag and drop prepares the fixture")
 	await _click_button(hud.get_node("PreparationControls/Start"))
 	_check(bulb.material_overlay != null and phone.material_overlay == null
-			and mic.text == "Mic off" and not context.visible and not main._paused,
+			and mic.text == "Mic off" and not main._context_open and not main._paused,
 			"toggle persists into live play but excludes unprepared fixtures")
 	# Click an actual control; H must still work without stealing keyboard focus.
 	await _click_button(pause)
@@ -63,11 +61,12 @@ func _run() -> void:
 	await _screenshot("on")
 
 	await _click(world.screen_anchor(bulb.global_position))
-	_check(context.visible and mic.text == "Mic · Parlor"
-			and main._offered_actions.has(&"pop_bulb"), "highlighted bulb opens its ordinary context")
+	var control := Controls.intervention(hud, &"parlor", &"bulb")
+	_check(main._context_open and mic.text == "Mic · Parlor"
+			and control != null and not control.disabled, "highlighted bulb opens its room context")
 	await _screenshot("context")
 	await _key(KEY_ESCAPE)
-	_check(not context.visible and mic.text == "Mic · Parlor" and bulb.material_overlay != null,
+	_check(not main._context_open and mic.text == "Mic · Parlor" and bulb.material_overlay != null,
 			"Escape dismisses context without changing the mic or highlight mode")
 	var floor_menu: OptionButton = hud.get_node("Floor")
 	floor_menu.select(1)
@@ -81,7 +80,7 @@ func _run() -> void:
 	floor_menu.item_selected.emit(0)
 	await _settle()
 	await _click(world.screen_anchor(bulb.global_position))
-	await _click_button(confirm)
+	await _click_button(control)
 	main._process(STEP)
 	_check(main._clock.current_tick() == tick and bulb.material_overlay != null,
 			"manual pause still freezes time and keeps the queued bulb available")
@@ -89,8 +88,8 @@ func _run() -> void:
 	main._process(STEP)
 	await _settle()
 	_check(main._clock.current_tick() == tick + 1 and bulb.material_overlay == null
-			and parlor.material_overlay != null and not main._offered_actions.has(&"pop_bulb"),
-			"resuming executes the order; a spent bulb loses its highlight and action")
+			and parlor.material_overlay != null and Controls.intervention(hud, &"parlor", &"bulb").disabled,
+			"resuming executes the order; a spent bulb loses its highlight and shows as disabled")
 	await _key(KEY_H)
 	main._process(STEP)
 	_check(main._clock.current_tick() == tick + 2 and mic.text == "Mic · Parlor",

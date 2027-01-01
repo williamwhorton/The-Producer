@@ -146,20 +146,20 @@ func _check_shared_cell(step: float) -> void:
 		_click_at(point)
 		await physics_frame
 		await physics_frame
-		_check(main._selected_contestant == id and main._selected_room == shared_room,
-				"each same-cell silhouette selects its own dossier and the actual room")
+		_check(main._selected_contestant == id and main._selected_room == &"",
+				"each same-cell silhouette selects its own dossier without retuning")
 		main._dismiss_context()
 		if id == &"test_a":
 			world._zoom(MOUSE_BUTTON_WHEEL_UP)
 	await _screenshot("overlap-zoomed")
 	main._show_floor(1)
-	_check(not mara.visible and not daniel.visible and main._selected_room == shared_room
+	_check(not mara.visible and not daniel.visible and main._selected_room == &""
 			and mara.get_node("PickBody").collision_layer == 0
 			and daniel.get_node("PickBody").collision_layer == 0,
 			"off-floor figures disappear and cannot intercept clicks, while the mic stays fixed")
 	await _screenshot("upper")
 	main._show_floor(0)
-	_check(mara.visible and daniel.visible and main._selected_room == shared_room,
+	_check(mara.visible and daniel.visible and main._selected_room == &"",
 			"returning restores the same observed pair without retuning the mic")
 
 

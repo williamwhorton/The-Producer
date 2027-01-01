@@ -22,7 +22,7 @@ const INSPECTION_SIZE := 4.5
 const ZOOM_STEP := 1.1
 # Logical pixels reserved by the compact HouseHUD control strips.
 const CONTROL_STRIP := 48.0
-const NIGHTLY_STRIP := 104.0
+const NAVIGATION_AND_ACTION_STRIP := 88.0
 const CAMERA_PIVOT := Vector3(0.5, 0.25, -1.8)
 const WALL_CUT_HEIGHT := 0.24
 const WALL_BACKDROP_HEIGHT := 1.65
@@ -51,7 +51,7 @@ var _displayed_floor := 0
 var _overview_meshes: Dictionary[int, Array] = {}
 var _overview_size: float
 var _at_overview := true
-var _top_strip := CONTROL_STRIP
+var _dock_width := 0.0
 var _participant_motion: Dictionary[Node3D, Dictionary] = {}
 var _stairs: Array
 var _room_materials: Dictionary[StringName, Dictionary] = {}
@@ -73,6 +73,10 @@ var _highlight_toggled := false
 var _highlight_material := StandardMaterial3D.new()
 var _fixture_highlight_material: StandardMaterial3D
 var _fixture_target: StringName
+var _fixture_rooms: Array[StringName] = []
+var _portable_rooms: Array[StringName] = []
+var _invalid_room_material := StandardMaterial3D.new()
+var _valid_drop_material: StandardMaterial3D
 var _installed_highlight_material: StandardMaterial3D
 var _targeted_installed_sites: Array
 var _dragging_portable := false
@@ -105,6 +109,9 @@ func _ready() -> void:
 	_fixture_highlight_material.albedo_color = Color(0.36, 0.94, 0.81, 0.75)
 	_installed_highlight_material = _highlight_material.duplicate()
 	_installed_highlight_material.albedo_color = Color(1.0, 0.74, 0.35, 0.85)
+	_invalid_room_material.albedo_color = Color("#47505b")
+	_valid_drop_material = _fixture_highlight_material.duplicate()
+	_valid_drop_material.albedo_color = Color(0.52, 1.0, 0.86, 1.0)
 	_portable_shape.size = DOLL_CLEARANCE
 	for kind: StringName in _effect_players:
 		_effect_players[kind].stream = EffectSounds.create(kind)
@@ -131,6 +138,8 @@ func show_plan(plan: Dictionary) -> void:
 			add_child(view)
 			_floor_views[floor] = view
 		var bounds: Rect2i = room.bounds
+		if _has_portable_support(bounds, floor):
+			_portable_rooms.append(room_id)
 		var center := _rect_center(bounds, floor)
 		_box(center + Vector3.DOWN * 0.31,
 				Vector3(bounds.size.x + 0.35, 0.42, bounds.size.y + 0.35), rim, NO_ROOM, false, floor)
@@ -165,19 +174,30 @@ func show_plan(plan: Dictionary) -> void:
 	show_floor(_displayed_floor)
 
 
+func _has_portable_support(bounds: Rect2i, floor: int) -> bool:
+	# This is an architectural hint only. The drop ray checks the actual
+	# surface and clearance; the hint never uses participants or their state.
+	for x in range(bounds.position.x, bounds.end.x):
+		for z in range(bounds.position.y, bounds.end.y):
+			var cell := Vector3i(x, floor, z)
+			if House.supports_portable(cell, false) or House.supports_portable(cell, true):
+				return true
+	return false
+
+
 func rotate_view(quarter_turn: int) -> void:
 	# A queued screen-space click belongs to the view it was made in. Keep the
 	# selected room, fixture targeting mode and already-proposed placements.
 	_pending_click = false
 	if _release_point != null:
-		cancel_portable_drag()
-		portable_dropped.emit({})
+		cancel_requested.emit()
 	var pivot := CAMERA_PIVOT + Vector3.UP * (_displayed_floor * FLOOR_HEIGHT)
 	var turn := Basis(Vector3.UP, quarter_turn * PI / 2.0)
 	var view := _camera.transform
 	_camera.transform = Transform3D((turn * view.basis).orthonormalized(),
 			pivot + turn * (view.origin - pivot))
 	_update_wall_cutaway()
+	_update_overview()
 
 
 func _update_wall_cutaway() -> void:
@@ -199,6 +219,8 @@ func _update_wall_cutaway() -> void:
 func show_floor(floor: int) -> void:
 	if floor != _displayed_floor:
 		_pending_click = false
+		if _release_point != null:
+			cancel_requested.emit()
 		# Transient visual cues are not banked for a later camera visit.
 		_sound_time_left.clear()
 		_flash_time_left = 0.0
@@ -219,9 +241,15 @@ func reset_overview() -> void:
 	_update_overview()
 
 
-func set_nightly_view(active: bool) -> void:
-	_top_strip = NIGHTLY_STRIP if active else CONTROL_STRIP
+func set_dock_width(width: float) -> void:
+	if width == _dock_width:
+		return
+	_dock_width = width
 	_update_overview()
+
+
+func displayed_floor() -> int:
+	return _displayed_floor
 
 
 func _update_overview() -> void:
@@ -256,7 +284,8 @@ func _update_overview() -> void:
 
 
 func _house_view() -> Rect2:
-	return get_viewport().get_visible_rect().grow_individual(0.0, -_top_strip, 0.0, -CONTROL_STRIP)
+	return get_viewport().get_visible_rect().grow_individual(
+			0.0, -CONTROL_STRIP, -_dock_width, -NAVIGATION_AND_ACTION_STRIP)
 
 
 func show_preparation_site(target: StringName, room: StringName, cell: Vector3i) -> void:
@@ -319,22 +348,46 @@ func show_staged_doll(placement: Dictionary) -> void:
 		material.albedo_color = _room_lit_color(room, part[2])
 
 
-func target_fixture(target: StringName, installed_sites: Array = []) -> void:
+func target_fixture(target: StringName, installed_sites: Array = [], valid_sites: Array = []) -> void:
 	_pending_click = false
 	_fixture_target = target
 	_targeted_installed_sites = installed_sites
+	_fixture_rooms.clear()
+	for cell: Vector3i in valid_sites:
+		_fixture_rooms.append(House.room_at(cell))
+		if cell == House.STAIR_CREAK_CELL:
+			_fixture_rooms.append(&"landing")
+	_update_room_highlights()
 
 
-func begin_portable_drag(point: Vector2) -> void:
+func begin_placement_drag(point: Vector2) -> void:
 	_drag_point = point
 	_release_point = null
 	_pending_click = false
 	_dragging_portable = true
+	_update_room_highlights()
 
 
 func cancel_portable_drag() -> void:
 	_dragging_portable = false
 	_release_point = null
+	_update_room_highlights()
+
+
+func is_placement_dragging() -> bool:
+	return _dragging_portable
+
+
+func _update_room_highlights() -> void:
+	for room: StringName in _floors:
+		var material: Material
+		if (_fixture_target != &"" and room not in _fixture_rooms) \
+				or (_dragging_portable and _fixture_target == &"" and room not in _portable_rooms):
+			material = _invalid_room_material
+		elif room == _selected:
+			_selection_material.albedo_color = _room_lit_color(room, SELECTION_COLOR)
+			material = _selection_material
+		_floors[room].material_override = material
 
 
 func show_portable_preview(placement: Dictionary, valid := true) -> void:
@@ -707,7 +760,11 @@ func _add_contestant_marker(id: StringName, participant_name: String) -> Node3D:
 
 func _input(event: InputEvent) -> void:
 	if _dragging_portable:
-		if event is InputEventMouseMotion:
+		if event.is_action_pressed("ui_cancel"):
+			cancel_requested.emit()
+			get_viewport().set_input_as_handled()
+			return
+		elif event is InputEventMouseMotion:
 			_drag_point = event.position
 			if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 				_pan(event.relative)
@@ -718,12 +775,11 @@ func _input(event: InputEvent) -> void:
 			_zoom(event.button_index, event.position)
 			get_viewport().set_input_as_handled()
 			return
-		elif event is InputEventKey and event.pressed and not event.echo \
-				and event.keycode in [KEY_1, KEY_2]:
-			placement_floor_requested.emit(int(event.keycode == KEY_2))
-			get_viewport().set_input_as_handled()
-			return
 	if not event is InputEventKey:
+		return
+	if event.pressed and not event.echo and event.keycode in [KEY_1, KEY_2]:
+		placement_floor_requested.emit(int(event.keycode == KEY_2))
+		get_viewport().set_input_as_handled()
 		return
 	if event.physical_keycode == KEY_ALT:
 		_highlight_held = event.pressed
@@ -740,8 +796,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_DISABLED:
 		_pending_click = false
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _dragging_portable:
-		cancel_portable_drag()
-		portable_dropped.emit({})
+		cancel_requested.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -779,7 +834,7 @@ func _zoom(button: MouseButton, point := Vector2.INF) -> void:
 	if is_equal_approx(next_size, _camera.size):
 		return
 	if point == Vector2.INF:
-		point = get_viewport().get_visible_rect().get_center()
+		point = _house_view().get_center()
 	var anchor := _camera.project_ray_origin(point)
 	_camera.size = next_size
 	_camera.global_position += anchor - _camera.project_ray_origin(point)
@@ -789,6 +844,9 @@ func _zoom(button: MouseButton, point := Vector2.INF) -> void:
 func _physics_process(_delta: float) -> void:
 	var hovered := _pick(get_viewport().get_mouse_position()) \
 			if get_viewport().gui_get_hovered_control() == null else {}
+	var drop_hit := {}
+	if _dragging_portable and _fixture_target != &"":
+		drop_hit = _pick(_drag_point if _release_point == null else _release_point, false)
 	for mesh: MeshInstance3D in _interactive:
 		var body := mesh.get_parent() as StaticBody3D
 		var fixture_rooms: Variant = _available_fixtures.get(body.get_meta(&"target", &"room"))
@@ -799,7 +857,9 @@ func _physics_process(_delta: float) -> void:
 				mesh.material_overlay = _installed_highlight_material \
 						if body.get_meta(&"preparation_cell") in _targeted_installed_sites \
 						else _fixture_highlight_material
-			elif _highlight_held or _highlight_toggled or hovered.get("collider") == body:
+				if drop_hit.get("collider") == body and mesh.material_overlay == _fixture_highlight_material:
+					mesh.material_overlay = _valid_drop_material
+			elif _fixture_target == &"" and (_highlight_held or _highlight_toggled or hovered.get("collider") == body):
 				mesh.material_overlay = _highlight_material
 	for marker: Node3D in _contestant_markers.values():
 		var body: StaticBody3D = marker.get_node("PickBody")
@@ -808,28 +868,30 @@ func _physics_process(_delta: float) -> void:
 		body.get_node("Figure").set_highlight(_highlight_material if highlighted else null)
 	if _dragging_portable:
 		var point: Vector2 = _drag_point if _release_point == null else _release_point
-		var candidate := _portable_candidate(point) if get_viewport().get_visible_rect().has_point(point) \
-				and get_viewport().gui_get_hovered_control() == null else {}
-		if _release_point == null:
-			show_portable_preview(candidate, candidate.get("valid", false))
+		if _fixture_target != &"":
+			if _release_point != null:
+				var cell: Variant = null
+				if not drop_hit.is_empty() and drop_hit.collider.get_meta(&"preparation_effect", &"") == _fixture_target:
+					cell = drop_hit.collider.get_meta(&"preparation_cell")
+				cancel_portable_drag()
+				fixture_targeted.emit(cell)
 		else:
-			cancel_portable_drag()
-			portable_dropped.emit(candidate if candidate.get("valid", false) else {})
+			var candidate := _portable_candidate(point)
+			if _release_point == null:
+				show_portable_preview(candidate, candidate.get("valid", false))
+			else:
+				cancel_portable_drag()
+				portable_dropped.emit(candidate if candidate.get("valid", false) else {})
 	if not _pending_click:
 		return
 	_pending_click = false
 	var hit := _pick(_click_position)
-	if _fixture_target != &"":
-		var cell: Variant = null
-		if not hit.is_empty() and hit.collider.get_meta(&"preparation_effect", &"") == _fixture_target:
-			cell = hit.collider.get_meta(&"preparation_cell")
-		fixture_targeted.emit(cell)
-		return
 	if hit.is_empty() or not hit.collider.has_meta(&"room_id"):
 		selection_dismissed.emit()
 		return
 	var room_id: StringName = hit.collider.get_meta(&"room_id")
-	_select_room(room_id)
+	if not hit.collider.has_meta(&"contestant_id"):
+		_select_room(room_id)
 	target_selected.emit(room_id, hit.collider.get_meta(&"target", &"room"), hit.position,
 			hit.collider.get_meta(&"contestant_id", &""))
 
@@ -852,12 +914,8 @@ func screen_anchor(point: Vector3) -> Vector2:
 func _select_room(room_id: StringName) -> void:
 	if room_id == _selected:
 		return
-	if _floors.has(_selected):
-		_floors[_selected].material_override = null
 	_selected = room_id
-	if _floors.has(_selected):
-		_selection_material.albedo_color = _room_lit_color(_selected, SELECTION_COLOR)
-		_floors[_selected].material_override = _selection_material
+	_update_room_highlights()
 
 
 func _furnish(obstacles: Dictionary, rooms: Dictionary) -> void:

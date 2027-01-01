@@ -9,7 +9,7 @@ const STEP := Main.TICK_USEC / 1_000_000.0
 const PARLOR := &"parlor"
 const STUDY := &"study"
 const PARLOR_FLOOR := Vector3(-0.55, 0, 1.4)
-const STUDY_FLOOR := Vector3(0.5, 0, 0)
+const STUDY_FLOOR := Vector3(1.5, 0, 0)
 
 var _failures := 0
 var _main: Main
@@ -44,7 +44,7 @@ func _run() -> void:
 	var actor: Node3D = _world._contestant_markers[&"test_a"]
 	await process_frame
 	_check(mic.text == "Mic off" and _world._contestant_markers.size() == 2
-			and _caption.text.is_empty() and not context.visible,
+			and _caption.text.is_empty() and not _main._context_open,
 			"both cameras start live with no microphone, caption or context open")
 	var fixture: MeshInstance3D = _world._interactive[_world._floors.size()]
 	_alt(true)
@@ -56,9 +56,10 @@ func _run() -> void:
 	await physics_frame
 	_check(fixture.material_overlay == null, "releasing Alt removes the fixture highlight")
 	await _select(actor.position + Vector3.UP * 0.32)
-	_check(_main._selected_target == &"contestant" and mic.text == "Mic · Parlor"
+	_check(_main._selected_target == &"contestant" and mic.text == "Mic off"
 			and not _hud.get_node("Interventions/Dossier").is_visible_in_tree(),
-			"clicking a visible contestant selects its room without inventing absent research")
+			"clicking a visible contestant neither retunes nor invents absent research")
+	await _select(PARLOR_FLOOR)
 	_schedule_speech(1, "The door was open.", Projector.Loudness.ORDINARY)
 	_schedule_speech(2, "Unheard whisper words.", Projector.Loudness.WHISPER)
 	_schedule_speech(3, "Missed while in Study.", Projector.Loudness.ORDINARY)
@@ -76,8 +77,8 @@ func _run() -> void:
 	_pan(Vector2(1800, 0))
 	_mouse(Vector2(600, 420), MOUSE_BUTTON_WHEEL_UP)
 	_main._process(0.0)
-	_check(mic.text == "Mic · Parlor" and not context.visible,
-			"pan and zoom can move the anchor offscreen without shifting mic focus")
+	_check(mic.text == "Mic · Parlor" and context.visible,
+			"pan and zoom leave the dock and mic focus in place")
 	_main._process(STEP)
 	_check(_caption.text == "Indistinct speech", "offscreen mic still captures only indistinct whispers")
 	_mouse(Vector2(600, 420), MOUSE_BUTTON_WHEEL_DOWN)
@@ -112,7 +113,7 @@ func _run() -> void:
 	await physics_frame
 	await _select(actor.position + Vector3.UP * 0.32)
 	_check(_main._selected_target == &"contestant" and mic.text == "Mic · Parlor",
-			"monitoring a contestant still begins with a deliberate room selection")
+			"inspecting a contestant leaves the previous deliberate room focus intact")
 	# The ordinary autonomous route is allowed to cross into the other room;
 	# mic focus is a remembered room, never bound to a contestant reference.
 	var crossed := false

@@ -12,6 +12,7 @@ const TABLETOP := Vector3(-2.72, 0.445, -0.75)
 const BULB := Vector3(-2.5, preload("res://world/dollhouse.gd").BULB_HEIGHT, 1.0)
 const RESULTS := "Results/Card/Content/"
 const CAMERA_FIELDS := ["contestant_id", "source", "tick", "location", "activity", "facing", "gesture", "seat"]
+const Controls = preload("res://tests/fixtures/gameplay_controls.gd")
 
 var _main: Main
 var _hud: CanvasLayer
@@ -40,12 +41,9 @@ func _bind() -> void:
 
 func _play_multi_day() -> bool:
 	await _click(_hud.get_node("Briefing/Center/Card/Content/Continue"))
-	await _click(_hud.get_node("PreparationControls/Bulb"))
+	Controls.begin_drag(_hud, &"bulb")
 	var point := root.get_camera_3d().unproject_position(BULB)
-	_mouse(point, true)
-	_mouse(point, false)
-	await physics_frame
-	await physics_frame
+	await Controls.drop(_hud, point)
 	await _click(_hud.get_node("PreparationControls/StartPaused"))
 	var runtime := _main._runtime
 	if not _require(runtime != null, "Start paused creates the authored runtime"):
@@ -68,7 +66,7 @@ func _play_multi_day() -> bool:
 	await _capture("first-checkpoint")
 	var frozen := runtime.camera_snapshot()
 	await _click(_hud.get_node(PANEL + "Continue"))
-	await _start_drag(_hud.get_node(PREP + "Doll"))
+	await _start_drag(_hud.get_node(DOLL_ITEM))
 	await _drop_at(TABLETOP)
 	var placement: Dictionary = _main._doll_proposal.duplicate()
 	_main._process(400.0)
@@ -106,7 +104,7 @@ func _play_multi_day() -> bool:
 			and _hud.get_node(PANEL + "Records").text == "No attended dialogue yet.",
 			"unfocused play yields no recoverable dialogue or automatically generated event recap")
 	await _click(_hud.get_node(PANEL + "Continue"))
-	_check(not _hud.get_node(PREP + "Doll").visible, "the second night cannot place a duplicate doll")
+	_check(not _hud.get_node(DOLL_ITEM).visible, "the second night cannot place a duplicate doll")
 	await _click(_hud.get_node(PREP + "Resume"))
 	_check(_hud.get_node("Heading/Subtitle").text.contains("0 OF 1"), "second night skips with its slot unused")
 	_main._process(400.0)
@@ -175,17 +173,12 @@ func _use_retained_bulb() -> void:
 	_mouse(point, false)
 	await physics_frame
 	await physics_frame
-	var choices: OptionButton = _hud.get_node("Interventions/Action")
-	var pop := -1
-	for index in choices.item_count:
-		if choices.get_item_metadata(index) == &"pop_bulb":
-			pop = index
-	if not _require(pop >= 0 and choices.is_visible_in_tree()
+	var pop := Controls.intervention(_hud, PARLOR, &"bulb")
+	if not _require(pop != null and pop.is_visible_in_tree() and not pop.disabled
 			and _hud.get_node("Footer/Room").text == "Mic · Parlor",
-			"the player can focus Parlor and select its still-available prepared bulb"):
+			"the player can focus Parlor and use its still-available prepared bulb"):
 		return
-	choices.select(pop)
-	await _click(_hud.get_node("Interventions/Confirm"))
+	await _click(pop)
 	_main._process(5.0)
 	_check(_main._clock.current_tick() == before and runtime.bulb_status(PARLOR) == Runtime.Bulb.READY
 			and _hud.get_node("TimeControls/Orders").text == "Orders (1)",
@@ -194,7 +187,7 @@ func _use_retained_bulb() -> void:
 	await _click(_hud.get_node("TimeControls/Pause"))
 	_main._process(0.5)
 	var witness: Dictionary = runtime._actors[observed.contestant_id]
-	var bulb_cell: Vector3i = Main.SkirmishPreparations.SITES.bulb[PARLOR]
+	var bulb_cell: Vector3i = Main.SkirmishPreparations.site_in_room(&"bulb", PARLOR)
 	_check(witness.memory.any(func(entry: Dictionary) -> bool:
 		return (entry.cue == Runtime.Cue.BULB_POP and entry.tick == before + 1
 				and entry.cell == bulb_cell and not entry.has("reported_by"))),
@@ -206,7 +199,7 @@ func _use_retained_bulb() -> void:
 				{"source": &"house_cameras", "tick": before + 1, "room_id": PARLOR}]
 			and pop_cue.is_visible_in_tree() and flash.is_visible_in_tree()
 			and "Sharp pop" in _hud.get_node("Caption").text
-			and not _hud.get_node("TimeControls/Orders").visible
+			and _hud.get_node("TimeControls/Orders").text == "Orders (0)"
 			and runtime.attended_speech_history().is_empty(),
 			"the next Normal tick spends the bulb and exposes only authorized light and sound evidence")
 	print("Day 3 prepared Parlor bulb: tick %d, observed %s resting at tick %d" % [

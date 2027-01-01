@@ -3,6 +3,7 @@ extends SceneTree
 
 const Main = preload("res://main.gd")
 const World = preload("res://world/dollhouse.gd")
+const Projector = preload("res://observation/observation_projector.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
 
 var _failures := 0
@@ -24,11 +25,11 @@ func _run() -> void:
 	var panel: Control = hud.get_node("DossierPanel")
 	var open_card: Button = hud.get_node("Interventions/Dossier")
 	var mic: Label = hud.get_node("Footer/Room")
-	var biography: Label = panel.get_node("Card/Biography")
-	var hook: Label = panel.get_node("Card/KnownHook")
-	var name_label: Label = panel.get_node("Card/Name")
-	var portrait: TextureRect = panel.get_node("Card/Portrait")
-	var close: Button = panel.get_node("Card/Close")
+	var biography: Label = panel.get_node("Scroll/Card/Biography")
+	var hook: Label = panel.get_node("Scroll/Card/KnownHook")
+	var name_label: Label = panel.get_node("Scroll/Card/Name")
+	var portrait: TextureRect = panel.get_node("Scroll/Card/Portrait")
+	var close: Button = panel.get_node("Scroll/Card/Close")
 	var first: Node3D = world._contestant_markers[&"test_a"]
 	var second: Node3D = world._contestant_markers[&"test_b"]
 	await physics_frame
@@ -36,8 +37,8 @@ func _run() -> void:
 	_check(not panel.visible and not open_card.is_visible_in_tree() and mic.text == "Mic off",
 			"no card or dossier action on launch")
 	await _press(world.screen_anchor(first.position + Vector3.UP * 0.32))
-	_check(open_card.is_visible_in_tree() and not panel.visible and mic.text == "Mic · Parlor",
-			"deliberate contestant selection opens room-anchored context only")
+	_check(open_card.is_visible_in_tree() and not panel.visible and mic.text == "Mic off",
+			"deliberate contestant selection opens the summary without retuning")
 	await _screenshot("context")
 	await _press(open_card.get_global_rect().get_center())
 	_check(panel.visible and not open_card.is_visible_in_tree() and name_label.text == "Mara Ellis"
@@ -47,8 +48,8 @@ func _run() -> void:
 			and hook.visible and "intake interview" in hook.text and portrait.texture != null,
 			"the card shows only the selected contestant's authored research")
 	var fixed_rect := panel.get_global_rect()
-	_check(fixed_rect.end.y - close.get_global_rect().end.y <= 12.0,
-			"the card background ends just below its content")
+	_check(fixed_rect.position.x >= world._house_view().end.x,
+			"the full dossier is docked outside the world viewport")
 	await _screenshot("with-hook")
 	var crossed := false
 	for i in range(36):
@@ -58,7 +59,7 @@ func _run() -> void:
 				crossed = true
 		if crossed:
 			break
-	_check(main._clock.current_tick() > 0 and crossed and mic.text == "Mic · Parlor"
+	_check(main._clock.current_tick() > 0 and crossed and mic.text == "Mic off"
 			and panel.visible and panel.get_global_rect() == fixed_rect and name_label.text == "Mara Ellis",
 			"time runs, and neither the card nor microphone follows actual contestant movement")
 
@@ -92,6 +93,26 @@ func _run() -> void:
 			and hud.get_node("Caption").text.is_empty()
 			and not main._runtime.camera_snapshot().has("dossiers"),
 			"research is absent from camera snapshots, captions and attended dialogue")
+	var cast: MenuButton = hud.get_node("Interventions/Cast")
+	main._select_target(&"parlor", &"room", Vector3.ZERO)
+	cast.get_popup().index_pressed.emit(0)
+	var tick := main._clock.current_tick() + 1
+	main._clock.schedule_autonomous(tick, func() -> void:
+		for line: Array in [[Vector3i(-2, 0, 1), Projector.Loudness.ORDINARY, "Local fragment"],
+				[Vector3i(-2, 0, 1), Projector.Loudness.WHISPER, "Whispered words"],
+				[Vector3i(1, 0, 1), Projector.Loudness.LOUD, "Unattributed words"]]:
+			main._runtime._observations._capture_speech([{
+				"kind": &"room_speech", "tick": tick, "cell": line[0], "loudness": line[1],
+				"text": line[2], "recognized_voice": &"test_a",
+			}], tick))
+	pause.button_pressed = false
+	main._process(STEP)
+	var recent: RichTextLabel = hud.get_node("Interventions/Recent")
+	_check("Local fragment" in recent.text and not "Whispered words" in recent.text
+			and not "Unattributed words" in recent.text and mic.text == "Mic · Parlor"
+			and main._selected_contestant == &"test_a",
+			"the known-dossier route shows only legitimately captured and attributed lines")
+	await _screenshot("attributed-dialogue")
 	if _failures == 0:
 		print("PASS: contextual dossiers, source separation, fixed focus, time and dismissal")
 	quit(0 if _failures == 0 else 1)
@@ -113,7 +134,7 @@ func _screenshot(label: String) -> void:
 	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
 		return
 	await RenderingServer.frame_post_draw
-	var path := "res://.godot/issue-141-%s.png" % label
+	var path := "res://.godot/issue-257-dossier-%s.png" % label
 	_check(root.get_texture().get_image().save_png(path) == OK, "saved screenshot " + path)
 
 

@@ -71,6 +71,7 @@ check --script res://tests/live_speech.gd
 check --script res://tests/social_audit.gd
 check --script res://tests/season_persistence.gd
 check --script res://tests/live_interventions.gd
+check --script res://tests/intervention_bar.gd
 check --script res://tests/effect_feedback.gd
 check --script res://tests/causal_trace.gd
 check --export-pack 'Linux privacy check' "$player_pack"
