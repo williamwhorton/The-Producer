@@ -6,11 +6,11 @@ from pathlib import Path
 import re
 
 if __package__:
-    from .assignment_spec import IMPLEMENTATION_TYPES, ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, valid_name
+    from .assignment_spec import IMPLEMENTATION_TYPES, ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, receipt_text, valid_name
     from .orchestrate import BASE_BRANCH, REPOSITORY, Blocked, registered_worktrees, run_cmd
     from .sync_issue_metadata import MetadataError
 else:
-    from assignment_spec import IMPLEMENTATION_TYPES, ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, valid_name
+    from assignment_spec import IMPLEMENTATION_TYPES, ISSUE_REVISION, UTC_TIMESTAMP, declaration, published, receipt_text, valid_name
     from orchestrate import BASE_BRANCH, REPOSITORY, Blocked, registered_worktrees, run_cmd
     from sync_issue_metadata import MetadataError
 
@@ -282,12 +282,18 @@ def owner_login(actor):
     return (actor or {}).get("login", "").casefold() == OWNER.casefold()
 
 
-def publication_exclusion(issue, read, read_comments):
+def publication_revision(issue, read, read_comments):
     number = issue["number"]
     context = f"Assignment publication for #{number}"
     revision = repository_result(repository_query(read, context, ISSUE_REVISION, "-F", f"number={number}"),
                                  context)["issue"]
-    if not published(issue, revision, read_comments(number), OWNER):
+    if published(issue, revision, read_comments(number), OWNER):
+        return receipt_text(issue, revision)
+    return None
+
+
+def publication_exclusion(issue, read, read_comments):
+    if publication_revision(issue, read, read_comments) is None:
         return "no current owner-authorized v2 publication; review scope and run /assignment sync-v2"
     return None
 

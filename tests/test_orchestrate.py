@@ -376,6 +376,18 @@ class FlowTests(unittest.TestCase):
         state = self.repo.parent / '.The-Producer-agent-runs/issue-14/state.json'
         self.assertEqual(json.loads(state.read_text())['phase'], 'blocked')
 
+    def test_pilot_refuses_a_new_publication_revision_after_the_claim(self):
+        self.authorization.side_effect = ["original revision", "republished revision"]
+        with (patch.object(mod, "preflight", return_value=self.issue),
+              patch.object(mod, "run_cmd"),
+              patch.object(mod, "verify_checkout"),
+              patch.object(mod, "run_agent") as agent):
+            claims = []
+            with self.assertRaisesRegex(mod.Blocked, "publication revision changed"):
+                mod.orchestrate(self.args, claim=claims.append)
+            self.assertEqual(claims, [14])
+            agent.assert_not_called()
+
     def test_pilot_keeps_review_artifacts_if_board_handoff_fails(self):
         sha = 'a' * 40
         def check(number, status, *, pending=None):

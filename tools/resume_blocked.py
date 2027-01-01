@@ -212,6 +212,7 @@ def resume(args, repo, run_home, project):
             repo, "ls-files", "--others", "--", *POLICY_PATHS):
         raise runner.Blocked("Recovery requires a clean primary main with trusted OpenCode policy.")
     runner.refuse_active_work(repo, run_home)
+    runner.require_reconciled_claim(run_home, issue)
     branch, dev, previous, evidence, history = retained_run(run_home, issue, model)
     info = runner.preflight(repo, issue, model, allow_open_pr=True)
     if not selector.owner_login(board.gh_json("GitHub recovery identity", "--method", "GET", "user")):
@@ -262,7 +263,7 @@ def resume(args, repo, run_home, project):
         return selector.Selection([number], [])
 
     def execute(_args, *, claim, verify_status):
-        claim(issue)
+        launch = claim(issue)
         if checkout_snapshot(repo, issue, branch, dev) != snapshot:
             raise runner.Blocked("Retained checkout or remote refs changed during authorization.")
         recheck(issue)
@@ -277,7 +278,7 @@ def resume(args, repo, run_home, project):
         )
         runner.write_state(state_file, phase="developing")
         runner.run_agent(["opencode", "run", "--standalone", "--agent", "build", "--model",
-                          model, prompt], dev, state_dir / "developer-0.log", timeout)
+                          model, prompt], dev, state_dir / "developer-0.log", timeout, on_start=launch)
         runner.verify_checkout(dev, expected_branch=branch)
         pr = runner.pr_details(branch, issue, repo)
         sha = pr["headRefOid"]
@@ -326,7 +327,7 @@ def resume(args, repo, run_home, project):
             ) from error
 
     return run_ready.run_one(args, project, recheck, recorded_execute, claim_from="Blocked",
-                             verify_before_block=verify_before_block)
+                             verify_before_block=verify_before_block, run_home=run_home)
 
 
 def main(argv=None):

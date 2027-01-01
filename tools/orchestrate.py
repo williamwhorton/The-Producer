@@ -253,7 +253,7 @@ def defer_process_interrupt():
         check_pending()
 
 
-def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int) -> str:
+def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int, *, on_start=None) -> str:
     """Run a fresh CLI session, stream its output, and bound its process group.
 
     Inherit terminal stdin rather than silently pre-approving tool permissions.
@@ -298,6 +298,8 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int) -> str:
                                                stderr=subprocess.STDOUT, start_new_session=True)
                 except OSError as exc:
                     raise Blocked(f"Cannot start OpenCode: {exc}") from exc
+                if on_start is not None:
+                    on_start()
                 pump = threading.Thread(target=stream, daemon=True)
                 pump.start()
             code = process.wait(timeout=timeout)
@@ -314,7 +316,7 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int) -> str:
                     pass
                 else:
                     raise Blocked(f"Agent left an active process group; read {log_path} before retrying.")
-        except (subprocess.TimeoutExpired, KeyboardInterrupt, Blocked) as exc:
+        except (subprocess.TimeoutExpired, KeyboardInterrupt, Blocked, OSError) as exc:
             if process is None:
                 raise
             with defer_process_interrupt():
@@ -334,7 +336,7 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int) -> str:
                 process.wait()
             if isinstance(exc, KeyboardInterrupt):
                 raise KeyboardInterrupt("Agent stopped; check its transcript") from exc
-            if isinstance(exc, Blocked):
+            if isinstance(exc, (Blocked, OSError)):
                 raise
             raise Blocked("Agent stopped (timeout); check logs. "
                           "The worktree is preserved for inspection.") from exc
@@ -369,6 +371,23 @@ def write_state(path: Path, **fields: object) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
     tmp.replace(path)
+
+
+def claim_record_path(run_home: Path, issue: int) -> Path:
+    return run_home / f"claim-issue-{issue}.json"
+
+
+def require_reconciled_claim(run_home: Path, issue: int) -> None:
+    path = claim_record_path(run_home, issue)
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return
+    except (ValueError, OSError) as exc:
+        raise Blocked(f"Cannot read claim evidence at {path}; owner triage required.") from exc
+    if not isinstance(data, dict) or data.get("issue") != issue or not data.get("build_started_at"):
+        raise Blocked(f"#{issue}: unresolved claim at {path}; use "
+                      f"tools/run_ready.py --reconcile-claim {issue} before another attempt.")
 
 
 def record_failure(state_file: Path, error: BaseException) -> None:
@@ -1084,6 +1103,7 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None, bef
     issue = args.issue
     info = preflight(repo, issue, model)
     run_home = repo.parent / f".{repo.name}-agent-runs"
+    require_reconciled_claim(run_home, issue)
     state_dir = run_home / f"issue-{issue}"
     if state_dir.exists() and not args.retry_blocked:
         raise Blocked(f"Existing run for Issue #{issue}: {state_dir}. "
@@ -1091,6 +1111,8 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None, bef
                       "with --approve-issue after inspecting its last error.")
     if claim is None:
         verify_assignment(issue, info, require_ready=True)
+    else:
+        approved_scope = verify_assignment(issue, info)
     if args.dry_run:
         print(f"DRY RUN: would create a separate worktree from origin/{BASE_BRANCH}, "
               "launch OpenCode Build and Reviewer as fresh sessions, and leave PR unmerged.")
@@ -1130,11 +1152,14 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None, bef
         write_state(state_file, phase="developing")
         verify_checkout(dev, expected_branch=branch)
         prompt = developer_prompt(issue, branch, dev) + board_instruction
+        latest_scope = verify_assignment(issue, info, require_ready=not board_managed)
+        if board_managed and latest_scope != approved_scope:
+            raise Blocked("Approved issue scope or publication revision changed during the claim.")
         if verify_status is not None:
             verify_status(issue, "In Progress")
-        verify_assignment(issue, info, require_ready=not board_managed)
         run_agent(["opencode", "run", "--standalone", "--agent", "build", "--model", model,
-                   prompt], dev, state_dir / "developer-0.log", args.timeout_minutes * 60)
+                   prompt], dev, state_dir / "developer-0.log", args.timeout_minutes * 60,
+                  **({"on_start": launch} if launch is not None else {}))
         verify_checkout(dev, expected_branch=branch)
         pr = pr_details(branch, issue, repo)
         write_state(state_file, phase="reviewing", pr=pr["url"], head_sha=pr["headRefOid"])
