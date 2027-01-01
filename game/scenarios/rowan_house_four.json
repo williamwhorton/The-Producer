@@ -1,7 +1,7 @@
 {
   "id": "rowan_house_study_four",
   "house_id": "preview_house",
-  "preparation_resources": {"points": 23, "kit_capacity": 6},
+  "preparation_resources": {"points": 23, "kit_capacity": 2},
   "natural_floorboards": {
     "candidates": [[0, 0, -2], [0, 0, -1], [0, 0, 0], [1, 0, 0]],
     "count_range": [1, 3]

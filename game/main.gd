@@ -267,7 +267,7 @@ func _open_nightly_preparation() -> void:
 		ledger.open_night(_round_number - 1)
 	$HouseHUD.show_nightly_preparation(_calendar.label_at_second(_preparation_end_second),
 			_can_stage_doll(), _participant_names.get(doll_for, ""),
-			ledger != null and _staged_room == &"" and _retained_unit(&"doll") == 0)
+			ledger != null and _staged_room == &"" and _retained_doll() == 0)
 
 
 func _confirm_nightly_preparation(choice: StringName) -> void:
@@ -280,7 +280,7 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 			if not _can_stage_doll() or _doll_proposal.is_empty():
 				return
 			if ledger != null and not ledger.revise_night(night, [{
-				"kind": Catalogue.Operation.PLACE, "unit": _retained_unit(&"doll"),
+				"kind": Catalogue.Operation.PLACE, "unit": _retained_doll(),
 				"cell": _doll_proposal.cell, "on_furniture": _doll_proposal.on_furniture,
 			}]):
 				return
@@ -321,30 +321,28 @@ func _propose_doll(placement: Dictionary) -> void:
 
 
 func _can_stage_doll() -> bool:
-	return _runtime.can_stage_doll() and (_preparations.ledger == null or _retained_unit(&"doll") != 0)
+	return _runtime.can_stage_doll() and (_preparations.ledger == null or _retained_doll() != 0)
 
 
-func _retained_unit(effect: StringName) -> int:
+func _retained_doll() -> int:
 	var units: Dictionary = _preparations.ledger.snapshot().units
-	# Refund the most recent reservation on '-'; place the earliest unit first.
-	var ids := units.keys()
-	if _runtime == null:
-		ids.reverse()
-	for id: int in ids:
-		if units[id].capability == effect and units[id].state == Ledger.State.KIT:
+	for id: int in units:
+		if units[id].capability == &"doll" and units[id].state == Ledger.State.KIT:
 			return id
 	return 0
 
 
 func _change_kit(effect: StringName, retain: bool) -> void:
 	var ledger := _preparations.ledger
-	if _runtime != null or ledger == null:
+	if _runtime != null or ledger == null or effect != &"doll" or _scenario.nightly_doll_for == &"":
 		return
+	# The current checkpoint can stage only one doll per run.
+	var doll := _retained_doll()
 	var changed: bool
 	if retain:
-		changed = not ledger.acquire_kit(effect).is_empty()
+		changed = doll == 0 and not ledger.acquire_kit(effect).is_empty()
 	else:
-		changed = ledger.undo_initial(_retained_unit(effect))
+		changed = ledger.undo_initial(doll)
 	var feedback := "Kit updated." if changed else "No change. Check points, space and retained stock."
 	_set_fixture_targeting(&"", feedback)
 	_refresh_preparation_inventory()
@@ -352,7 +350,8 @@ func _change_kit(effect: StringName, retain: bool) -> void:
 
 func _refresh_preparation_inventory() -> void:
 	var ledger := _preparations.ledger
-	$HouseHUD.show_preparation_resources(ledger.snapshot() if ledger != null else {})
+	$HouseHUD.show_preparation_resources(ledger.snapshot() if ledger != null else {},
+			_scenario.nightly_doll_for != &"")
 
 
 func _clear_doll_proposal() -> void:

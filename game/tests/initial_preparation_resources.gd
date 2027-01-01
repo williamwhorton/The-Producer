@@ -40,6 +40,7 @@ func _enter_setup() -> void:
 	_world = _main.get_node("Dollhouse")
 	await _click("Briefing/Center/Card/Content/Continue")
 	_check_resources(23, 0, 0)
+	_check(_snapshot().kit_capacity == 2, "Rowan House has kit space for one doll")
 	_check(_main._runtime == null and _main._equipment_entries().is_empty(), "fresh setup has no run or installed controls")
 
 
@@ -71,15 +72,26 @@ func _install_heavy() -> void:
 	_main._prepare_targeted_site(House.PHONE_CELL)
 	_check_resources(0, 0, 8)
 	_check(not _main._preparations.set_prepared(&"bulb", &"dining", true), "reject additional installations at zero points")
-	_check(_hud.get_node(ITEM_PATH % ["bulb", "Retain"]).disabled, "unaffordable kit purchase is disabled")
+	_check(_hud.get_node(ITEM_PATH % ["doll", "Retain"]).disabled, "unaffordable doll purchase is disabled")
 	await _capture("installed")
+
+	var study_bulb: Vector3i = _main._preparations.site_in_room(&"bulb", &"study")
+	_main._set_fixture_targeting(&"bulb")
+	_main._prepare_targeted_site(study_bulb)
+	await _click(ITEM_PATH % ["doll", "Retain"])
+	_check_resources(0, 2, 8)
+	_check(_main._equipment_entries().size() == 3, "retaining the doll trades away the Study bulb control")
+	await _click(ITEM_PATH % ["doll", "Refund"])
+	_main._set_fixture_targeting(&"bulb")
+	_main._prepare_targeted_site(study_bulb)
+	_check_resources(0, 0, 8)
 
 	_main._scenario.timing.nightly_checkpoint_second = 8 * 3600 + 96
 	await _click("PreparationControls/StartPaused")
 	var runtime := _main._runtime
 	var installed := _snapshot()
 	_main._start_skirmish()
-	_main._change_kit(&"bulb", true)
+	_main._change_kit(&"doll", true)
 	_check(_main._runtime == runtime and _snapshot() == installed, "repeat start and post-start acquisition cannot change the loadout")
 	_check(_main._equipment_entries().size() == 4, "only the four installed remote controls are offered")
 	_check(Controls.issue_order(_hud, PARLOR, &"pop_bulb"), "prepared bulb has a live control")
@@ -104,17 +116,29 @@ func _install_heavy() -> void:
 
 
 func _retain_heavy() -> void:
+	for effect: StringName in [&"floorboards", &"thermostat", &"phone", &"bulb"]:
+		_check(not _hud.has_node(ITEM_PATH % [effect, "Retain"]), "%s is install-only in setup" % effect)
+		_main._change_kit(effect, true)
+	_check_resources(23, 0, 0)
+	var doll_for: StringName = _main._scenario.nightly_doll_for
+	_main._scenario.nightly_doll_for = &""
+	_main._refresh_preparation_inventory()
+	_check(not _hud.get_node(ITEM_PATH % ["doll", "Item"]).is_visible_in_tree(),
+			"setup does not offer a doll when the scenario has no nightly placement")
+	_main._change_kit(&"doll", true)
+	_check_resources(23, 0, 0)
+	_main._scenario.nightly_doll_for = doll_for
+	_main._refresh_preparation_inventory()
 	await _click(ITEM_PATH % ["doll", "Retain"])
-	await _click(ITEM_PATH % ["phone", "Retain"])
-	await _click(ITEM_PATH % ["thermostat", "Retain"])
-	_check_resources(14, 6, 3)
-	_main._change_kit(&"bulb", true)
-	_check_resources(14, 6, 3)
-	await _click(ITEM_PATH % ["phone", "Refund"])
-	_check_resources(17, 4, 2)
-	await _click(ITEM_PATH % ["bulb", "Retain"])
-	await _click(ITEM_PATH % ["bulb", "Retain"])
-	_check_resources(13, 6, 4)
+	_check_resources(21, 2, 1)
+	_check(_hud.get_node(ITEM_PATH % ["doll", "Retain"]).disabled, "a second doll is not offered")
+	_main._change_kit(&"doll", true)
+	_check_resources(21, 2, 1)
+	await _click(ITEM_PATH % ["doll", "Refund"])
+	_check_resources(23, 0, 0)
+	await _click(ITEM_PATH % ["doll", "Retain"])
+	var doll_id: int = _snapshot().units.keys()[0]
+	_check_resources(21, 2, 1)
 	await _capture("retained")
 	_main._scenario.timing.nightly_checkpoint_second = 8 * 3600 + 48
 	await _click("PreparationControls/Start")
@@ -133,8 +157,9 @@ func _retain_heavy() -> void:
 	await Controls.drop(_hud, _world.screen_anchor(tabletop))
 	await _click("NightlyPreparation/Content/Resume")
 	_main._confirm_nightly_preparation(&"doll")
-	_check_resources(13, 4, 4)
-	_check(_world.has_node("Floor0/StagedDoll") and _snapshot().open_night == 0,
+	_check_resources(21, 0, 1)
+	_check(_world.has_node("Floor0/StagedDoll") and _snapshot().open_night == 0
+			and _snapshot().units[doll_id].state == Ledger.State.INSTALLED and not _main._can_stage_doll(),
 			"one committed placement moves the same unit out of the kit")
 
 

@@ -30,7 +30,7 @@ func _test_authored_scenarios() -> void:
 			"scenario identifiers come from the files")
 	_check(first.house_id == "preview_house" and second.house_id == first.house_id,
 			"both fixtures select the same house")
-	_check(first.preparation_resources == {"points": 23, "kit_capacity": 6}
+	_check(first.preparation_resources == {"points": 23, "kit_capacity": 2}
 			and second.preparation_resources.is_empty(), "authored resources opt in; older scenarios still load")
 	_check(first.nightly_doll_for == &"test_a" and second.nightly_doll_for == &"",
 			"the authored doll is linked to the known hook; older scenarios have no doll")
