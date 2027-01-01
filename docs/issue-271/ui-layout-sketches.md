@@ -2,7 +2,7 @@
 
 Two unapproved paper layouts for [#256](https://github.com/williamwhorton/The-Producer/issues/256), to read alongside the [current-game audit](README.md). Each row compares the same state. Labels and proportions are illustrative. The boxes represent reserved screen regions, not styling or final menu conventions.
 
-**Shared grammar.** The status line stays in place as the phase changes; playback is available only when the phase permits it. The view controls stay together whenever the house is interactive: current floor, rotate left/right, zoom/Overview (right-drag to pan). `*` marks the selected or previewed world target; `-->` shows pointer movement. `[−]` collapses the dock; its labeled entry reopens it. In either layout, dismissing a panel leaves the mic where it was. Cancel an armed fixture, an unconfirmed order, a queued order or a proposed doll explicitly: collapsing the dock must not silently commit or discard any of them.
+**Shared grammar.** The status line stays in place as the phase changes; playback is available only when the phase permits it. In live and manual pause, **History** stays in the status line regardless of what is open in the dock. The view controls stay together whenever the house is interactive: current floor, rotate left/right, zoom/Overview (right-drag to pan). `*` marks the selected or previewed world target; `-->` shows pointer movement. `[−]` collapses the dock; its labeled entry reopens it. In either layout, dismissing a panel leaves the mic where it was. Cancel an armed fixture, an unconfirmed order, a queued order or a proposed doll explicitly: collapsing the dock must not silently commit or discard any of them.
 
 ### 1. Initial preparation · fixture tool armed
 
@@ -41,13 +41,12 @@ Choose the fixture preparation, then click its eligible physical site. Invalid c
 ```text
 A · SIDE INSPECTOR
 +--------------------------------------------------------------+
-| Live · Day 1 08:07   [Pause] [Speed]  Orders 0      [Run menu] |
+| Live · Day 1 08:07 [Pause] [Speed] [History] Orders 0 [Menu]   |
 +---------------------------------------+----------------------+
 | HOUSE / ground floor                  | Context          [−] |
 |                                       | Study fixture        |
 |                 * Study bulb          | Prepared bulb: ready |
 |                                       | [Pop bulb]           |
-|                                       | [Attended dialogue]  |
 +---------------------------------------+----------------------+
 | Mic: Study · “I heard a phone ring.”                         |
 | [Ground floor] [Rotate L/R] [Zoom −/+] [Overview]              |
@@ -55,7 +54,7 @@ A · SIDE INSPECTOR
 
 B · LOWER TRAY
 +--------------------------------------------------------------+
-| Live · Day 1 08:07   [Pause] [Speed]  Orders 0      [Run menu] |
+| Live · Day 1 08:07 [Pause] [Speed] [History] Orders 0 [Menu]   |
 +--------------------------------------------------------------+
 | HOUSE / ground floor                    * Study bulb          |
 +--------------------------------------------------------------+
@@ -63,18 +62,17 @@ B · LOWER TRAY
 | [Ground floor] [Rotate L/R] [Zoom −/+] [Overview]              |
 +--------------------------------------------------------------+
 | Context [−]   Study fixture · Prepared bulb: ready [Pop bulb] |
-|               [Attended dialogue]                            |
 +--------------------------------------------------------------+
 ```
 
-A room, object or participant click sets the room mic deliberately; floor, rotate, pan, zoom and panel navigation do not. Display captured speech at the view edge and keep the mic label visible if the focused room goes offscreen. Attended dialogue can replace the dock contents with a scrollable record; keep gaps and omit unavailable attribution. A live action opens confirmation in that same dock; confirming while running queues it for the scheduler, with no new auto-pause.
+A room, object or participant click sets the room mic deliberately; floor, rotate, pan, zoom and panel navigation do not. Display captured speech at the view edge and keep the mic label visible if the focused room goes offscreen. **History** opens the same dock from any live or manually paused view and shows a scrollable record of attended intelligible dialogue; keep gaps and omit unavailable attribution. A live action opens confirmation in that same dock; confirming while running queues it for the scheduler, with no new auto-pause.
 
 ### 3. Paused · confirm an action, inspect or cancel an order
 
 ```text
 A · SIDE INSPECTOR
 +--------------------------------------------------------------+
-| Paused · Day 1 08:07 [Resume] [Speed] [Orders 1]   [Run menu] |
+| Paused Day 1 08:07 [Resume] [Speed] [History] [Orders 1] [Menu] |
 +---------------------------------------+----------------------+
 | HOUSE / ground floor                  | Action review    [−] |
 |                                       | Study: Pop bulb      |
@@ -89,7 +87,7 @@ A · SIDE INSPECTOR
 
 B · LOWER TRAY
 +--------------------------------------------------------------+
-| Paused · Day 1 08:07 [Resume] [Speed] [Orders 1]   [Run menu] |
+| Paused Day 1 08:07 [Resume] [Speed] [History] [Orders 1] [Menu] |
 +--------------------------------------------------------------+
 | HOUSE / ground floor                    * Study bulb          |
 +--------------------------------------------------------------+
@@ -107,7 +105,7 @@ The “Orders view” line denotes alternate dock content opened by the persiste
 ```text
 A · SIDE INSPECTOR
 +--------------------------------------------------------------+
-| Paused · Day 1 08:07 [Resume] [Speed] [Orders 1]   [Run menu] |
+| Paused Day 1 08:07 [Resume] [Speed] [History] [Orders 1] [Menu] |
 +---------------------------------------+----------------------+
 | HOUSE / ground floor                  | Dossier          [−] |
 |                                       | [Portrait] Mara Ellis|
@@ -121,7 +119,7 @@ A · SIDE INSPECTOR
 
 B · LOWER TRAY
 +--------------------------------------------------------------+
-| Paused · Day 1 08:07 [Resume] [Speed] [Orders 1]   [Run menu] |
+| Paused Day 1 08:07 [Resume] [Speed] [History] [Orders 1] [Menu] |
 +--------------------------------------------------------------+
 | HOUSE / ground floor       * Mara                            |
 +--------------------------------------------------------------+
@@ -136,12 +134,12 @@ Pre-study research is available through the cast during briefing/setup and from 
 
 ### 5. Nightly checkpoint → nightly placement
 
-Both sketches first show the automatic checkpoint as a modal card: **Round 1 complete · Day 1 02:00 · Paused**, **Attended dialogue**, **Continue to nightly preparation**. The house behind it is inactive. Continue takes the player to the corresponding layout below, still at 02:00. The same phase exit reads **Resume without a change** until a proposal is valid and pending.
+In the normal seed-21 run, both sketches first show the automatic checkpoint as a modal card: **Round 1 complete · Day 2 02:00 · Paused**, **Attended dialogue**, **Continue to nightly preparation**. The house behind it is inactive. Continue takes the player to the corresponding layout below, still at 02:00. The same phase exit reads **Resume without a change** until a proposal is valid and pending.
 
 ```text
 A · SIDE INSPECTOR
 +--------------------------------------------------------------+
-| Nightly · Day 1 02:00 paused → 03:00  [Stage doll and resume] |
+| Nightly · Day 2 02:00 paused → 03:00  [Stage doll and resume] |
 +---------------------------------------+----------------------+
 | HOUSE / upper floor                   | Minor change     [−] |
 |                                       | 1 available          |
@@ -154,7 +152,7 @@ A · SIDE INSPECTOR
 
 B · LOWER TRAY
 +--------------------------------------------------------------+
-| Nightly · Day 1 02:00 paused → 03:00  [Stage doll and resume] |
+| Nightly · Day 2 02:00 paused → 03:00  [Stage doll and resume] |
 +--------------------------------------------------------------+
 | HOUSE / upper floor          * open Reading Room floor       |
 |                       ^        Valid drop → proposal          |
@@ -170,7 +168,7 @@ Drag across the dock boundary and drop on a valid floor or supported surface. Ke
 
 ### 6. Aftermath → results
 
-In both layouts **Haunting established · Observation only [View results]** replaces the live phase actions while camera/listening remain available in aftermath. **Abandon…** instead opens a confirmation with a safe Cancel. Either outcome then uses the same centered results region with no active house or dock:
+In both layouts **Haunting established · Observation only [View results]** replaces the live phase actions while **History** and camera/listening remain available in aftermath. **Abandon…** instead opens a confirmation with a safe Cancel. Either outcome then uses the same centered results region with no active house or dock:
 
 ```text
                  SKIRMISH RESULTS
@@ -183,4 +181,4 @@ In both layouts **Haunting established · Observation only [View results]** repl
              +-------------------------+
 ```
 
-**Collapsed state (A and B):** only the slim status/view rows and the labeled entry to reopen the dock remain. The house reclaims the reserved space. If a task is outstanding, keep the armed tool/proposal and its cancel affordance reachable in that compact state; phase actions and the pending count do not move.
+**Collapsed state (A and B):** only the slim status/view rows and the labeled entry to reopen the dock remain. The house reclaims the reserved space. In live and manual pause, **History** stays in the status line and opens the dock directly to attended dialogue. If a task is outstanding, keep the armed tool/proposal and its cancel affordance reachable in that compact state; phase actions and the pending count do not move.
