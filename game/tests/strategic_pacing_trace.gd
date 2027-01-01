@@ -115,6 +115,8 @@ func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 			if case_name in ["concentrated", "spaced"]:
 				for effect: StringName in [&"floorboards", &"bulb"]:
 					_main._preparations.set_prepared(effect, room, true)
+	if case_name in ["low", "spaced"]:
+		_main._change_kit(&"doll", true)
 	_main._start_skirmish(true)
 	var runtime := _main._runtime
 	var clock := _main._clock

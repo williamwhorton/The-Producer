@@ -2,22 +2,33 @@ extends RefCounted
 ## Each authored physical site accepts one preparation of its matching type.
 
 const House = preload("res://simulation/house_layout.gd")
+const Ledger = preload("res://simulation/intervention_ledger.gd")
+const Catalogue = preload("res://simulation/intervention_catalogue.gd")
 
-static var SITES := {
-	&"floorboards": House.PREPARABLE_BOARDS,
-	&"thermostat": House.THERMOSTAT_WALLS.keys(),
-	&"phone": [House.PHONE_CELL],
-	&"bulb": House.CEILING_BULBS + House.LAMP_BULBS.keys(),
-}
+static var SITES := Catalogue.FIXTURE_SITES
 
 const NAMES := {
 	&"floorboards": "Creaky floorboards",
 	&"thermostat": "Remote thermostat",
 	&"phone": "Disconnected phone ringer",
 	&"bulb": "Popping bulb",
+	&"doll": "Porcelain doll",
 }
 
-var _installed: Dictionary[StringName, Array] = {}
+var ledger: Ledger
+var _installed: Dictionary[StringName, Dictionary] = {}
+var _started := false
+
+
+func _init(resources := {}) -> void:
+	if not resources.is_empty():
+		ledger = Ledger.new(resources.points, resources.kit_capacity)
+
+
+func start() -> void:
+	_started = true
+	if ledger != null:
+		ledger.start()
 
 
 static func site_in_room(effect: StringName, room: StringName) -> Variant:
@@ -29,7 +40,10 @@ static func site_in_room(effect: StringName, room: StringName) -> Variant:
 
 # Room-based loadouts are retained for the authored QA fixtures.
 func is_prepared(effect: StringName, room: StringName) -> bool:
-	return site_in_room(effect, room) in _installed.get(effect, [])
+	for cell: Vector3i in _installed.get(effect, {}):
+		if House.room_at(cell) == room:
+			return true
+	return false
 
 
 func set_prepared(effect: StringName, room: StringName, enabled: bool) -> bool:
@@ -38,16 +52,35 @@ func set_prepared(effect: StringName, room: StringName, enabled: bool) -> bool:
 
 
 func is_prepared_at(effect: StringName, cell: Vector3i) -> bool:
-	return cell in _installed.get(effect, [])
+	return _installed.get(effect, {}).has(cell)
+
+
+func installed_unit(effect: StringName, room: StringName) -> int:
+	for cell: Vector3i in _installed.get(effect, {}):
+		if House.room_at(cell) == room:
+			return _installed[effect][cell]
+	return 0
+
+
+func can_edit_site(effect: StringName, cell: Vector3i) -> bool:
+	return not _started and cell in SITES.get(effect, []) and (ledger == null \
+			or is_prepared_at(effect, cell) or ledger.can_acquire_installed(effect, cell))
 
 
 func set_prepared_at(effect: StringName, cell: Vector3i, enabled: bool) -> bool:
-	if cell not in SITES.get(effect, []):
+	if _started or cell not in SITES.get(effect, []):
 		return false
-	var sites: Array = _installed.get_or_add(effect, [])
+	var sites: Dictionary = _installed.get_or_add(effect, {})
 	if enabled and cell not in sites:
-		sites.append(cell)
-	elif not enabled:
+		var id := 0
+		if ledger != null:
+			id = ledger.acquire_installed(effect, cell)
+			if id == 0:
+				return false
+		sites[cell] = id
+	elif not enabled and cell in sites:
+		if ledger != null and not ledger.undo_initial(sites[cell]):
+			return false
 		sites.erase(cell)
 	return true
 

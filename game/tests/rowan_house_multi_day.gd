@@ -41,6 +41,7 @@ func _bind() -> void:
 
 func _play_multi_day() -> bool:
 	await _click(_hud.get_node("Briefing/Center/Card/Content/Continue"))
+	await _click(_hud.get_node("Inventory/Items/doll/Controls/Retain"))
 	Controls.begin_drag(_hud, &"bulb")
 	var point := root.get_camera_3d().unproject_position(BULB)
 	await Controls.drop(_hud, point)

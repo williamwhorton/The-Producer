@@ -43,13 +43,17 @@ func acquire_kit(capability: StringName, quantity: Variant = 1) -> Array[int]:
 
 
 func acquire_installed(capability: StringName, cell: Vector3i, on_furniture := false) -> int:
-	var definition: Dictionary = Catalogue.DEFINITIONS.get(capability, {})
-	if _started or definition.is_empty() or not definition.initial or definition.points > _points_left:
-		return 0
-	if not Catalogue.supports_target(capability, cell, on_furniture) \
-			or _occupant(_units, capability, cell, on_furniture) != 0:
+	if not can_acquire_installed(capability, cell, on_furniture):
 		return 0
 	return _acquire(capability, State.INSTALLED, cell, on_furniture)
+
+
+func can_acquire_installed(capability: StringName, cell: Vector3i, on_furniture := false) -> bool:
+	var definition: Dictionary = Catalogue.DEFINITIONS.get(capability, {})
+	if _started or definition.is_empty() or not definition.initial or definition.points > _points_left:
+		return false
+	return Catalogue.supports_target(capability, cell, on_furniture) \
+			and _occupant(_units, capability, cell, on_furniture) == 0
 
 
 func undo_initial(unit_id: int) -> bool:

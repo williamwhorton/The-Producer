@@ -2,7 +2,13 @@ extends RefCounted
 ## The supported Rowan House equipment, with provisional resource costs.
 
 const House = preload("res://simulation/house_layout.gd")
-const Preparations = preload("res://simulation/skirmish_preparations.gd")
+
+static var FIXTURE_SITES := {
+	&"floorboards": House.PREPARABLE_BOARDS,
+	&"thermostat": House.THERMOSTAT_WALLS.keys(),
+	&"phone": [House.PHONE_CELL],
+	&"bulb": House.CEILING_BULBS + House.LAMP_BULBS.keys(),
+}
 
 enum Lifecycle { PASSIVE, CONSUMABLE, REPEATABLE, ADJUSTABLE, REUSABLE }
 enum Operation { PLACE, RELOCATE, RECOVER, RESET }
@@ -26,7 +32,7 @@ const DEFINITIONS := {
 static func supports_target(capability: StringName, cell: Vector3i, on_furniture: bool) -> bool:
 	if capability == &"doll":
 		return House.supports_portable(cell, on_furniture)
-	return not on_furniture and cell in Preparations.SITES.get(capability, [])
+	return not on_furniture and cell in FIXTURE_SITES.get(capability, [])
 
 
 static func installation_slot(capability: StringName, cell: Vector3i, on_furniture: bool) -> Array:

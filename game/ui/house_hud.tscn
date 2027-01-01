@@ -204,6 +204,9 @@ theme_override_constants/separation = 10
 [node name="Heading" type="Label" parent="Inventory"]
 text = "PREPARATION INVENTORY"
 
+[node name="Resources" type="Label" parent="Inventory"]
+visible = false
+
 [node name="Items" type="VBoxContainer" parent="Inventory"]
 
 [node name="Details" type="Label" parent="Inventory"]

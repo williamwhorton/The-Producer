@@ -8,7 +8,7 @@ const CHECKPOINT := 7_200
 const CALENDAR := "TimeControls/Calendar"
 const PANEL := "RoundCheckpoint/Center/Card/Content/"
 const PREP := "NightlyPreparation/Content/"
-const DOLL_ITEM := "Inventory/Items/doll"
+const DOLL_ITEM := "Inventory/Items/doll/Controls/Item"
 
 var _failures := 0
 
@@ -41,6 +41,7 @@ func _start(scene: PackedScene, start_second: int) -> Main:
 	main._scenario.timing.nightly_checkpoint_second = CHECKPOINT
 	var hud := main.get_node("HouseHUD")
 	hud.get_node("Briefing/Center/Card/Content/Continue").pressed.emit()
+	hud.get_node("Inventory/Items/doll/Controls/Retain").pressed.emit()
 	for effect: StringName in [&"phone", &"thermostat"]:
 		main._preparations.set_prepared(effect, &"parlor", true)
 	hud.get_node("PreparationControls/StartPaused").pressed.emit()

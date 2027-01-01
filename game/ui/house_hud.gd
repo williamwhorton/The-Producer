@@ -20,6 +20,7 @@ signal main_menu_requested
 signal nightly_preparation_requested
 signal nightly_preparation_confirmed(choice: StringName)
 signal preparation_drag_requested(effect: StringName, point: Vector2)
+signal kit_changed(effect: StringName, retain: bool)
 signal portable_cancel_requested
 signal effect_audio_muted(muted: bool)
 signal flashes_reduced(reduced: bool)
@@ -28,8 +29,13 @@ const HousePreview = preload("res://observation/house_preview.gd")
 const AFTERMATH_COLOR := Color(0.64, 0.88, 0.82)
 const CAPTION_SECONDS := 1.5
 const NAVIGATION_HINT := "Right-drag / scroll · 1/2: floor · F6: effects"
-const Preparations = preload("res://simulation/skirmish_preparations.gd")
+const Catalogue = preload("res://simulation/intervention_catalogue.gd")
+const Ledger = preload("res://simulation/intervention_ledger.gd")
 const ITEM_ICONS := {&"floorboards": "▤", &"thermostat": "◈", &"phone": "☎", &"bulb": "☼", &"doll": "♟"}
+const ITEM_LABELS := {
+	&"floorboards": "Creaky floorboards", &"thermostat": "Remote thermostat",
+	&"phone": "Remote phone ring", &"bulb": "Popping bulb", &"doll": "Porcelain doll",
+}
 const ITEM_DETAILS := {
 	&"floorboards": "Drag onto eligible timber or a highlighted stair tread. Creaks are triggered by footsteps.",
 	&"thermostat": "Drag onto a highlighted thermostat to install remote temperature control.",
@@ -53,6 +59,7 @@ static var reduce_flashes := false
 var _captions: Dictionary[StringName, Dictionary] = {}
 var _participant_names: Dictionary[StringName, String]
 var _inventory_buttons: Dictionary[StringName, Button] = {}
+var _resources_enabled := false
 var _mode := &"briefing"
 var _dock_open := true
 
@@ -86,16 +93,40 @@ func _ready() -> void:
 	$PreparationControls/Start.pressed.connect(skirmish_started.emit.bind(false))
 	$PreparationControls/StartPaused.pressed.connect(skirmish_started.emit.bind(true))
 	for effect: StringName in ITEM_ICONS:
+		var row := VBoxContainer.new()
+		row.name = effect
+		$Inventory/Items.add_child(row)
+		var controls := HBoxContainer.new()
+		controls.name = "Controls"
+		row.add_child(controls)
 		var item := Button.new()
-		item.name = effect
-		item.text = "%s  %s" % [ITEM_ICONS[effect], Preparations.NAMES.get(effect, "Porcelain doll")]
+		item.name = "Item"
+		item.text = "%s  %s" % [ITEM_ICONS[effect], ITEM_LABELS[effect]]
+		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		item.tooltip_text = ITEM_DETAILS[effect]
 		item.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		item.mouse_entered.connect(_describe_item.bind(effect))
 		item.focus_entered.connect(_describe_item.bind(effect))
 		item.gui_input.connect(_drag_item.bind(item, effect))
-		$Inventory/Items.add_child(item)
+		controls.add_child(item)
 		_inventory_buttons[effect] = item
+		for retain: bool in [false, true]:
+			var change := Button.new()
+			change.name = "Retain" if retain else "Refund"
+			change.text = "+" if retain else "−"
+			change.custom_minimum_size.x = 30
+			change.tooltip_text = ("Retain one " if retain else "Refund one retained ") + ITEM_LABELS[effect]
+			if retain:
+				change.tooltip_text += "\n%d points · %d kit space" % [
+					Catalogue.DEFINITIONS[effect].points, Catalogue.DEFINITIONS[effect].bulk]
+				change.mouse_entered.connect(_describe_item.bind(effect))
+				change.focus_entered.connect(_describe_item.bind(effect))
+			change.pressed.connect(kit_changed.emit.bind(effect, retain))
+			controls.add_child(change)
+		var count := Label.new()
+		count.name = "Count"
+		count.add_theme_font_size_override("font_size", 14)
+		row.add_child(count)
 	$Briefing/Center/Card/Content/Continue.pressed.connect(enter_preparation)
 	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
@@ -171,12 +202,21 @@ func enter_preparation() -> void:
 func show_fixture_targeting(effect: StringName, feedback := "") -> void:
 	$Inventory/Details.text = feedback if not feedback.is_empty() else (
 		"Teal: install · Amber: remove\n1/2: change floor · Esc: cancel" if effect != &"" else
-		"Drag equipment onto a compatible fixture. Drop it on an installed site again to remove it.")
+		"Drag to install or remove at a fixture. + retains in kit; − refunds a retained unit."
+		if _resources_enabled else "Drag to install or remove at a compatible fixture.")
 
 
 func _set_inventory(nightly: bool, can_place_doll := false) -> void:
 	for effect: StringName in _inventory_buttons:
-		_inventory_buttons[effect].visible = can_place_doll if effect == &"doll" else not nightly
+		var row := $Inventory/Items.get_node(NodePath(String(effect)))
+		var tracking := _resources_enabled and not nightly
+		row.visible = (can_place_doll if nightly else _resources_enabled) if effect == &"doll" else not nightly
+		_inventory_buttons[effect].visible = row.visible
+		row.get_node("Count").visible = tracking
+		row.get_node("Controls/Retain").visible = tracking
+		row.get_node("Controls/Refund").visible = tracking
+		_inventory_buttons[effect].disabled = tracking and effect == &"doll"
+	$Inventory/Resources.visible = _resources_enabled and not nightly
 	if nightly:
 		$Inventory/Details.text = ITEM_DETAILS.doll if can_place_doll else "No minor change available."
 	else:
@@ -184,7 +224,38 @@ func _set_inventory(nightly: bool, can_place_doll := false) -> void:
 
 
 func _describe_item(effect: StringName) -> void:
-	$Inventory/Details.text = ITEM_DETAILS[effect]
+	if _mode != &"setup" or not _resources_enabled:
+		$Inventory/Details.text = ITEM_DETAILS[effect]
+		return
+	var definition: Dictionary = Catalogue.DEFINITIONS[effect]
+	var use := "Nightly placement where available." if effect == &"doll" else "Retained units cannot be used during play."
+	$Inventory/Details.text = "%d kit space per retained unit.\n%s" % [definition.bulk, use]
+
+
+func show_preparation_resources(snapshot: Dictionary) -> void:
+	var was_enabled := _resources_enabled
+	_resources_enabled = not snapshot.is_empty()
+	if _mode == &"setup" and was_enabled != _resources_enabled:
+		_set_inventory(false)
+	if not _resources_enabled:
+		return
+	$Inventory/Resources.text = "Preparation points: %d left\nKit space: %d / %d used" % [
+		snapshot.points_left, snapshot.kit_used, snapshot.kit_capacity]
+	for effect: StringName in _inventory_buttons:
+		var installed := 0
+		var retained := 0
+		for unit: Dictionary in snapshot.units.values():
+			if unit.capability == effect:
+				installed += int(unit.state == Ledger.State.INSTALLED)
+				retained += int(unit.state == Ledger.State.KIT)
+		var row := $Inventory/Items.get_node(NodePath(String(effect)))
+		var definition: Dictionary = Catalogue.DEFINITIONS[effect]
+		row.get_node("Count").text = "%d installed · %d retained · %d pts each" % [installed, retained, definition.points]
+		row.get_node("Controls/Retain").disabled = snapshot.points_left < definition.points \
+				or snapshot.kit_used + definition.bulk > snapshot.kit_capacity
+		row.get_node("Controls/Refund").disabled = retained == 0
+		if effect == &"doll":
+			_inventory_buttons[effect].tooltip_text = "Retain for nightly placement where available."
 
 
 func _drag_item(event: InputEvent, item: Button, effect: StringName) -> void:
@@ -275,7 +346,8 @@ func show_round_end(round_number: int, date: String) -> void:
 	_round.get_node("Continue").grab_focus()
 
 
-func show_nightly_preparation(end_label: String, can_place_doll: bool, participant_name: String) -> void:
+func show_nightly_preparation(end_label: String, can_place_doll: bool, participant_name: String,
+		no_retained_doll: bool) -> void:
 	_mode = &"night"
 	_dock_open = true
 	_round.get_node("History").button_pressed = false
@@ -289,8 +361,11 @@ func show_nightly_preparation(end_label: String, can_place_doll: bool, participa
 	_nightly.get_node("Date").text = "%s (paused)\nResume through %s" % [_round.get_node("Date").text, end_label]
 	_set_inventory(true, can_place_doll)
 	_inventory_buttons[&"doll"].tooltip_text = "%s’s dossier documents a fear of porcelain dolls." % participant_name
-	var status := "Drag to open floor or a tabletop. A green preview marks a valid drop." if can_place_doll else (
-		"No minor change available." if participant_name.is_empty() else "The doll is already staged.")
+	var status := "No minor change available."
+	if can_place_doll:
+		status = "Drag to open floor or a tabletop. A green preview marks a valid drop."
+	elif not participant_name.is_empty():
+		status = "No doll in the retained kit." if no_retained_doll else "The doll is already staged."
 	show_portable_proposal("", status)
 	_sync_dock()
 

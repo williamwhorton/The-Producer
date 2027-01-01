@@ -8,6 +8,8 @@ const ContestantRuntime = preload("res://simulation/contestant_runtime.gd")
 const ObservationProjector = preload("res://observation/observation_projector.gd")
 const House = preload("res://simulation/house_layout.gd")
 const SkirmishPreparations = preload("res://simulation/skirmish_preparations.gd")
+const Ledger = preload("res://simulation/intervention_ledger.gd")
+const Catalogue = preload("res://simulation/intervention_catalogue.gd")
 
 # Default preview cadence used by the existing fixtures.
 const TICK_USEC: int = ScenarioLoader.DEFAULT_TIMING.normal_tick_usec
@@ -35,7 +37,7 @@ var _camera_frame: Dictionary
 var _prior_contestants: Array[Dictionary]
 var _scenario: Dictionary
 var _scenario_seed: int
-var _preparations := SkirmishPreparations.new()
+var _preparations: SkirmishPreparations
 var _dossiers: Dictionary[StringName, Dictionary]
 var _participant_names: Dictionary[StringName, String] = {}
 var _selected_room: StringName = &""
@@ -76,6 +78,7 @@ func _ready() -> void:
 		return
 
 	_scenario = result.scenario
+	_preparations = SkirmishPreparations.new(_scenario.preparation_resources)
 	var parameters: Dictionary = _scenario.parameters
 	_dossiers = _scenario.dossiers
 	for id: StringName in _dossiers:
@@ -113,12 +116,14 @@ func _ready() -> void:
 	$HouseHUD.nightly_preparation_requested.connect(_open_nightly_preparation)
 	$HouseHUD.nightly_preparation_confirmed.connect(_confirm_nightly_preparation)
 	$HouseHUD.preparation_drag_requested.connect(_begin_preparation_drag)
+	$HouseHUD.kit_changed.connect(_change_kit)
 	$HouseHUD.portable_cancel_requested.connect(_clear_doll_proposal)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
 	$Dollhouse.set_effect_audio_muted($HouseHUD.mute_effect_audio)
 	$Dollhouse.set_flashes_reduced($HouseHUD.reduce_flashes)
 	$HouseHUD.show_preparation(_participant_names, _scenario.briefing, _scenario_seed)
+	_refresh_preparation_inventory()
 
 
 static func _read_launch_seed(arguments: PackedStringArray) -> Variant:
@@ -140,6 +145,7 @@ func _start_skirmish(start_paused := false) -> void:
 	if _runtime != null:
 		return
 	_set_fixture_targeting(&"")
+	_preparations.start()
 	var parameters: Dictionary = _scenario.parameters
 	var projector := ObservationProjector.new(_scenario.surveillance.camera_rooms, House.ROOMS.keys())
 	var timing: Dictionary = _scenario.timing
@@ -154,6 +160,8 @@ func _start_skirmish(start_paused := false) -> void:
 			parameters.additional_reading_spots, ContestantRuntime.DEFAULT_ANCHOR_THRESHOLD,
 			ScenarioLoader.select_natural_floorboards(_scenario.natural_floorboards, _scenario_seed), _calendar)
 	_runtime.haunting_established.connect(_enter_aftermath)
+	if _preparations.ledger != null:
+		_runtime.prepared_bulb_spent.connect(_record_bulb_spent)
 	_dismiss_context()
 	_selected_room = &""
 	$Dollhouse.clear_room_selection()
@@ -161,6 +169,10 @@ func _start_skirmish(start_paused := false) -> void:
 	$HouseHUD.set_paused(start_paused)
 	_show_camera_snapshot()
 	_refresh_equipment()
+
+
+func _record_bulb_spent(room: StringName) -> void:
+	_preparations.ledger.record_activation(_preparations.installed_unit(&"bulb", room))
 
 
 func _process(delta: float) -> void:
@@ -250,16 +262,31 @@ func _open_nightly_preparation() -> void:
 	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
 	$Dollhouse.context_selection_enabled = false
 	var doll_for: StringName = _scenario.nightly_doll_for
+	var ledger := _preparations.ledger
+	if ledger != null:
+		ledger.open_night(_round_number - 1)
 	$HouseHUD.show_nightly_preparation(_calendar.label_at_second(_preparation_end_second),
-			_runtime.can_stage_doll(), _participant_names.get(doll_for, ""))
+			_can_stage_doll(), _participant_names.get(doll_for, ""),
+			ledger != null and _staged_room == &"" and _retained_unit(&"doll") == 0)
 
 
 func _confirm_nightly_preparation(choice: StringName) -> void:
 	if not _nightly_preparation_open or _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
 		return
+	var ledger := _preparations.ledger
+	var night := _round_number - 1
 	match choice:
 		&"doll":
+			if not _can_stage_doll() or _doll_proposal.is_empty():
+				return
+			if ledger != null and not ledger.revise_night(night, [{
+				"kind": Catalogue.Operation.PLACE, "unit": _retained_unit(&"doll"),
+				"cell": _doll_proposal.cell, "on_furniture": _doll_proposal.on_furniture,
+			}]):
+				return
 			if not _runtime.stage_doll(_doll_proposal):
+				if ledger != null:
+					ledger.revise_night(night, [])
 				return
 			$Dollhouse.show_staged_doll(_doll_proposal)
 			_staged_room = House.room_at(_doll_proposal.cell)
@@ -267,6 +294,8 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 			pass
 		_:
 			return
+	if ledger != null:
+		ledger.commit_night(night)
 	_close_checkpoint()
 	$HouseHUD.start_nightly_window(choice == &"doll")
 	$HouseHUD.set_paused(false)
@@ -276,19 +305,54 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 func _begin_preparation_drag(effect: StringName, point: Vector2) -> void:
 	if _runtime == null and SkirmishPreparations.SITES.has(effect):
 		_set_fixture_targeting(effect)
-	elif effect != &"doll" or not _nightly_preparation_open or not _runtime.can_stage_doll():
+	elif effect != &"doll" or not _nightly_preparation_open or not _can_stage_doll():
 		return
 	$Dollhouse.begin_placement_drag(point)
 
 
 func _propose_doll(placement: Dictionary) -> void:
-	if not _nightly_preparation_open or not _runtime.can_stage_doll():
+	if not _nightly_preparation_open or not _can_stage_doll():
 		return
 	if not placement.is_empty():
 		_doll_proposal = placement
 	$Dollhouse.show_portable_preview(_doll_proposal)
 	var room := "" if _doll_proposal.is_empty() else HousePreview.room_name(House.room_at(_doll_proposal.cell))
 	$HouseHUD.show_portable_proposal(room, "Drop on open floor or a supported surface." if placement.is_empty() else "")
+
+
+func _can_stage_doll() -> bool:
+	return _runtime.can_stage_doll() and (_preparations.ledger == null or _retained_unit(&"doll") != 0)
+
+
+func _retained_unit(effect: StringName) -> int:
+	var units: Dictionary = _preparations.ledger.snapshot().units
+	# Refund the most recent reservation on '-'; place the earliest unit first.
+	var ids := units.keys()
+	if _runtime == null:
+		ids.reverse()
+	for id: int in ids:
+		if units[id].capability == effect and units[id].state == Ledger.State.KIT:
+			return id
+	return 0
+
+
+func _change_kit(effect: StringName, retain: bool) -> void:
+	var ledger := _preparations.ledger
+	if _runtime != null or ledger == null:
+		return
+	var changed: bool
+	if retain:
+		changed = not ledger.acquire_kit(effect).is_empty()
+	else:
+		changed = ledger.undo_initial(_retained_unit(effect))
+	var feedback := "Kit updated." if changed else "No change. Check points, space and retained stock."
+	_set_fixture_targeting(&"", feedback)
+	_refresh_preparation_inventory()
+
+
+func _refresh_preparation_inventory() -> void:
+	var ledger := _preparations.ledger
+	$HouseHUD.show_preparation_resources(ledger.snapshot() if ledger != null else {})
 
 
 func _clear_doll_proposal() -> void:
@@ -426,7 +490,7 @@ func _cancel_spatial_selection() -> void:
 	if _targeted_preparation != &"":
 		_set_fixture_targeting(&"", "Installation cancelled.")
 	elif _nightly_preparation_open:
-		if _runtime.can_stage_doll():
+		if _can_stage_doll():
 			if $Dollhouse.is_placement_dragging():
 				$Dollhouse.cancel_portable_drag()
 				_propose_doll({})
@@ -444,7 +508,8 @@ func _set_fixture_targeting(effect: StringName, feedback := "") -> void:
 		$Dollhouse.cancel_portable_drag()
 	var sites: Array = SkirmishPreparations.SITES.get(effect, [])
 	$Dollhouse.target_fixture(effect, sites.filter(
-			func(cell: Vector3i) -> bool: return _preparations.is_prepared_at(effect, cell)), sites)
+			func(cell: Vector3i) -> bool: return _preparations.is_prepared_at(effect, cell)),
+			sites.filter(func(cell: Vector3i) -> bool: return _preparations.can_edit_site(effect, cell)))
 	$HouseHUD.show_fixture_targeting(effect, feedback)
 
 
@@ -455,11 +520,12 @@ func _prepare_targeted_site(cell: Variant) -> void:
 	var name: String = SkirmishPreparations.NAMES[effect]
 	var install: bool = cell is Vector3i and not _preparations.is_prepared_at(effect, cell)
 	if not cell is Vector3i or not _preparations.set_prepared_at(effect, cell, install):
-		_set_fixture_targeting(&"", "No eligible fixture there. Drag again to a highlighted site.")
+		_set_fixture_targeting(&"", "Drop rejected. Use a highlighted fixture and check remaining points.")
 		return
 	var change := "Prepared" if install else "Removed"
 	var site := "Stair tread" if cell == House.STAIR_CREAK_CELL else HousePreview.room_name(House.room_at(cell))
 	_set_fixture_targeting(&"", "%s: %s · %s" % [change, name, site])
+	_refresh_preparation_inventory()
 	_refresh_equipment()
 
 

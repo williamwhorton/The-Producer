@@ -79,6 +79,19 @@ static func parse(text: String) -> Dictionary:
 	if configured_timing.very_fast_multiplier <= configured_timing.fast_multiplier:
 		return _failure("timing.very_fast_multiplier: must exceed timing.fast_multiplier")
 
+	# Older authored scenarios opt into their original setup and nightly rules
+	# by omitting this block. The playable Rowan scenarios specify it explicitly.
+	var preparation_resources := {}
+	if data.has("preparation_resources"):
+		var resources: Variant = data.preparation_resources
+		if not resources is Dictionary or resources.size() != 2:
+			return _failure("preparation_resources: expected points and kit_capacity")
+		for field: String in ["points", "kit_capacity"]:
+			var amount: Variant = resources.get(field)
+			if amount is not float or amount != floorf(amount) or amount < 0 or amount > 2_147_483_647:
+				return _failure("preparation_resources.%s: expected a nonnegative whole number (32-bit)" % field)
+			preparation_resources[field] = int(amount)
+
 	var briefing := {}
 	if data.has("briefing"):
 		if not data.briefing is Dictionary:
@@ -194,6 +207,7 @@ static func parse(text: String) -> Dictionary:
 		"briefing": briefing,
 		"natural_floorboards": natural_floorboards,
 		"timing": configured_timing,
+		"preparation_resources": preparation_resources,
 		"cast": cast,
 		"dossiers": dossiers,
 		"nightly_doll_for": doll_for,
