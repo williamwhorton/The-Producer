@@ -16,6 +16,7 @@ GameWindow="*res://ui/game_window.gd"
 window/size/viewport_width=1040
 window/size/viewport_height=640
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [rendering]
 

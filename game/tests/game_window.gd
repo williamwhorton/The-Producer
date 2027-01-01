@@ -89,6 +89,7 @@ func _check_gui() -> void:
 	await _click_parlor_floor()
 	_check(main._selected_room == &"parlor" and main._paused, "live click selects Parlor while paused")
 	await _capture("live")
+	await _check_dock(main, &"parlor", "minimum")
 
 	# A bare Xvfb server has no window manager to perform maximize/restore.
 	if not _bare_x11:
@@ -120,9 +121,10 @@ func _check_maximize_restore(main: Main, minimum: Vector2i) -> void:
 	_check(root.mode == Window.MODE_MAXIMIZED, "native window maximizes")
 	_check(main._paused and main._clock.current_tick() == 0 and main._selected_room == &"parlor",
 			"maximizing preserves pause, time and selection")
-	await _click(root.get_camera_3d().unproject_position(Vector3(0.50, 0, 0)))
+	await _click(root.get_camera_3d().unproject_position(Vector3(1.50, 0, 0)))
 	_check(main._selected_room == &"study", "clicking Study still lands when maximized")
 	await _capture("maximized")
+	await _check_dock(main, &"study", "maximized")
 	root.mode = Window.MODE_WINDOWED
 	await create_timer(0.6).timeout
 	print("Restored native client: ", DisplayServer.window_get_size())
@@ -132,6 +134,19 @@ func _check_maximize_restore(main: Main, minimum: Vector2i) -> void:
 			"restoring preserves pause, time and selection")
 	await _click_parlor_floor()
 	_check(main._selected_room == &"parlor", "clicking Parlor still lands after restore")
+
+
+func _check_dock(main: Main, room: StringName, label: String) -> void:
+	var world := main.get_node("Dollhouse")
+	var open_view: Rect2 = world._house_view()
+	await _click_button(HUD + "DockToggle")
+	_check(world._house_view().size.x > open_view.size.x and main._selected_room == room
+			and main._paused and main._clock.current_tick() == 0,
+			"collapsed dock reclaims world space and keeps time and listening focus")
+	await _capture(label + "-collapsed")
+	await _click_button(HUD + "DockToggle")
+	_check(world._house_view() == open_view and main._selected_room == room,
+			"reopening the dock restores the reserved region and room context")
 
 
 func _native_size_matches(expected: Vector2i) -> bool:
@@ -171,7 +186,7 @@ func _capture(label: String) -> void:
 	if "--screenshots" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		var backend := "x11-small" if _bare_x11 else DisplayServer.get_name().to_lower()
-		_check(root.get_texture().get_image().save_png("res://.godot/issue-251-%s-%s.png" % [
+		_check(root.get_texture().get_image().save_png("res://.godot/issue-257-%s-%s.png" % [
 			backend, label]) == OK, "captured " + label)
 
 

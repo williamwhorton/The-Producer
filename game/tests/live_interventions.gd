@@ -2,6 +2,7 @@ extends SceneTree
 
 const Main = preload("res://main.gd")
 const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
+const Controls = preload("res://tests/fixtures/gameplay_controls.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
 const PARLOR := &"parlor"
@@ -11,9 +12,8 @@ const WARD_SEED := 67
 
 var _failures := 0
 var _main: Main
-var _action: OptionButton
+var _hud: CanvasLayer
 var _pending: OptionButton
-var _confirm: Button
 var _cancel: Button
 var _pause: Button
 var _devices: Label
@@ -42,7 +42,7 @@ func _run() -> void:
 	await _load_preview()
 	await _check_adjacent_effects()
 	if _failures == 0:
-		print("PASS: live prepared targets, confirmed orders, cancellation, pause, and visible reactions")
+		print("PASS: live installed controls, offscreen orders, cancellation, pause, and visible reactions")
 		print("PASS: the configured scene captions an unexplained knock without producer orders")
 		print("PASS: the configured scene projects the ward gesture without exposing its result")
 		print("PASS: ordinary preview routes repeatedly cross the prepared board with silence between cues")
@@ -66,9 +66,8 @@ func _load_preview() -> void:
 	root.add_child(_main)
 	_main.set_process(false)
 	PreviewFixture.start(_main)
-	_action = _main.get_node("HouseHUD/Interventions/Action")
+	_hud = _main.get_node("HouseHUD")
 	_pending = _main.get_node("HouseHUD/OrdersPanel/List/Pending")
-	_confirm = _main.get_node("HouseHUD/Interventions/Confirm")
 	_cancel = _main.get_node("HouseHUD/OrdersPanel/List/Cancel")
 	_pause = _main.get_node("HouseHUD/TimeControls/Pause")
 	_devices = _main.get_node("HouseHUD/Interventions/Devices")
@@ -127,11 +126,11 @@ func _check_ordinary_poses() -> void:
 
 
 func _check_unavailable() -> void:
-	_check(_confirm.disabled and _action.disabled and _pending.disabled,
-			"the HUD needs a valid selected target and starts with an empty queue")
-	await _select_floor(Vector3(0.50, 0, 1.0))
-	_check(_confirm.disabled and _devices.text.is_empty(),
-			"Study is selectable but neither intervention is prepared there")
+	_check(_main._equipment_entries().size() == 3 and _pending.disabled,
+			"installed controls are globally available and start with an empty queue")
+	await _select_floor(Vector3(1.50, 0, 0))
+	_check(_main._selected_room == &"study" and Controls.intervention(_hud, &"study", &"bulb") == null,
+			"Study is selectable but has no installed intervention")
 	_main._confirm_action(&"hot")
 	_main._confirm_action(&"ring")
 	_main._confirm_action(&"pop_bulb")
@@ -141,28 +140,25 @@ func _check_unavailable() -> void:
 
 func _check_temperature() -> Vector3:
 	await _select_floor(Vector3(-0.55, 0, 1.4))
-	_check(not _confirm.disabled and _action.item_count == 5
-			and _devices.text == "Thermostat: Comfortable\nDisconnected phone: ready\nPrepared bulb: ready",
+	_check("Temperature: Normal" in _devices.text and "Ring phone: available" in _devices.text
+			and "Pop bulb: available" in _devices.text,
 			"Parlor exposes the installed thermostat setpoint, ready phone and ready bulb")
 	_click(_pause)
-	_pick(_action, &"hot")
 	_main._confirm_action(&"unknown")
-	_check(_pending.disabled, "selecting an action is a draft and unknown actions do not queue")
-	_click(_confirm)
-	_pick(_action, &"cold")
-	_click(_confirm)
-	_pick(_action, &"ring")
-	_click(_confirm)
-	_check(_pending.item_count == 3 and not _cancel.disabled, "all confirmed orders are listed")
+	_check(_pending.disabled, "unknown actions do not queue")
+	_order(&"hot")
+	_order(&"cold")
+	_order(&"ring")
+	_check(_pending.item_count == 3 and not _cancel.disabled, "all queued orders are listed")
 	_click(_main.get_node("HouseHUD/TimeControls/Orders"))
 	await process_frame
 	_pending.get_popup().index_pressed.emit(2)
 	_click(_cancel)
 	_pending.get_popup().index_pressed.emit(1)
 	_click(_cancel)
-	await _select_floor(Vector3(0.50, 0, 1.0))
-	_check(_pending.item_count == 1 and _pending.text == "Parlor: Set hot" and _confirm.disabled,
-			"changing selection leaves the confirmed target intact")
+	await _select_floor(Vector3(1.50, 0, 0))
+	_check(_pending.item_count == 1 and _pending.text == "Ground / Parlor: Temperature: Hot",
+			"changing selection leaves the queued target intact")
 	var initial := _main._runtime.camera_snapshot()
 	_main._process(STEP * 8)
 	_check(_main._runtime.camera_snapshot() == initial and not _ring.visible
@@ -176,7 +172,7 @@ func _check_temperature() -> Vector3:
 	_main._process(STEP / 2)
 	await _select_floor(Vector3(-0.55, 0, 1.4))
 	_check(_main._clock.current_tick() == 1 and _pending.disabled and not _ring.visible
-			and _devices.text.begins_with("Thermostat: Hot"),
+			and "Temperature: Hot" in _devices.text,
 			"only the uncancelled heat order executes on the first tick after resume")
 	_main._process(STEP)
 	_check(_pose(A) not in [&"fans_self", &"rubs_arms"] and _pose(B) not in [&"fans_self", &"rubs_arms"],
@@ -185,16 +181,14 @@ func _check_temperature() -> Vector3:
 	var ordinary_step := _marker(A).position
 	_check(_advance_until_pose(&"fans_self"), "sustained heat can produce a visible action")
 
-	_pick(_action, &"cold")
-	_click(_confirm)
+	_order(&"cold")
 	_main._process(STEP)
-	_check(_devices.text.begins_with("Thermostat: Cold")
+	_check("Temperature: Cold" in _devices.text
 			and (_pose(A) == &"rubs_arms" or _advance_until_pose(&"rubs_arms")),
 			"the running cold order and reaction work")
-	_pick(_action, &"comfortable")
-	_click(_confirm)
+	_order(&"comfortable")
 	_main._process(STEP)
-	_check(_devices.text.begins_with("Thermostat: Comfortable"), "comfort reset executes")
+	_check("Temperature: Normal" in _devices.text, "comfort reset executes")
 	var discomfort := [&"fans_self", &"rubs_arms"]
 	for i in range(12):
 		_check(_pose(A) not in discomfort and _pose(B) not in discomfort,
@@ -206,8 +200,7 @@ func _check_temperature() -> Vector3:
 func _check_ring(ordinary_step: Vector3) -> void:
 	await _select_floor(Vector3(-0.55, 0, 1.4))
 	_click(_pause)
-	_pick(_action, &"ring")
-	_click(_confirm)
+	_order(&"ring")
 	_main._process(STEP * 8)
 	_check(not _ring.visible and _pose(A) == &"stationary", "queued ring is silent during pause")
 	_click(_pause)
@@ -235,7 +228,7 @@ func _check_ring(ordinary_step: Vector3) -> void:
 
 	var speed: OptionButton = _main.get_node("HouseHUD/TimeControls/Speed")
 	speed.get_popup().index_pressed.emit(3)
-	_click(_confirm)
+	_order(&"ring")
 	_main._process(STEP)
 	_check(_main._clock.current_tick() == 7 and _ring.visible,
 			"the ring remains visible even when multiple ticks advance in a render frame")
@@ -246,20 +239,19 @@ func _check_knock() -> void:
 	_main._clock._rng.seed = WARD_SEED
 	_main._runtime._emergence._rng.seed = WARD_SEED ^ _main._runtime._emergence._SEED_SALT
 	# Keep the live controls available through the later ward so this fixture
-	# can distinguish a new producer action from the existing five choices.
+	# can distinguish a new producer action from the three installed controls.
 	_main._runtime._emergence._anchor_threshold = 1000
 	var caption: Label = _main.get_node("HouseHUD/Caption")
 	await _select_floor(Vector3(-0.55, 0, 1.4))
 	_click(_pause)
-	_pick(_action, &"hot")
-	_click(_confirm)
+	_order(&"hot")
 	_click(_pause)
 	_main._process(STEP)
 	_check("Knock" not in caption.text, "the heat order and silent emergence show no knock")
 	await process_frame
 	_main._process(STEP)
 	_check("Knock" in caption.text and not _ring.visible
-			and _main._pending_orders.is_empty() and _action.item_count == 5,
+			and _main._pending_orders.is_empty() and _main._equipment_entries().size() == 3,
 			"tick 2 captions a captured knock without pinning its hidden origin")
 	await process_frame
 	await process_frame
@@ -271,7 +263,7 @@ func _check_knock() -> void:
 	for tick in range(6, 71):
 		_main._process(STEP)
 		if tick in [16, 59]:
-			_check(_pose(B) == &"raises_hands" and _action.item_count == 5,
+			_check(_pose(B) == &"raises_hands" and _main._equipment_entries().size() == 3,
 					"ward at tick %d shows only a physical gesture and no producer control" % tick)
 			await process_frame
 			await process_frame
@@ -293,9 +285,8 @@ func _check_bulb() -> void:
 	var highlight_before: Color = parlor.material_override.albedo_color
 	var study_before: Color = study.mesh.material.albedo_color
 	_click(_pause)
-	_pick(_action, &"pop_bulb")
-	_click(_confirm)
-	_click(_confirm)
+	_order(&"pop_bulb")
+	_order(&"pop_bulb")
 	_main._process(STEP * 4)
 	_check(_pending.item_count == 2 and not flash.visible and not pop.visible
 			and parlor.mesh.material.albedo_color == parlor_before, "pending orders leave the bulb lit")
@@ -305,7 +296,8 @@ func _check_bulb() -> void:
 	_check(flash.visible and flash.position.is_equal_approx(Vector3(-2.5, _world.BULB_HEIGHT, 1))
 			and pop.visible and pop.text == "POP!"
 			and pop.position.is_equal_approx(Vector3(-2.5, _world.BULB_HEIGHT + 0.35, 1))
-			and _devices.text.ends_with("Bulb: spent") and _action.item_count == 4 and _pending.disabled,
+			and "Pop bulb: spent" in _devices.text and Controls.intervention(_hud, PARLOR, &"bulb").disabled
+			and _pending.disabled,
 			"the first resumed tick shows flash and sound at the fixture, then removes the spent order")
 	_check(parlor.mesh.material.albedo_color.v < parlor_before.v
 			and parlor.material_override.albedo_color.v < highlight_before.v
@@ -316,8 +308,8 @@ func _check_bulb() -> void:
 	_main._process(STEP * 4)
 	_check(not flash.visible and not pop.visible and parlor.mesh.material.albedo_color.v < parlor_before.v,
 			"the brief cues expire while the Parlor stays dim")
-	await _select_floor(Vector3(0.50, 0, 0))
-	_check(_confirm.disabled and parlor.material_override == null
+	await _select_floor(Vector3(1.50, 0, 0))
+	_check(Controls.intervention(_hud, &"study", &"bulb") == null and parlor.material_override == null
 			and parlor.mesh.material.albedo_color.v < parlor_before.v,
 			"Study offers no trigger and changing rooms does not clear dimming")
 	await _select_floor(Vector3(-0.55, 0, 1.4))
@@ -326,7 +318,7 @@ func _check_bulb() -> void:
 	_main._process(STEP)
 	_check(parlor.mesh.material.albedo_color == parlor_before
 			and parlor.material_override.albedo_color == highlight_before
-			and _devices.text.ends_with("Bulb: replaced") and _action.item_count == 4,
+			and "Pop bulb: replaced" in _devices.text and Controls.intervention(_hud, PARLOR, &"bulb").disabled,
 			"replacement restores lighting without offering repair or another pop")
 
 
@@ -339,16 +331,14 @@ func _advance_until_pose(pose: StringName) -> bool:
 
 
 func _check_adjacent_effects() -> void:
-	await _select_floor(Vector3(-2.10, 0.58, -0.81))
-	_check(_main._selected_target == &"phone" and _action.item_count == 1,
-			"direct phone selection offers only the phone order")
+	await _select_floor(Vector3(1.50, 0, 0))
 	_click(_pause)
-	_click(_confirm)
-	await _select_floor(Vector3(-2.5, _world.BULB_HEIGHT, 1.0))
-	_check(_main._selected_target == &"bulb" and _action.item_count == 1,
-			"direct bulb selection offers only the bulb order")
-	_click(_confirm)
-	await _select_floor(Vector3(0.50, 0, 0))
+	var before := root.get_camera_3d().transform
+	_order(&"ring")
+	_order(&"pop_bulb")
+	_check(_main._selected_room == &"study" and root.get_camera_3d().transform == before
+			and _hud.get_node("Footer/Room").text == "Mic · Study" and _main._clock.current_tick() == 0,
+			"remote controls preserve the camera, selection, paused clock and listening focus")
 	_click(_pause)
 	_main._process(STEP)
 	var caption: Label = _main.get_node("HouseHUD/Caption")
@@ -370,12 +360,8 @@ func _pose(id: StringName) -> StringName:
 	return _marker(id).get_node("PickBody/Figure").pose
 
 
-func _pick(options: OptionButton, action: StringName) -> void:
-	for index in options.item_count:
-		if options.get_item_metadata(index) == action:
-			options.get_popup().index_pressed.emit(index)
-			return
-	_check(false, "the requested action is offered")
+func _order(action: StringName) -> void:
+	_check(Controls.issue_order(_hud, PARLOR, action), "available Parlor order: " + action)
 
 
 func _select_floor(world_position: Vector3) -> void:

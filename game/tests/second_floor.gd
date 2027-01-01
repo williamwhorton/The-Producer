@@ -69,12 +69,12 @@ func _test_live_scene(main: Main) -> Array:
 	var details: Label = hud.get_node("Interventions/Devices")
 	var floor_menu: OptionButton = hud.get_node("Floor")
 	await _screenshot("ground")
-	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
+	await _click(camera.unproject_position(Vector3(1.50, 0, 0)))
 	_check(mic.text == "Mic · Study", "the ground view can pick Study below the upper room")
 	_choose_floor(floor_menu, House.UPPER)
-	_check(mic.text == "Mic · Study" and not context.visible
+	_check(mic.text == "Mic · Study" and context.visible
 			and not world.get_node("Floor0").visible and world.get_node("Floor1").visible,
-			"floor navigation hides ground and dismisses context without retuning")
+			"floor navigation hides ground and retains context without retuning")
 	await _screenshot("upper-offscreen-mic")
 	await _click(camera.unproject_position(READING_FLOOR))
 	_check(mic.text == "Mic · Reading Room" and context.visible and details.text.is_empty()
@@ -83,7 +83,7 @@ func _test_live_scene(main: Main) -> Array:
 			"upper room floor can be selected over the hidden ground floor")
 	await _click(Vector2(10, 10))
 	await _click(camera.unproject_position(Vector3(3.5, 3.76, 3)))
-	_check(mic.text == "Mic · Reading Room" and details.text == "Reading chair",
+	_check(mic.text == "Mic · Reading Room" and main._selected_target == &"reading_chair",
 			"upstairs chair is selectable")
 	await _screenshot("upper-chair")
 	var key := InputEventKey.new()
@@ -98,9 +98,9 @@ func _test_live_scene(main: Main) -> Array:
 	key.pressed = false
 	root.push_input(key)
 	_choose_floor(floor_menu, House.GROUND)
-	_check(mic.text == "Mic · Reading Room" and not context.visible,
+	_check(mic.text == "Mic · Reading Room" and context.visible,
 			"returning downstairs keeps the microphone upstairs")
-	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
+	await _click(camera.unproject_position(Vector3(1.50, 0, 0)))
 	_choose_floor(floor_menu, House.UPPER)
 
 	var frames := []
@@ -198,11 +198,16 @@ func _test_offscreen_order(main: Main, camera: Camera3D, menu: OptionButton, mic
 	main._set_paused(true)
 	_choose_floor(menu, House.GROUND)
 	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
-	main._confirm_action(&"pop_bulb")
 	_choose_floor(menu, House.UPPER)
-	_check(mic.text == "Mic · Parlor" and main._pending_orders.size() == 1,
-			"switching floors preserves the mic and queued intervention")
+	_check(mic.text == "Mic · Parlor", "switching floors preserves the mic")
 	await _click(camera.unproject_position(READING_FLOOR))
+	var before := camera.transform
+	var controls := preload("res://tests/fixtures/gameplay_controls.gd")
+	var bulb := controls.intervention(main.get_node("HouseHUD"), &"parlor", &"bulb")
+	await _click(bulb.get_global_rect().get_center())
+	_check(main._pending_orders.size() == 1 and mic.text == "Mic · Reading Room"
+			and camera.transform == before and world._displayed_floor == House.UPPER,
+			"activating the downstairs bulb leaves the upstairs view, context and mic intact")
 	main._set_paused(false)
 	main._process(STEP)
 	_check(mic.text == "Mic · Reading Room" and main._pending_orders.is_empty()
@@ -293,9 +298,10 @@ func _choose_floor(menu: OptionButton, floor: int) -> void:
 func _click(position: Vector2) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.pressed = true
 	event.position = position
-	root.push_input(event, true)
+	for pressed in [true, false]:
+		event.pressed = pressed
+		root.push_input(event, true)
 	await physics_frame
 	await physics_frame
 

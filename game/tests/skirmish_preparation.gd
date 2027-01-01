@@ -4,6 +4,7 @@ extends SceneTree
 const Main = preload("res://main.gd")
 const House = preload("res://simulation/house_layout.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
+const Controls = preload("res://tests/fixtures/gameplay_controls.gd")
 const PARLOR := &"parlor"
 const STUDY := &"study"
 const PARLOR_FLOOR := Vector3(-0.55, 0, 1.4)
@@ -19,7 +20,6 @@ const STEP := Main.TICK_USEC / 1_000_000.0
 var _main: Main
 var _hud: CanvasLayer
 var _world: Node3D
-var _action: OptionButton
 var _caption: Label
 var _failures := 0
 var _cast_size := 4 if "--rowan-house-four" in OS.get_cmdline_user_args() else 2
@@ -52,7 +52,6 @@ func _load_skirmish() -> void:
 	_main._scenario_seed = 21
 	_hud = _main.get_node("HouseHUD")
 	_world = _main.get_node("Dollhouse")
-	_action = _hud.get_node("Interventions/Action")
 	_caption = _hud.get_node("Caption")
 	await physics_frame
 	await process_frame
@@ -71,13 +70,13 @@ func _check_phone_loadout() -> void:
 	_check(dossiers.get_popup().item_count == _cast_size, "all authored dossiers are offered before arrival")
 	dossiers.get_popup().index_pressed.emit(0)
 	await process_frame
-	_check(card.visible and card.get_node("Card/Name").text == "Mara Ellis"
-			and "Bookshop clerk" in card.get_node("Card/Biography").text,
+	_check(card.visible and card.get_node("Scroll/Card/Name").text == "Mara Ellis"
+			and "Bookshop clerk" in card.get_node("Scroll/Card/Biography").text,
 			"the same authored research card opens during setup")
 	await _screenshot("dossier")
-	await _click_control("DossierPanel/Card/Close")
+	await _click_control("DossierPanel/Scroll/Card/Close")
 	await _pick_world(Vector3(-1.5, 0, -4))
-	_check(not _action.visible, "a room pick offers no installation shortcut")
+	_check(_main._targeted_preparation == &"", "a room pick offers no installation shortcut")
 	_main._confirm_action(&"phone")
 	_check(not _main._preparations.set_prepared(&"phone", STUDY, true)
 			and not _main._preparations.set_prepared(&"floorboards", &"outdoors", true)
@@ -85,23 +84,25 @@ func _check_phone_loadout() -> void:
 			"invalid placements cannot create a second phone or an off-house board")
 
 	_choose_preparation(&"phone")
-	await _pick_world(PARLOR_PHONE)
+	await _drop(PARLOR_PHONE)
 	_check(_main._preparations.is_prepared(&"phone", PARLOR), "targeting the real phone prepares it")
 	_choose_preparation(&"thermostat")
-	await _pick_world(PARLOR_THERMOSTAT)
+	await _drop(PARLOR_THERMOSTAT)
 	_check(_main._preparations.is_prepared(&"thermostat", PARLOR), "targeting the wall control prepares it")
 	_choose_preparation(&"bulb")
-	await _pick_world(PARLOR_FLOOR)
-	_check(_main._targeted_preparation == &"bulb" and not _main._preparations.is_prepared(&"bulb", PARLOR),
-			"the armed preparation rejects an ordinary floor pick")
-	await _pick_world(PARLOR_PHONE)
-	_check(_main._targeted_preparation == &"bulb" and not _main._preparations.is_prepared(&"bulb", PARLOR),
-			"another fixture cannot be targeted as a bulb")
-	await _pick_world(PARLOR_BULB)
-	_check(_main._targeted_preparation == &"" and _main._preparations.is_prepared(&"bulb", PARLOR),
-			"only a click on the eligible fixture prepares it")
+	await _drop(PARLOR_FLOOR)
+	_check(_main._targeted_preparation == &"" and not _main._preparations.is_prepared(&"bulb", PARLOR),
+			"the preparation rejects an ordinary floor drop")
 	_choose_preparation(&"bulb")
-	await _pick_world(PARLOR_BULB)
+	await _drop(PARLOR_PHONE)
+	_check(_main._targeted_preparation == &"" and not _main._preparations.is_prepared(&"bulb", PARLOR),
+			"another fixture cannot receive a bulb")
+	_choose_preparation(&"bulb")
+	await _drop(PARLOR_BULB)
+	_check(_main._targeted_preparation == &"" and _main._preparations.is_prepared(&"bulb", PARLOR),
+			"only a drop on the eligible fixture prepares it")
+	_choose_preparation(&"bulb")
+	await _drop(PARLOR_BULB)
 	_check(not _main._preparations.is_prepared(&"bulb", PARLOR), "target the same fixture to remove its preparation")
 	_main._process(STEP * 120)
 	_check(_main._runtime == null and _main._clock == null and _world._contestant_markers.is_empty()
@@ -111,8 +112,9 @@ func _check_phone_loadout() -> void:
 
 	await _start()
 	await _pick_world(PARLOR_FLOOR)
-	_check(_actions() == [&"hot", &"cold", &"comfortable", &"ring"],
-			"only the installed phone and configured thermostat are available")
+	var actions := _actions()
+	_check(actions.size() == 4 and [&"cold", &"comfortable", &"hot", &"ring"].all(actions.has),
+			"only the installed phone and configured thermostat are available: %s" % [actions])
 	await _apply(&"ring")
 	_main._process(STEP)
 	_check(_world.get_node("RingCue").visible and _caption.text == "Ring"
@@ -124,10 +126,10 @@ func _check_phone_loadout() -> void:
 
 func _check_bulb_loadout() -> void:
 	_choose_preparation(&"floorboards")
-	await _pick_world(PARLOR_BOARD)
+	await _drop(PARLOR_BOARD)
 	_choose_preparation(&"bulb")
 	await _screenshot("bulb-targeting")
-	await _pick_world(STUDY_BULB)
+	await _drop(STUDY_BULB)
 	await _screenshot("bulb-setup")
 	await _start()
 	await _pick_world(PARLOR_FLOOR)
@@ -178,23 +180,25 @@ func _check_whole_house() -> void:
 			House.STAIR_CREAK_PROGRESS)
 	_choose_preparation(&"floorboards")
 	await _screenshot("stair-target")
-	await _pick_world(tread_position)
+	await _drop(tread_position)
 	_check(_main._preparations.is_prepared_at(&"floorboards", House.STAIR_CREAK_CELL)
 			and not House.is_walkable(House.STAIR_CREAK_CELL), "a real tread, separate from route cells, is prepared")
 	_choose_preparation(&"bulb")
-	await _pick_world(_world._bulb_position(dining_light))
+	await _drop(_world._bulb_position(dining_light))
 	_choose_preparation(&"bulb")
 	_main._show_floor(1)
 	await _screenshot("upper-targets")
-	await _pick_world(_world._bulb_position(lamp))
+	await _drop(_world._bulb_position(lamp))
 	_choose_preparation(&"thermostat")
-	await _pick_world(_world._cell_center(thermostat) + Vector3(-0.36, 1.32, 0))
+	await _drop(_world._cell_center(thermostat) + Vector3(-0.36, 1.32, 0))
 	_choose_preparation(&"phone")
-	await _pick_world(_world._cell_center(landing))
-	_check(_main._targeted_preparation == &"phone"
+	await _drop(_world._cell_center(landing))
+	_check(_main._targeted_preparation == &""
 			and not _main._preparations.runtime_setup().has("telephone"),
 			"an upstairs landing cannot become a second phone location")
+	_choose_preparation(&"phone")
 	_main._cancel_spatial_selection()
+	await _drop(_world._cell_center(landing))
 	_check(_main._targeted_preparation == &"", "cancel clears targeting without installing anything")
 	var setup := _main._preparations.runtime_setup()
 	_check(setup.bulb_cells == [dining_light, lamp] and setup.thermostat_rooms == [&"landing"],
@@ -304,51 +308,29 @@ func _remembered(actor: Dictionary, cue: Runtime.Cue, cell: Vector3i) -> bool:
 
 
 func _drag_doll(position: Vector3) -> void:
-	var button: Button = _hud.get_node("NightlyPreparation/Content/Doll")
-	var press := InputEventMouseButton.new()
-	press.button_index = MOUSE_BUTTON_LEFT
-	press.pressed = true
-	press.position = button.get_global_rect().get_center()
-	root.push_input(press, true)
-	var point := _world.screen_anchor(position) as Vector2
-	var motion := InputEventMouseMotion.new()
-	motion.position = point
-	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	root.push_input(motion, true)
-	await physics_frame
-	await physics_frame
-	var release := InputEventMouseButton.new()
-	release.button_index = MOUSE_BUTTON_LEFT
-	release.position = point
-	root.push_input(release, true)
-	await physics_frame
-	await physics_frame
-	await process_frame
+	Controls.begin_drag(_hud, &"doll")
+	await _drop(position)
 
 
 func _actions() -> Array[StringName]:
 	var actions: Array[StringName] = []
-	if _action.visible:
-		for index in _action.item_count:
-			actions.append(_action.get_item_metadata(index))
+	for entry: Dictionary in _main._equipment_entries():
+		if entry.room == _main._selected_room and entry.enabled:
+			actions.append_array(entry.actions.keys())
 	return actions
 
 
 func _choose_preparation(effect: StringName) -> void:
-	var gear: PopupMenu = _hud.get_node("PreparationControls/Fixtures").get_popup()
-	for index in gear.item_count:
-		if gear.get_item_metadata(index) == effect:
-			gear.index_pressed.emit(index)
-			return
-	_check(false, "requested preparation is offered: " + effect)
+	Controls.begin_drag(_hud, effect)
 
 
 func _apply(action: StringName) -> void:
-	var index := _actions().find(action)
-	_check(index >= 0, "requested action is offered: " + action)
-	if index >= 0:
-		_action.get_popup().index_pressed.emit(index)
-		await _click_control("Interventions/Confirm")
+	_check(Controls.issue_order(_hud, _main._selected_room, action), "requested action is offered: " + action)
+	await process_frame
+
+
+func _drop(position: Vector3) -> void:
+	await Controls.drop(_hud, _world.screen_anchor(position))
 
 
 func _pick_world(position: Vector3) -> void:
@@ -374,13 +356,13 @@ func _click(position: Vector2) -> void:
 func _screenshot(label: String) -> void:
 	if "--screenshots" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
 		return
-	# Manual stepping freezes _process; refresh the anchor after layout settles.
+	# Wait for drag highlights and container layout before capturing.
 	await physics_frame
 	await physics_frame
 	await process_frame
 	_main._process(0.0)
 	RenderingServer.force_draw(false)
-	var path := "res://.godot/issue-253-%d-%s.png" % [_cast_size, label]
+	var path := "res://.godot/issue-257-%d-%s.png" % [_cast_size, label]
 	_check(root.get_texture().get_image().save_png(path) == OK, "saved screenshot " + path)
 
 

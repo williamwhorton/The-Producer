@@ -75,11 +75,11 @@ func _briefing() -> void:
 	for index in menu.item_count:
 		menu.index_pressed.emit(index)
 		_check(menu.get_item_text(index) == _names[index] and
-				_hud.get_node("DossierPanel/Card/Name").text == _names[index] and
-				"Joined" in _hud.get_node("DossierPanel/Card/Biography").text,
+				_hud.get_node("DossierPanel/Scroll/Card/Name").text == _names[index] and
+				"Joined" in _hud.get_node("DossierPanel/Scroll/Card/Biography").text,
 				"authored dossier for " + _names[index])
 		await _screenshot("dossier-%d" % index)
-		_press("DossierPanel/Card/Close")
+		_press("DossierPanel/Scroll/Card/Close")
 	var starts := {}
 	for participant: Dictionary in _main._scenario.cast.values():
 		var cell: Vector3i = participant.start_cell
@@ -110,8 +110,8 @@ func _quiet() -> void:
 			await _screenshot("upstairs")
 	_main._show_floor(0)
 	if _four:
-		_check(_main._selected_room == UPSTAIRS and _hud.get_node("Footer/Room").text == "Mic · Reading Room",
-				"changing the visible floor does not change microphone focus")
+		_check(_main._selected_room == &"" and _hud.get_node("Footer/Room").text == "Mic off",
+				"inspecting upstairs participants and changing floors leave the microphone off")
 	_hud.get_node("TimeControls/Pause").button_pressed = false
 	var previous := _cells()
 	var occupations := {}
@@ -443,6 +443,7 @@ func _state() -> Dictionary:
 
 
 func _pick_person(id: StringName) -> void:
+	var focus := _main._selected_room
 	_main._dismiss_context()
 	await physics_frame
 	await physics_frame
@@ -458,14 +459,14 @@ func _pick_person(id: StringName) -> void:
 		root.push_input(event, true)
 	await physics_frame
 	await physics_frame
-	_check(_main._selected_contestant == id and _main._selected_room == House.room_at(marker.get_meta(&"cell")),
-			"visible target selects %s at %s (picked %s in %s)" % [
+	_check(_main._selected_contestant == id and _main._selected_room == focus,
+			"visible target selects %s at %s without retuning (picked %s with focus %s)" % [
 				id, marker.get_meta(&"cell"), _main._selected_contestant, _main._selected_room])
 	_press("Interventions/Dossier")
 	_check(_hud.get_node("DossierPanel").visible and
-			_hud.get_node("DossierPanel/Card/Name").text == _main._dossiers[id].name,
+			_hud.get_node("DossierPanel/Scroll/Card/Name").text == _main._dossiers[id].name,
 			"contextual dossier matches the selected participant: " + id)
-	_press("DossierPanel/Card/Close")
+	_press("DossierPanel/Scroll/Card/Close")
 
 
 func _press(path: NodePath) -> void:

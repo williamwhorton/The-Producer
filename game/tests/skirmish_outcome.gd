@@ -4,11 +4,13 @@ extends SceneTree
 const Main = preload("res://main.gd")
 const Runtime = preload("res://simulation/contestant_runtime.gd")
 const PreviewFixture = preload("res://tests/fixtures/preview_preparations.gd")
+const Controls = preload("res://tests/fixtures/gameplay_controls.gd")
 const STEP := Main.TICK_USEC / 1_000_000.0
 const VICTORY_TICK := 34
 const BRIEFING := "Briefing/Center/Card/Content/"
 const NIGHTLY := "RoundCheckpoint/Center/Card/Content/"
 const PREP := "NightlyPreparation/Content/"
+const DOLL_ITEM := "Inventory/Items/doll"
 # Exposed floor, clear of the Study participant's starting silhouette.
 const FLOOR_POINTS := {&"parlor": Vector3(-0.55, 0, 1.4), &"study": Vector3(0.50, 0, 1.0)}
 
@@ -62,7 +64,7 @@ func _run() -> void:
 	await _click_control("PreparationControls/Start")
 	_main._process(STEP)
 	await _click_control(NIGHTLY + "Continue")
-	_check(_hud.get_node(PREP + "Doll").visible and _main._runtime.can_stage_doll(),
+	_check(_hud.get_node(DOLL_ITEM).visible and _main._runtime.can_stage_doll(),
 			"the first night of a new skirmish offers the doll again")
 	if _failures == 0:
 		print("PASS: authored briefing and dossiers; seed 21 wins at tick 34 with five orders, remains active at tick 80 without equipment; aftermath, abandonment and clean restart")
@@ -107,11 +109,11 @@ func _check_briefing() -> void:
 		_check(popup.visible, "participant dossier menu opens")
 		await _click(Vector2(popup.position) + Vector2(popup.size.x * 0.5, popup.size.y * (index + 0.5) / 2))
 		_check(_hud.get_node("DossierPanel").visible
-				and _hud.get_node("DossierPanel/Card/Name").text == ["Mara Ellis", "Daniel Shaw"][index]
-				and "Joined" in _hud.get_node("DossierPanel/Card/Biography").text,
+				and _hud.get_node("DossierPanel/Scroll/Card/Name").text == ["Mara Ellis", "Daniel Shaw"][index]
+				and "Joined" in _hud.get_node("DossierPanel/Scroll/Card/Biography").text,
 				"study participants have authored names and reasons for joining")
 		await _screenshot("dossier-%d" % index, 49)
-		await _click_control("DossierPanel/Card/Close")
+		await _click_control("DossierPanel/Scroll/Card/Close")
 	_check(_main._runtime == null and _main._clock == null, "briefing and dossier inspection never start time")
 
 
@@ -123,11 +125,9 @@ func _enter_preparation() -> void:
 
 func _prepare_and_start(queue_capture := "two-orders", quick_outcome := true) -> void:
 	await _enter_preparation()
-	var fixtures: PopupMenu = _hud.get_node("PreparationControls/Fixtures").get_popup()
 	var world := _main.get_node("Dollhouse")
 	for room: StringName in FLOOR_POINTS:
-		for index in fixtures.item_count:
-			var effect: StringName = fixtures.get_item_metadata(index)
+		for effect: StringName in Main.SkirmishPreparations.SITES:
 			var cell: Variant = Main.SkirmishPreparations.site_in_room(effect, room)
 			if cell == null:
 				continue
@@ -141,8 +141,8 @@ func _prepare_and_start(queue_capture := "two-orders", quick_outcome := true) ->
 					point += Vector3(Main.House.THERMOSTAT_WALLS[cell] * 0.36, 1.32, 0)
 				&"phone":
 					point += Main.House.PHONE_OFFSET + Vector3.UP * 0.57
-			fixtures.index_pressed.emit(index)
-			await _click(world.screen_anchor(point))
+			Controls.begin_drag(_hud, effect)
+			await Controls.drop(_hud, world.screen_anchor(point))
 	await _click_control("PreparationControls/StartPaused")
 	if not _main._runtime:
 		_check(false, "Start paused did not create the runtime")
@@ -163,22 +163,22 @@ func _prepare_and_start(queue_capture := "two-orders", quick_outcome := true) ->
 	var orders: Button = _hud.get_node("TimeControls/Orders")
 	var pending: OptionButton = _hud.get_node("OrdersPanel/List/Pending")
 	_check(orders.text == "Orders (1)" and pending.item_count == 1
-			and pending.get_item_text(0) == "Parlor: Set hot",
-			"the first confirmation queues the thermostat order")
+			and pending.get_item_text(0) == "Ground / Parlor: Temperature: Hot",
+			"choosing Hot queues the thermostat order")
 	await _pick_room(&"study")
 	await _choose_action(&"hot")
 	_check(orders.text == "Orders (2)" and pending.item_count == 2
-			and pending.get_item_text(0) == "Parlor: Set hot"
-			and pending.get_item_text(1) == "Study: Set hot"
+			and pending.get_item_text(0) == "Ground / Parlor: Temperature: Hot"
+			and pending.get_item_text(1) == "Ground / Study: Temperature: Hot"
 			and pending.get_item_id(0) != pending.get_item_id(1),
-			"the second confirmation visibly adds a separate order")
+			"the second setting visibly adds a separate order")
 	await _screenshot(queue_capture)
 	await _pick_room(&"parlor")
 	await _choose_action(&"ring")
 	await _choose_action(&"pop_bulb")
-	_check(orders.text == "Orders (4)" and pending.get_item_text(2) == "Parlor: Ring phone"
-			and pending.get_item_text(3) == "Parlor: Pop bulb",
-			"changing the dropdown selection also adds orders without reselecting the room")
+	_check(orders.text == "Orders (4)" and pending.get_item_text(2) == "Ground / Parlor: Ring phone"
+			and pending.get_item_text(3) == "Ground / Parlor: Pop bulb",
+			"dedicated controls add orders without reselecting the room")
 	await _pick_room(&"study")
 	await _choose_action(&"pop_bulb")
 	_main._process(STEP * 50)
@@ -207,7 +207,7 @@ func _advance_to_victory(check_pending_on_crossing: bool, final_tick := VICTORY_
 					and _main._runtime.thermostat_setting(&"study") == Runtime.Temperature.HOT
 					and _main._runtime.bulb_status(&"parlor") == Runtime.Bulb.SPENT
 					and _main._runtime.bulb_status(&"study") == Runtime.Bulb.SPENT
-					and not _hud.get_node("TimeControls/Orders").visible,
+					and _hud.get_node("TimeControls/Orders").text == "Orders (0)",
 					"the queued thermostat and bulb effects execute on the first resumed tick")
 		if tick == 10:
 			_check(_main._runtime._emergence._can_manifest()
@@ -236,17 +236,16 @@ func _check_aftermath() -> void:
 			and not _hud.get_node("RoundCheckpoint").visible
 			and not _hud.get_node("TimeControls/Abandon").visible
 			and _hud.get_node("TimeControls/Results").visible
-			and "VICTORY" in _hud.get_node("Heading/Subtitle").text,
+			and "HAUNTING ESTABLISHED" in _hud.get_node("Heading/Subtitle").text,
 			"victory supersedes even an open abandon confirmation")
 	await _pick_room(&"study")
 	_main._confirm_action(&"cold")
-	_check(not _hud.get_node("Interventions/Action").visible
-			and not _hud.get_node("Interventions/Confirm").visible
+	_check(_main._equipment_entries().all(func(entry: Dictionary) -> bool: return not entry.enabled)
 			and _main._pending_orders.is_empty()
 			and _main._runtime.queue_temperature(&"study", Runtime.Temperature.COLD) == 0
 			and _main._runtime.queue_bulb_pop(&"study") == 0
 			and _main._runtime.queue_telephone_ring() == 0,
-			"aftermath removes order controls and rejects commands at the queue boundary")
+			"aftermath disables order controls and rejects commands at the queue boundary")
 	var runtime := _main._runtime
 	var attended := runtime.attended_speech_history()
 	_check(runtime.bulb_status(&"study") == Runtime.Bulb.SPENT
@@ -304,7 +303,7 @@ func _check_victory_during_preparation_hour() -> void:
 	_check(_main._clock.current_tick() == 12 and _hud.get_node("RoundCheckpoint").visible,
 			"the established victory route can reach the checkpoint before winning")
 	await _click_control(NIGHTLY + "Continue")
-	var doll: Button = _hud.get_node(PREP + "Doll")
+	var doll: Button = _hud.get_node(DOLL_ITEM)
 	_mouse_button(doll.get_global_rect().get_center(), true)
 	var tabletop := root.get_camera_3d().unproject_position(Vector3(-2.72, 0.445, -0.75))
 	var motion := InputEventMouseMotion.new()
@@ -320,7 +319,7 @@ func _check_victory_during_preparation_hour() -> void:
 	_main._process(STEP * 6.25)
 	_check(_victory_ticks == [VICTORY_TICK] and _main._runtime.outcome() == Runtime.Outcome.VICTORY
 			and _main._preparation_end_second == 0
-			and "VICTORY" in _hud.get_node("Heading/Subtitle").text
+			and "HAUNTING ESTABLISHED" in _hud.get_node("Heading/Subtitle").text
 			and _hud.get_node("TimeControls/Results").visible
 			and not _hud.get_node("RoundCheckpoint").visible,
 			"actual residency ends preparation immediately, before the one-hour window expires")
@@ -387,22 +386,8 @@ func _new_skirmish() -> void:
 
 
 func _choose_action(action: StringName) -> void:
-	var choices: OptionButton = _hud.get_node("Interventions/Action")
-	for index in choices.item_count:
-		if choices.get_item_metadata(index) == action:
-			await _click_control("Interventions/Action")
-			var popup := choices.get_popup()
-			if not _check(popup.visible, "dropdown opens for " + action):
-				return
-			# The default popup has equally sized text rows and no separators.
-			var offset := Vector2(popup.size.x / 2.0,
-					popup.size.y * (index + 0.5) / choices.item_count)
-			await _click(Vector2(popup.position) + offset)
-			if _check(not popup.visible and choices.get_selected_metadata() == action,
-					"dropdown selects " + action):
-				await _click_control("Interventions/Confirm")
-			return
-	_check(false, "missing action: " + action)
+	_check(Controls.issue_order(_hud, _main._selected_room, action), "available order: " + action)
+	await process_frame
 
 
 func _pick_room(room: StringName) -> void:

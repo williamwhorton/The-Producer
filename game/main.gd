@@ -15,7 +15,11 @@ const FAST_RATE: int = ScenarioLoader.DEFAULT_TIMING.fast_multiplier
 const VERY_FAST_RATE: int = ScenarioLoader.DEFAULT_TIMING.very_fast_multiplier
 const SEED_ARGUMENT := "--scenario-seed="
 const FOUR_PARTICIPANT_FIXTURE := "res://scenarios/rowan_house_four.json"
-const HOUSE_TARGET_NAMES := {&"stairs": "Stair landing", &"reading_chair": "Reading chair"}
+const REMOTE_ACTIONS := {
+	&"phone": {&"ring": "Ring phone"},
+	&"bulb": {&"pop_bulb": "Pop bulb"},
+	&"thermostat": {&"hot": "Hot", &"cold": "Cold", &"comfortable": "Normal"},
+}
 const SETPOINTS := {
 	&"hot": ContestantRuntime.Temperature.HOT,
 	&"cold": ContestantRuntime.Temperature.COLD,
@@ -37,11 +41,9 @@ var _participant_names: Dictionary[StringName, String] = {}
 var _selected_room: StringName = &""
 var _selected_target: StringName = &"room"
 var _selected_contestant: StringName
-var _target_anchor := Vector3.ZERO
 var _context_open := false
-var _offered_actions: Dictionary[StringName, String] = {}
-var _shown_bulb_status := ContestantRuntime.Bulb.UNPREPARED
 var _pending_orders: Dictionary[int, String] = {}
+var _pending_devices: Dictionary[int, String] = {}
 var _paused := false
 var _showing_results := false
 var _next_checkpoint_second: int
@@ -51,6 +53,7 @@ var _nightly_preparation_open := false
 var _preparation_end_second := 0
 var _doll_proposal: Dictionary = {}
 var _targeted_preparation: StringName
+var _staged_room: StringName
 
 
 func _ready() -> void:
@@ -94,11 +97,13 @@ func _ready() -> void:
 	$HouseHUD.floor_changed.connect(_show_floor)
 	$HouseHUD.overview_requested.connect($Dollhouse.reset_overview)
 	$HouseHUD.view_rotated.connect($Dollhouse.rotate_view)
-	$HouseHUD.action_confirmed.connect(_confirm_action)
+	$HouseHUD.view_zoomed.connect($Dollhouse._zoom)
+	$HouseHUD.dock_changed.connect($Dollhouse.set_dock_width)
+	$HouseHUD.order_requested.connect(func(room: StringName, action: StringName) -> void:
+		_confirm_action(action, room))
 	$HouseHUD.dossier_requested.connect(_open_dossier)
 	$HouseHUD.order_cancelled.connect(_cancel_order)
 	$HouseHUD.history_opened.connect(_show_history)
-	$HouseHUD.drawer_opened.connect(_dismiss_context)
 	$HouseHUD.setup_dossier_requested.connect(_show_setup_dossier)
 	$HouseHUD.skirmish_started.connect(_start_skirmish)
 	$HouseHUD.abandon_confirmed.connect(_abandon_skirmish)
@@ -107,8 +112,7 @@ func _ready() -> void:
 	$HouseHUD.main_menu_requested.connect(_return_to_main_menu)
 	$HouseHUD.nightly_preparation_requested.connect(_open_nightly_preparation)
 	$HouseHUD.nightly_preparation_confirmed.connect(_confirm_nightly_preparation)
-	$HouseHUD.fixture_preparation_requested.connect(_set_fixture_targeting)
-	$HouseHUD.portable_drag_requested.connect(_begin_doll_drag)
+	$HouseHUD.preparation_drag_requested.connect(_begin_preparation_drag)
 	$HouseHUD.portable_cancel_requested.connect(_clear_doll_proposal)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
@@ -156,14 +160,13 @@ func _start_skirmish(start_paused := false) -> void:
 	$HouseHUD.show_live_controls()
 	$HouseHUD.set_paused(start_paused)
 	_show_camera_snapshot()
+	_refresh_equipment()
 
 
 func _process(delta: float) -> void:
 	if _showing_results or _checkpoint_open:
 		return
 	if _runtime == null:
-		if _context_open:
-			$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
 		return
 	var previous_tick := _clock.current_tick()
 	var elapsed := roundi(delta * 1_000_000.0)
@@ -181,10 +184,10 @@ func _process(delta: float) -> void:
 		if not _pending_orders.is_empty():
 			# The scheduler has attempted every confirmed order on the first tick.
 			_pending_orders.clear()
+			_pending_devices.clear()
 			$HouseHUD.show_pending(_pending_orders)
-			_show_target()
-		elif _runtime.bulb_status(_selected_room) != _shown_bulb_status:
-			_show_target()
+		_refresh_equipment()
+		_show_target()
 	else:
 		$Dollhouse.update_participant_motion(_clock.tick_progress())
 	var live_delta := 0.0 if _paused else delta
@@ -199,8 +202,9 @@ func _process(delta: float) -> void:
 		return event.kind == &"speech"):
 		_show_history()
 	$Dollhouse.update_bulb_flash(live_delta, flashes)
-	if _context_open:
-		$HouseHUD.place_target($Dollhouse.screen_anchor(_target_anchor))
+	if _selected_contestant != &"" and sounds.any(func(event: Dictionary) -> bool:
+		return event.kind == &"speech"):
+		_show_target()
 	# Resolve the entire boundary tick first: victory takes precedence over the
 	# round view, and orders and observations are handled as on any live tick.
 	if reached_boundary and _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE:
@@ -220,6 +224,7 @@ func _show_calendar_boundary(second: int) -> void:
 func _open_checkpoint() -> void:
 	$HouseHUD.set_paused(true)
 	_checkpoint_open = true
+	_refresh_equipment()
 	_dismiss_context()
 	$Dollhouse.process_mode = Node.PROCESS_MODE_DISABLED
 	_show_calendar_boundary(_next_checkpoint_second)
@@ -235,7 +240,6 @@ func _close_checkpoint() -> void:
 	_nightly_preparation_open = false
 	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
 	$Dollhouse.context_selection_enabled = true
-	$Dollhouse.set_nightly_view(false)
 	$HouseHUD.hide_round_end()
 
 
@@ -245,7 +249,6 @@ func _open_nightly_preparation() -> void:
 	_nightly_preparation_open = true
 	$Dollhouse.process_mode = Node.PROCESS_MODE_INHERIT
 	$Dollhouse.context_selection_enabled = false
-	$Dollhouse.set_nightly_view(true)
 	var doll_for: StringName = _scenario.nightly_doll_for
 	$HouseHUD.show_nightly_preparation(_calendar.label_at_second(_preparation_end_second),
 			_runtime.can_stage_doll(), _participant_names.get(doll_for, ""))
@@ -259,6 +262,7 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 			if not _runtime.stage_doll(_doll_proposal):
 				return
 			$Dollhouse.show_staged_doll(_doll_proposal)
+			_staged_room = House.room_at(_doll_proposal.cell)
 		&"skip":
 			pass
 		_:
@@ -266,11 +270,15 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 	_close_checkpoint()
 	$HouseHUD.start_nightly_window(choice == &"doll")
 	$HouseHUD.set_paused(false)
+	_refresh_equipment()
 
 
-func _begin_doll_drag(point: Vector2) -> void:
-	if _nightly_preparation_open and _runtime.can_stage_doll():
-		$Dollhouse.begin_portable_drag(point)
+func _begin_preparation_drag(effect: StringName, point: Vector2) -> void:
+	if _runtime == null and SkirmishPreparations.SITES.has(effect):
+		_set_fixture_targeting(effect)
+	elif effect != &"doll" or not _nightly_preparation_open or not _runtime.can_stage_doll():
+		return
+	$Dollhouse.begin_placement_drag(point)
 
 
 func _propose_doll(placement: Dictionary) -> void:
@@ -307,8 +315,10 @@ func _enter_aftermath() -> void:
 	if _checkpoint_open:
 		_close_checkpoint()
 	_pending_orders.clear()
+	_pending_devices.clear()
 	$HouseHUD.show_pending(_pending_orders)
 	$HouseHUD.show_aftermath()
+	_refresh_equipment()
 	if _context_open:
 		_show_target()
 
@@ -327,6 +337,7 @@ func _show_results() -> void:
 	_showing_results = true
 	_set_paused(true)
 	_pending_orders.clear()
+	_pending_devices.clear()
 	$HouseHUD.show_pending(_pending_orders)
 	_dismiss_context()
 	$Dollhouse.clear_sound_cues()
@@ -350,9 +361,9 @@ func _return_to_main_menu() -> void:
 
 
 func _show_floor(floor: int) -> void:
-	_dismiss_context()
 	$Dollhouse.show_floor(floor)
 	$HouseHUD.select_floor(floor)
+	_show_target()
 
 
 func _sample_camera() -> void:
@@ -386,25 +397,24 @@ func _show_camera_snapshot(snapshot := {}) -> void:
 	})
 
 
-func _select_target(room_id: StringName, target: StringName, anchor: Vector3,
+func _select_target(room_id: StringName, target: StringName, _anchor: Vector3,
 		contestant_id: StringName = &"") -> void:
 	if _showing_results or _checkpoint_open:
 		return
-	if _runtime != null and room_id != _selected_room:
+	if contestant_id == &"" and _runtime != null and room_id != _selected_room:
 		_runtime.focus_room(room_id)
 		$Dollhouse.clear_sound_cues()
 		$HouseHUD.clear_captions()
-	_selected_room = room_id
+	if contestant_id == &"":
+		_selected_room = room_id
+		if _runtime != null:
+			$HouseHUD.show_focus(HousePreview.room_name(room_id))
 	_selected_target = target
 	_selected_contestant = contestant_id
-	_target_anchor = anchor
 	_context_open = true
-	$HouseHUD.close_drawers()
-	$HouseHUD.hide_dossier()
 	if _runtime != null:
-		$HouseHUD.show_focus(HousePreview.room_name(room_id))
+		$HouseHUD.reveal_context()
 	_show_target()
-	$HouseHUD.place_target($Dollhouse.screen_anchor(anchor))
 
 
 func _dismiss_context() -> void:
@@ -414,10 +424,14 @@ func _dismiss_context() -> void:
 
 func _cancel_spatial_selection() -> void:
 	if _targeted_preparation != &"":
-		_set_fixture_targeting(&"")
+		_set_fixture_targeting(&"", "Installation cancelled.")
 	elif _nightly_preparation_open:
 		if _runtime.can_stage_doll():
-			_clear_doll_proposal()
+			if $Dollhouse.is_placement_dragging():
+				$Dollhouse.cancel_portable_drag()
+				_propose_doll({})
+			else:
+				_clear_doll_proposal()
 	else:
 		_dismiss_context()
 
@@ -426,12 +440,12 @@ func _set_fixture_targeting(effect: StringName, feedback := "") -> void:
 	if _runtime != null:
 		return
 	_targeted_preparation = effect
-	_dismiss_context()
-	$Dollhouse.clear_room_selection()
+	if effect == &"":
+		$Dollhouse.cancel_portable_drag()
 	var sites: Array = SkirmishPreparations.SITES.get(effect, [])
 	$Dollhouse.target_fixture(effect, sites.filter(
-			func(cell: Vector3i) -> bool: return _preparations.is_prepared_at(effect, cell)))
-	$HouseHUD.show_fixture_targeting(SkirmishPreparations.NAMES.get(effect, ""), feedback)
+			func(cell: Vector3i) -> bool: return _preparations.is_prepared_at(effect, cell)), sites)
+	$HouseHUD.show_fixture_targeting(effect, feedback)
 
 
 func _prepare_targeted_site(cell: Variant) -> void:
@@ -441,28 +455,36 @@ func _prepare_targeted_site(cell: Variant) -> void:
 	var name: String = SkirmishPreparations.NAMES[effect]
 	var install: bool = cell is Vector3i and not _preparations.is_prepared_at(effect, cell)
 	if not cell is Vector3i or not _preparations.set_prepared_at(effect, cell, install):
-		$HouseHUD.show_fixture_targeting(name, "No eligible site there. Click a highlighted site or press Esc.")
+		_set_fixture_targeting(&"", "No eligible fixture there. Drag again to a highlighted site.")
 		return
 	var change := "Prepared" if install else "Removed"
 	var site := "Stair tread" if cell == House.STAIR_CREAK_CELL else HousePreview.room_name(House.room_at(cell))
 	_set_fixture_targeting(&"", "%s: %s · %s" % [change, name, site])
+	_refresh_equipment()
 
 
 func _close_target() -> void:
 	_context_open = false
+	_selected_contestant = &""
 	$HouseHUD.hide_target()
 
 
 func _open_dossier() -> void:
 	if _context_open and _selected_target == &"contestant" and _dossiers.has(_selected_contestant):
-		_close_target()
 		$HouseHUD.show_dossier(_dossiers[_selected_contestant])
 
 
 func _show_setup_dossier(id: StringName) -> void:
-	if _runtime == null and _dossiers.has(id):
-		_close_target()
+	if not _dossiers.has(id):
+		return
+	if _runtime == null:
 		$HouseHUD.show_dossier(_dossiers[id])
+	else:
+		_selected_contestant = id
+		_selected_target = &"contestant"
+		_context_open = true
+		$HouseHUD.reveal_context()
+		_show_target()
 
 
 func _show_history() -> void:
@@ -470,74 +492,120 @@ func _show_history() -> void:
 
 
 func _show_target() -> void:
-	if _runtime == null:
-		var no_actions: Dictionary[StringName, String] = {}
-		$HouseHUD.show_target(HousePreview.room_name(_selected_room),
-				"Choose Prepare fixture to target a site.", no_actions)
+	if _runtime == null or not _context_open:
 		return
-	var room_name := HousePreview.room_name(_selected_room)
-	_shown_bulb_status = _runtime.bulb_status(_selected_room)
-	var actions: Dictionary[StringName, String] = {}
-	var details: Array[String] = []
-	if _selected_target in [&"room", &"thermostat"]:
-		var setting := _runtime.thermostat_setting(_selected_room)
-		if setting != -1:
-			var thermostat := "Thermostat"
-			for action: StringName in SETPOINTS:
-				var name := String(action).capitalize()
-				actions[action] = "Set " + name.to_lower()
-				if SETPOINTS[action] == setting:
-					thermostat = "Thermostat: " + name
-			details.append(thermostat)
-	if _selected_target in [&"room", &"phone"]:
-		if _selected_room == _runtime.telephone_room():
-			details.append("Disconnected phone: ready")
-			actions[&"ring"] = "Ring disconnected phone"
-	if _selected_target in [&"room", &"bulb"]:
-		match _shown_bulb_status:
-			ContestantRuntime.Bulb.READY:
-				details.append("Prepared bulb: ready")
-				actions[&"pop_bulb"] = "Pop prepared bulb"
-			ContestantRuntime.Bulb.SPENT:
-				details.append("Bulb: spent")
-			ContestantRuntime.Bulb.REPLACED:
-				details.append("Bulb: replaced")
-	if _selected_target == &"contestant":
-		details.append("Participant camera")
-	elif HOUSE_TARGET_NAMES.has(_selected_target):
-		details.append(HOUSE_TARGET_NAMES[_selected_target])
-	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
-		actions.clear()
-	$HouseHUD.show_target(room_name, "\n".join(details), actions,
-			_selected_target == &"contestant" and _dossiers.has(_selected_contestant))
-	_offered_actions = actions
+	if _dossiers.has(_selected_contestant):
+		var card: Dictionary = _dossiers[_selected_contestant]
+		var recent: Array[String] = []
+		for record: Dictionary in _runtime.attended_speech_history():
+			for line: Dictionary in record.lines:
+				if line.get("speaker") == _selected_contestant:
+					recent.append("%s · %s" % [_calendar.label_at_tick(line.tick), $HouseHUD.speech_text(line)])
+		var summary := "%s · Age %d\nPre-study dossier" % [card.occupation, card.age]
+		$HouseHUD.show_target(card.name, summary, "RECENT ATTRIBUTED DIALOGUE\n\n" +
+				("\n\n".join(recent.slice(-3)) if not recent.is_empty() else "No captured lines."), true)
+		return
+	var details: PackedStringArray = []
+	for entry: Dictionary in _equipment_entries():
+		if entry.room == _selected_room:
+			details.append("%s: %s" % [entry.function, entry.state])
+	if _preparations.is_prepared(&"floorboards", _selected_room):
+		details.append("Prepared creaks · passive")
+	if _staged_room == _selected_room and _staged_room != &"":
+		details.append("Porcelain doll · staged")
+	var occupants: PackedStringArray = []
+	for entry: Dictionary in _camera_frame.get("contestants", []):
+		if entry.location.room_id == _selected_room and entry.location.cell.y == $Dollhouse.displayed_floor() \
+				and _participant_names.has(entry.contestant_id):
+			occupants.append(_participant_names[entry.contestant_id])
+	if not occupants.is_empty():
+		details.append("\nOn camera: " + ", ".join(occupants))
+	$HouseHUD.show_target(HousePreview.room_name(_selected_room), "\n".join(details), "")
 
 
-func _confirm_action(action: StringName) -> void:
-	if _runtime == null or _checkpoint_open or not _context_open or not _offered_actions.has(action):
+func _equipment_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for room: StringName in House.ROOMS:
+		for effect: StringName in REMOTE_ACTIONS:
+			if not _preparations.is_prepared(effect, room):
+				continue
+			var state := "installed"
+			var enabled := _runtime != null and not _checkpoint_open \
+					and _runtime.outcome() == ContestantRuntime.Outcome.ACTIVE
+			if _runtime != null:
+				match effect:
+					&"thermostat":
+						var setting: Variant = SETPOINTS.find_key(_runtime.thermostat_setting(room))
+						state = REMOTE_ACTIONS.thermostat.get(setting, "unavailable")
+						enabled = enabled and setting != null
+					&"phone":
+						state = "available" if _runtime.telephone_room() == room else "unavailable"
+						enabled = enabled and _runtime.telephone_room() == room
+					&"bulb":
+						var bulb := _runtime.bulb_status(room)
+						state = {ContestantRuntime.Bulb.READY: "available", ContestantRuntime.Bulb.SPENT: "spent",
+								ContestantRuntime.Bulb.REPLACED: "replaced"}.get(bulb, "unavailable")
+						enabled = enabled and bulb == ContestantRuntime.Bulb.READY
+			var key := _device_key(room, effect)
+			var count := _pending_devices.values().count(key)
+			if count > 0:
+				state += " · %d pending" % count
+			entries.append({"room": room, "site": _qualified_room(room), "effect": effect,
+					"function": {&"thermostat": "Temperature", &"phone": "Ring phone", &"bulb": "Pop bulb"}[effect],
+					"state": state, "actions": REMOTE_ACTIONS[effect], "enabled": enabled})
+	return entries
+
+
+func _qualified_room(room: StringName) -> String:
+	var floor: String = "Ground" if House.ROOMS[room].floor == 0 else "Upper"
+	return "%s / %s" % [floor, HousePreview.room_name(room)]
+
+
+func _device_key(room: StringName, effect: StringName) -> String:
+	return "%s/%s" % [room, effect]
+
+
+func _refresh_equipment() -> void:
+	$HouseHUD.show_equipment(_equipment_entries())
+
+
+func _confirm_action(action: StringName, room: StringName = &"") -> void:
+	if room == &"":
+		room = _selected_room
+	if _runtime == null or _checkpoint_open or not House.ROOMS.has(room):
 		return
 	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
 		return
-	var room_name := HousePreview.room_name(_selected_room)
+	var room_name := _qualified_room(room)
 	var ticket: int
 	var description: String
-	if action == &"ring" and _selected_room == _runtime.telephone_room():
+	var effect: StringName
+	if action == &"ring" and room == _runtime.telephone_room():
 		ticket = _runtime.queue_telephone_ring()
 		description = "Ring phone"
-	elif action == &"pop_bulb" and _runtime.bulb_status(_selected_room) == ContestantRuntime.Bulb.READY:
-		ticket = _runtime.queue_bulb_pop(_selected_room)
+		effect = &"phone"
+	elif action == &"pop_bulb" and _runtime.bulb_status(room) == ContestantRuntime.Bulb.READY:
+		ticket = _runtime.queue_bulb_pop(room)
 		description = "Pop bulb"
-	elif SETPOINTS.has(action) and _runtime.thermostat_setting(_selected_room) != -1:
-		ticket = _runtime.queue_temperature(_selected_room, SETPOINTS[action])
-		description = "Set " + String(action)
+		effect = &"bulb"
+	elif SETPOINTS.has(action) and _runtime.thermostat_setting(room) != -1:
+		ticket = _runtime.queue_temperature(room, SETPOINTS[action])
+		description = "Temperature: " + REMOTE_ACTIONS.thermostat[action]
+		effect = &"thermostat"
 	else:
 		return
 	if ticket != 0:
 		_pending_orders[ticket] = room_name + ": " + description
+		_pending_devices[ticket] = _device_key(room, effect)
 		$HouseHUD.show_pending(_pending_orders)
+		_refresh_equipment()
+		_show_target()
 
 
 func _cancel_order(ticket: int) -> void:
 	if _pending_orders.has(ticket) and _clock.cancel_live_trigger(ticket):
 		_pending_orders.erase(ticket)
+		_pending_devices.erase(ticket)
 		$HouseHUD.show_pending(_pending_orders)
+		_refresh_equipment()
+		_show_target()

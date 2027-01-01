@@ -8,6 +8,7 @@ const CHECKPOINT := 7_200
 const CALENDAR := "TimeControls/Calendar"
 const PANEL := "RoundCheckpoint/Center/Card/Content/"
 const PREP := "NightlyPreparation/Content/"
+const DOLL_ITEM := "Inventory/Items/doll"
 
 var _failures := 0
 
@@ -149,7 +150,7 @@ func _check_minor_change(scene: PackedScene) -> void:
 	main._confirm_nightly_preparation(&"doll")
 	_check(runtime.can_stage_doll(), "neither live play nor the round-end card can stage a doll")
 	await _click(hud.get_node(PANEL + "Continue"))
-	var doll: Button = hud.get_node(PREP + "Doll")
+	var doll: Button = hud.get_node(DOLL_ITEM)
 	_check(doll.visible and doll.tooltip_text.contains("Mara Ellis")
 			and hud.get_node(PREP + "Allowance").text.ends_with("1 minor change"),
 			"only the dossier-supported placement is offered at a cost of one")
@@ -240,7 +241,7 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	hud.set_paused(false)
 	main._process(1.0)
 	await _click(hud.get_node(PANEL + "Continue"))
-	var doll: Button = hud.get_node(PREP + "Doll")
+	var doll: Button = hud.get_node(DOLL_ITEM)
 	await _start_drag(doll)
 	await _press_key(KEY_2)
 	var upper_site := Vector3(1.5, 3.3, 0)

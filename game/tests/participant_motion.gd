@@ -205,6 +205,7 @@ func _check_swap_and_stationary() -> void:
 
 func _check_readable_pair(main: Main, observed: Array[Dictionary], situation: String) -> void:
 	var world: World = main.get_node("Dollhouse")
+	var focus := main._selected_room
 	await physics_frame
 	await physics_frame
 	var label_points: Array[Vector2] = []
@@ -219,8 +220,8 @@ func _check_readable_pair(main: Main, observed: Array[Dictionary], situation: St
 		root.push_input(click, true)
 		await physics_frame
 		await physics_frame
-		_check(main._selected_contestant == entry.contestant_id and main._selected_room == &"parlor",
-				"%s independently picks its own body and room %s" % [entry.contestant_id, situation])
+		_check(main._selected_contestant == entry.contestant_id and main._selected_room == focus,
+				"%s independently selects its dossier without retuning %s" % [entry.contestant_id, situation])
 		main._dismiss_context()
 		var label: Label3D = marker.get_node("Identity")
 		label_points.append(world.screen_anchor(label.global_position))

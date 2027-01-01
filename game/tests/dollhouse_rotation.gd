@@ -3,6 +3,7 @@ extends SceneTree
 
 const Main = preload("res://main.gd")
 const Dollhouse = preload("res://world/dollhouse.gd")
+const Controls = preload("res://tests/fixtures/gameplay_controls.gd")
 const FLOOR_HEIGHT := Dollhouse.FLOOR_HEIGHT
 const PARLOR_BULB := Vector3(-2.5, Dollhouse.BULB_HEIGHT, 1)
 const DOLL_CELLS := [Vector3i(-2, 0, 2), Vector3i(1, 1, 1)]
@@ -39,43 +40,46 @@ func _run() -> void:
 
 func _check_preparation() -> void:
 	var original := _camera.transform
+	var overview_size := _camera.size
 	await _click_control("Rotation/Left")
 	await _click_control("Rotation/Right")
 	_check(_camera.transform.is_equal_approx(original), "left and right undo one another")
 	var drag := InputEventMouseMotion.new()
-	drag.position = root.get_visible_rect().get_center()
+	drag.position = _world._house_view().get_center()
 	drag.relative = Vector2(24, -16)
 	drag.button_mask = MOUSE_BUTTON_MASK_RIGHT
 	root.push_input(drag, true)
 	_mouse(drag.position, true, MOUSE_BUTTON_WHEEL_UP)
 	var panned := _camera.transform
 	var zoomed := _camera.size
-	_check(not panned.origin.is_equal_approx(original.origin) and zoomed < 14.5, "pan and zoom use the viewport input path")
+	_check(not panned.origin.is_equal_approx(original.origin) and zoomed < overview_size,
+			"pan and zoom use the viewport input path")
 
 	for turn in 4:
-		await _click_control("PreparationControls/Bulb")
 		_check(_camera.basis.z.is_equal_approx(original.basis.z.rotated(Vector3.UP, turn * PI / 2)),
 				"angle %d is a quarter-turn at the original pitch" % turn)
 		_check(is_equal_approx(_camera.size, zoomed), "rotation preserves zoom")
-		# Press in the scene, then rotate before the deferred pick. The old
-		# screen coordinate must not prepare a bulb in the new view.
-		_mouse(_world.screen_anchor(PARLOR_BULB), true)
+		# A queued release must not install at a screen coordinate from an old view.
+		Controls.begin_drag(_hud, &"bulb")
 		_mouse(_world.screen_anchor(PARLOR_BULB), false)
-		await _click_control("Rotation/Right")
-		_check(_main._preparations.runtime_setup().bulb_cells.is_empty() and _main._targeting_bulb,
-				"rotation drops the stale click but retains bulb targeting")
+		_hud.get_node("Rotation/Right").pressed.emit()
+		await _settle()
+		_check(_main._preparations.runtime_setup().bulb_cells.is_empty() and not _world.is_placement_dragging(),
+				"rotation discards the stale release")
+		Controls.begin_drag(_hud, &"bulb")
+		await _settle()
 		var hit := _world._pick(_world.screen_anchor(PARLOR_BULB))
 		var fixture: StaticBody3D = hit.get("collider")
 		_check(fixture != null and fixture.get_meta(&"target", &"") == &"bulb"
 				and fixture.position.is_equal_approx(PARLOR_BULB)
-				and fixture.get_child(1).material_overlay == _world._fixture_highlight_material,
+				and fixture.get_child(1).material_overlay != null,
 				"the same Parlor bulb picks and highlights at each orientation")
-		await _click(_world.screen_anchor(PARLOR_BULB))
+		await Controls.drop(_hud, _world.screen_anchor(PARLOR_BULB))
 		_check(_main._preparations.runtime_setup().bulb_cells == [Vector3i(-3, 0, 1)],
-				"select-then-click prepares the actual bulb")
+				"drag and drop prepares the actual bulb")
 		await _capture("ground-%d" % ((turn + 1) % 4))
-		await _click_control("PreparationControls/Bulb")
-		await _click(_world.screen_anchor(PARLOR_BULB))
+		Controls.begin_drag(_hud, &"bulb")
+		await Controls.drop(_hud, _world.screen_anchor(PARLOR_BULB))
 		# The counter blocks this kitchen cell from one angle. Rotating lets
 		# the same world point be picked without going through the counter.
 		if turn in [0, 1]:
@@ -136,7 +140,7 @@ func _check_live_and_nightly() -> void:
 			await _click_control("Rotation/Right")
 			var position := Vector3(cell.x + 0.5, cell.y * FLOOR_HEIGHT, cell.z)
 			var point := _world.screen_anchor(position)
-			_mouse(_hud.get_node(NIGHTLY + "Doll").get_global_rect().get_center(), true)
+			Controls.begin_drag(_hud, &"doll")
 			var motion := InputEventMouseMotion.new()
 			motion.position = point
 			motion.button_mask = MOUSE_BUTTON_MASK_LEFT

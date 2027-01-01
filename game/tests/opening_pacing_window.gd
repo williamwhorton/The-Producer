@@ -3,7 +3,8 @@ extends "res://tests/skirmish_outcome.gd"
 
 const WALL_LIMIT_USEC := 90_000_000
 const FIVE_ORDERS := [
-	"Parlor: Set hot", "Study: Set hot", "Parlor: Ring phone", "Parlor: Pop bulb", "Study: Pop bulb",
+	"Ground / Parlor: Temperature: Hot", "Ground / Study: Temperature: Hot",
+	"Ground / Parlor: Ring phone", "Ground / Parlor: Pop bulb", "Ground / Study: Pop bulb",
 ]
 
 
@@ -99,16 +100,6 @@ func _click_control(path: NodePath) -> void:
 		button.button_pressed = not button.button_pressed
 	else:
 		button.pressed.emit()
-
-
-func _choose_action(action: StringName) -> void:
-	var choices: OptionButton = _hud.get_node("Interventions/Action")
-	for index in choices.item_count:
-		if choices.get_item_metadata(index) == action:
-			choices.select(index)
-			await _click_control("Interventions/Confirm")
-			return
-	_check(false, "missing action: " + action)
 
 
 func _screenshot(label: String, issue := 51) -> void:

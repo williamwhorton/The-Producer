@@ -42,15 +42,15 @@ func _run() -> void:
 
 	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
 	_check(room.text == "Mic · Parlor", "parlor floor is selectable")
-	await _click(camera.unproject_position(Vector3(0.50, 0, 0)))
+	await _click(camera.unproject_position(Vector3(1.50, 0, 0)))
 	_check(room.text == "Mic · Study", "study floor is selectable through the route overlay")
 	await _click(camera.unproject_position(Vector3(2.50, 0.93, -1)))
-	_check(room.text == "Mic · Study" and not current_scene.get_node("HouseHUD/Interventions").visible,
+	_check(room.text == "Mic · Study" and not current_scene._context_open,
 			"desk blocks a floor pick and dismisses the menu while focus stays put")
 	await _click(camera.unproject_position(Vector3(-0.55, 0, 1.4)))
 	_check(room.text == "Mic · Parlor", "parlor can be reselected")
-	await _click(Vector2(10, 10))
-	_check(room.text == "Mic · Parlor" and not current_scene.get_node("HouseHUD/Interventions").visible,
+	await _click(Vector2(10, 70))
+	_check(room.text == "Mic · Parlor" and not current_scene._context_open,
 			"background dismisses the menu without retuning the microphone")
 
 	var space := camera.get_world_3d().direct_space_state
@@ -71,7 +71,7 @@ func _run() -> void:
 
 	var original_position := camera.position
 	var original_size := camera.size
-	var study_point := Vector3(0.50, 0, 0)
+	var study_point := Vector3(1.50, 0, 0)
 	var study_screen := camera.unproject_position(study_point)
 	var drag := InputEventMouseMotion.new()
 	drag.position = Vector2(520, 320)
@@ -230,7 +230,6 @@ func _check_expanded_preview(camera: Camera3D, mic: Label) -> void:
 func _check_furniture(camera: Camera3D, mic: Label) -> void:
 	var world := current_scene.get_node("Dollhouse")
 	var floor_menu: OptionButton = current_scene.get_node("HouseHUD/Floor")
-	var context: Control = current_scene.get_node("HouseHUD/Interventions")
 	var alt := InputEventKey.new()
 	alt.physical_keycode = KEY_ALT
 	alt.pressed = true
@@ -257,7 +256,7 @@ func _check_furniture(camera: Camera3D, mic: Label) -> void:
 		["reading_bookcase", Vector3(4.5, 4.23, 3.28)],
 	]:
 		await _check_decorative_pick(camera, fixture[0], fixture[1], mic)
-	_check(mic.text == "Mic · Kitchen" and not context.visible
+	_check(mic.text == "Mic · Kitchen" and not current_scene._context_open
 			and world._floors[&"reading_room"].material_overlay != null
 			and world._floors[KITCHEN].material_overlay == null,
 			"upstairs Alt excludes ground targets and does not retune the mic")
@@ -298,7 +297,7 @@ func _check_decorative_pick(camera: Camera3D, label: String, center: Vector3, mi
 			"%s has a solid pick surface and no target or Alt overlay" % label)
 	var focus := mic.text
 	await _click(point)
-	_check(mic.text == focus and not current_scene.get_node("HouseHUD/Interventions").visible,
+	_check(mic.text == focus and not current_scene._context_open,
 			"%s click leaves room focus unchanged and shows no context" % label)
 
 
