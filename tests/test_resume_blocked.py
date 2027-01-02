@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from reviewer_stream_fixture import review_stream
 from tools import resume_blocked as recovery
 
 
@@ -145,7 +146,7 @@ class RecoveryTests(unittest.TestCase):
             raise recovery.runner.Blocked("PR lookup failed")
         return self.pr_history
 
-    def agent(self, command, cwd, log, timeout, *, on_start=None):
+    def agent(self, command, cwd, log, timeout, *, on_start=None, stderr_path=None):
         role = command[command.index("--agent") + 1]
         self.calls.append((command, cwd))
         self.assertIn(self.model, command)
@@ -179,7 +180,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertNotEqual(cwd, self.dev)
             self.assertEqual(self.git(cwd, "branch", "--show-current"), "")
             self.assertEqual(self.git(cwd, "rev-parse", "HEAD"), self.pr_sha)
-            log.write_text(f"REVIEW_VERDICT: {self.verdict}\n")
+            log.write_text(review_stream(self.verdict))
             if self.change_pr_after_review:
                 self.pr_sha = self.main_sha
             return log.read_text()

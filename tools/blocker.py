@@ -54,7 +54,10 @@ def public_reason(error):
         "Agent branch mismatch": "The checkout was not on the assigned branch.",
         "Reviewer SHA mismatch": "The review checkout did not match the required PR commit.",
         "Reviewer must be detached": "The review checkout was not detached at the required commit.",
-        "Reviewer must emit one unambiguous REVIEW_VERDICT": "The reviewer did not return a valid verdict.",
+        "Invalid reviewer response:": "The reviewer did not return a valid JSON response.",
+        "Ambiguous reviewer message boundaries": "The host could not verify the reviewer event boundaries.",
+        "Multiple reviewer conclusions": "The reviewer returned more than one conclusion.",
+        "Missing completed final reviewer text": "The reviewer did not return a completed final response.",
         "Independent reviewer could not verify":
             "The reviewer could not independently verify the PR. Owner triage is required before any further review.",
         "Reviewer could not independently verify": "The reviewer could not independently verify the PR.",
