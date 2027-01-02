@@ -30,6 +30,7 @@ const WALL_CUT_COLOR := Color("#252c3a")
 const WALL_BACKDROP_COLOR := Color("#566176")
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
 const House = preload("res://simulation/house_layout.gd")
+const Catalogue = preload("res://simulation/intervention_catalogue.gd")
 const STAIR_START := House.STAIR_START
 const STAIR_END := House.STAIR_END
 const STAIR_TREADS := House.STAIR_TREADS
@@ -42,7 +43,7 @@ const DOLL_PARTS := [
 	[0.13, Vector3(0.27, 0.26, 0.20), Color("#8e4e64")],
 	[0.36, Vector3(0.19, 0.20, 0.17), Color("#f0d8c4")],
 ]
-const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
+const DOLL_CLEARANCE := Catalogue.DOLL_CLEARANCE
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
@@ -445,13 +446,6 @@ func _doll_preview_marker() -> Node3D:
 		piece.mesh.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		piece.mesh.material.albedo_color = Color(0.40, 0.95, 0.76, 0.78)
 	return marker
-
-
-func portable_placements_overlap(first: Dictionary, second: Dictionary) -> bool:
-	if first.cell.y != second.cell.y:
-		return false
-	var offset: Vector3 = (first.position - second.position).abs()
-	return offset.x < DOLL_CLEARANCE.x and offset.y < DOLL_CLEARANCE.y and offset.z < DOLL_CLEARANCE.z
 
 
 func _portable_candidate(point: Vector2) -> Dictionary:

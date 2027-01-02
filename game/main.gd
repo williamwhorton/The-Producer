@@ -468,22 +468,10 @@ func _revise_nightly_plan(plan: Array[Dictionary]) -> bool:
 
 
 func _validate_nightly_plan(plan: Array, save: bool) -> bool:
-	# Keep the runtime projection and the ledger transaction in agreement.
-	# The world stays paused between validation and publication.
-	var placements := _runtime.prepared_dolls()
+	# Check live fixture state before publishing the paused ledger transaction.
 	for operation: Dictionary in plan:
-		match operation.kind:
-			Catalogue.Operation.RESET:
-				if not _runtime.can_reset_prepared_bulb(operation.cell):
-					return false
-			Catalogue.Operation.RECOVER:
-				placements.erase(operation.unit)
-			_:
-				placements.erase(operation.unit)
-				for other: Dictionary in placements.values():
-					if $Dollhouse.portable_placements_overlap(operation, other):
-						return false
-				placements[operation.unit] = operation
+		if operation.kind == Catalogue.Operation.RESET and not _runtime.can_reset_prepared_bulb(operation.cell):
+			return false
 	var ledger := _preparations.ledger
 	var night := _round_number - 1
 	return ledger.revise_night(night, plan) if save else ledger.can_revise_night(night, plan)

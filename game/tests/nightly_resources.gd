@@ -13,6 +13,7 @@ const PARLOR := &"parlor"
 const BULB := Vector3i(-3, 0, 1)
 const TABLE := Vector3(-2.72, 0.445, -0.75)
 const SAME_CELL_TABLE := Vector3(-2.55, 0.445, -0.63)
+const CLEAR_TABLE := Vector3(-2.62, 0.445, -0.98)
 const FLOOR := Vector3(-2.5, 0, 1)
 const OTHER_FLOOR := Vector3(-1.5, 0, 2)
 const STUDY_FLOOR := Vector3(0.5, 0, 1)
@@ -71,16 +72,41 @@ func _dolls() -> void:
 	var before := _stock()
 	var ids: Array = before.units.keys()
 	await _drag(&"doll", TABLE)
-	await _drag(&"doll", TABLE)
-	_check(_remaining(2) and _main._night_operations.size() == 1, "two dolls cannot occupy the same surface")
+	var first := _main._night_operations.duplicate(true)
+	await _drag(&"doll", SAME_CELL_TABLE)
+	_check(_remaining(2) and _main._night_operations == first,
+			"overlapping footprints at different positions preserve the first placement")
+	await _drag(&"doll", CLEAR_TABLE)
+	var pair := _main._night_operations.duplicate(true)
+	_check(_remaining(1) and pair.size() == 2 and pair[0].cell == pair[1].cell
+			and pair[0].on_furniture and pair[1].on_furniture
+			and pair[1].position.distance_to(CLEAR_TABLE) < 0.01,
+			"two clear tabletop positions in one cell each cost one action: %s" % [pair])
+	await _drag(&"doll", SAME_CELL_TABLE)
+	_check(_remaining(1) and _main._night_operations == pair,
+			"an overlapping revision preserves both clear placements")
+	await _capture("same-cell-draft")
 	_main._process(600.0)
 	_check(_stock().units == before.units and _world._staged_dolls.is_empty()
 			and _main._clock.current_tick() == 2, "drafts do not install anything or advance time")
 	await _click(NIGHT + "Resume")
 	_main._confirm_nightly_preparation(&"commit")
-	_check(_stock().kit_used == 2 and _world._staged_dolls.size() == 1, "one action commits once")
+	_check(_stock().kit_used == 0 and _world._staged_dolls.size() == 2
+			and _world._staged_dolls[ids[0]].position.distance_to(TABLE) < 0.01
+			and _world._staged_dolls[ids[1]].position.distance_to(CLEAR_TABLE) < 0.01,
+			"both dolls commit once at their precise positions")
+	await _capture("same-cell-committed")
 	await _next_night()
-	_check(_remaining(3), "the unused two actions do not carry over")
+	_check(_remaining(3), "the unused action does not carry over")
+	_select_doll(ids[1])
+	await _drag(&"doll", SAME_CELL_TABLE)
+	_check(_remaining(3) and _main._night_operations.is_empty(),
+			"an installed doll still blocks an overlapping relocation the following night")
+	await _click("Inventory/DollControls/Recover")
+	await _click(NIGHT + "Resume")
+	_check(_stock().kit_used == 2 and _world._staged_dolls.size() == 1,
+			"one recovery leaves the other same-cell doll installed")
+	await _next_night()
 	await _drag(&"doll", FLOOR)
 	_select_doll(ids[0])
 	await _drag(&"doll", OTHER_FLOOR)

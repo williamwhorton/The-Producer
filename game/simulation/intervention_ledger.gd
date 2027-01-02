@@ -53,7 +53,7 @@ func can_acquire_installed(capability: StringName, cell: Vector3i, on_furniture 
 	if _started or definition.is_empty() or not definition.initial or definition.points > _points_left:
 		return false
 	return Catalogue.supports_target(capability, cell, on_furniture) \
-			and _occupant(_units, capability, cell, on_furniture) == 0
+			and _occupant(_units, capability, {"cell": cell, "on_furniture": on_furniture}) == 0
 
 
 func undo_initial(unit_id: int) -> bool:
@@ -163,7 +163,7 @@ func _apply_operation(units: Dictionary[int, Dictionary], operation: Dictionary)
 		if unit.state != State.INSTALLED \
 				or _kit_used(units) + Catalogue.DEFINITIONS[unit.capability].bulk > _kit_capacity:
 			return false
-		_set_location(unit, State.RECOVERED, null, false)
+		_set_location(unit, State.RECOVERED, null, false, null)
 		return true
 
 	var cell: Variant = operation.get("cell")
@@ -171,14 +171,18 @@ func _apply_operation(units: Dictionary[int, Dictionary], operation: Dictionary)
 	if cell is not Vector3i or on_furniture is not bool \
 			or not Catalogue.supports_target(unit.capability, cell, on_furniture):
 		return false
-	var occupant := _occupant(units, unit.capability, cell, on_furniture)
+	var position: Variant = operation.get("position")
+	if unit.capability == &"doll" and operation.has("position"):
+		if position is not Vector3 or not position.is_finite() \
+				or floori(position.x) != cell.x or floori(position.z + 0.5) != cell.z:
+			return false
+	var occupant := _occupant(units, unit.capability, operation, operation.unit)
 	match operation.kind:
 		Catalogue.Operation.PLACE:
 			if not _in_kit(unit) or occupant != 0:
 				return false
 		Catalogue.Operation.RELOCATE:
-			# A precise tabletop move can keep the same ledger slot.
-			if unit.state != State.INSTALLED or (occupant != 0 and occupant != operation.unit):
+			if unit.state != State.INSTALLED or occupant != 0:
 				return false
 		Catalogue.Operation.RESET:
 			if not _in_kit(unit) or occupant == 0:
@@ -186,26 +190,44 @@ func _apply_operation(units: Dictionary[int, Dictionary], operation: Dictionary)
 			var spent := units[occupant]
 			if spent.state != State.SPENT or spent.cell != cell:
 				return false
-			_set_location(spent, State.SPENT, null, false)
-	_set_location(unit, State.INSTALLED, cell, on_furniture)
+			_set_location(spent, State.SPENT, null, false, null)
+	_set_location(unit, State.INSTALLED, cell, on_furniture, position if unit.capability == &"doll" else null)
 	return true
 
 
-func _set_location(unit: Dictionary, state: State, cell: Variant, on_furniture: bool) -> void:
+func _set_location(unit: Dictionary, state: State, cell: Variant, on_furniture: bool, position: Variant) -> void:
 	unit.state = state
 	unit.cell = cell
 	unit.on_furniture = on_furniture
+	if position == null:
+		unit.erase("position")
+	else:
+		unit.position = position
 
 
 func _occupant(units: Dictionary[int, Dictionary], capability: StringName,
-		cell: Vector3i, on_furniture: bool) -> int:
-	var slot := Catalogue.installation_slot(capability, cell, on_furniture)
+		target: Dictionary, moving_unit := 0) -> int:
 	for id: int in units:
 		var unit := units[id]
-		if unit.capability == capability and unit.cell != null \
-				and Catalogue.installation_slot(capability, unit.cell, unit.on_furniture) == slot:
+		if id == moving_unit or unit.capability != capability or unit.cell == null:
+			continue
+		if capability == &"doll":
+			if _dolls_overlap(target, unit):
+				return id
+		elif Catalogue.fixture_slot(capability, target.cell) == Catalogue.fixture_slot(capability, unit.cell):
 			return id
 	return 0
+
+
+func _dolls_overlap(target: Dictionary, installed: Dictionary) -> bool:
+	if target.cell.y != installed.cell.y:
+		return false
+	# Standalone cell-only callers have no exact footprint to compare.
+	if not target.has("position") or not installed.has("position"):
+		return target.cell == installed.cell and target.get("on_furniture", false) == installed.on_furniture
+	var offset: Vector3 = (target.position - installed.position).abs()
+	var clearance := Catalogue.DOLL_CLEARANCE
+	return offset.x < clearance.x and offset.y < clearance.y and offset.z < clearance.z
 
 
 func _in_kit(unit: Dictionary) -> bool:
