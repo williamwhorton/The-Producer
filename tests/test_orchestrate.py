@@ -104,6 +104,9 @@ class ParserTests(unittest.TestCase):
             "1. From the repository root, execute `python3 --script=<script>`.",
             "1. Run the test:\n   ```sh\n   python3 <script>\n   ```",
             "1. Run the following command:\n   ```\n   python3 <script>\n   ```",
+            "1. Run the suite: `python3 <script>`.",
+            "1. Run the suite:\n   ```\n   python3 <script>\n   ```",
+            "1. Run the suite: `python3 <script> --verbose`.",
         ):
             with self.subTest(invocation=invocation):
                 body = f"## Human Testing\n{invocation}\n   Expected: the suite reports OK.\n"
@@ -136,6 +139,10 @@ class ParserTests(unittest.TestCase):
    Expected: the usage shows both arguments.
 3. Run `python3 -c 'print("<slot>")'`, then run `cat < result.txt > copy.txt`.
    Expected: the output and the copy match.
+4. Use the existing `input` file. Run `cat <input> output.txt`.
+   Expected: `output.txt` matches `input`.
+5. Run the suite and compare the help to `tool <verb> <file>`.
+   Expected: the help lists both arguments.
 """)
 
     def test_human_testing_accepts_attached_multiline_outcomes(self):
@@ -157,6 +164,8 @@ class ParserTests(unittest.TestCase):
             "   - Inspect the report. Expected: it shows OK.",
             "## Other checks\n   The suite reports OK.",
             "   ### Other checks\n   The suite reports OK.",
+            "   Other checks\n   ------------",
+            "   Other checks\n   ============",
             "   ```text\n   \n   ```",
             "An unrelated paragraph.",
         ):

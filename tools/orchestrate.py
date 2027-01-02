@@ -145,12 +145,15 @@ TESTING_FENCE = re.compile(
 TESTING_STEP = r"[ \t]*(?:[-*+]|\d+[.)])"
 EXPECTED_LABEL = re.compile(r"(?i)\bExpected(?: results?| outcomes?)?\**:\**[ \t]*")
 RUN_CUE = (r"\b(?:run|execute|invoke)"
-           r"(?:[ \t]+(?:the[ \t]+)?(?:(?:following|exact)[ \t]+)?(?:command|test|script))?")
+           r"(?:[ \t]+(?:the[ \t]+)?(?:(?:following|exact)[ \t]+)?"
+           r"(?:command|test(?:[ \t]+suite)?|script|suite))?")
 COMMAND_SLOT = r"<([A-Za-z][A-Za-z0-9_-]*)>"
 # Skip quoted literals and shell comments. Only look for named slots at
 # argument or path boundaries, so redirections and quoted markup stay valid.
+# A standalone <input> before a literal output path can be paired redirection.
 COMMAND_PART = re.compile(
     r"""(?m)'[^']*'|"(?:\\.|[^"\\])*"|\\[^\n]|(?<!\S)#[^\n]*"""
+    r"|(?<!\S)<[A-Za-z][A-Za-z0-9_-]*>(?=[ \t]+[A-Za-z0-9_./~][A-Za-z0-9_./~-]*(?:[ \t]|$))"
     rf"|(?<![^\s/=-]){COMMAND_SLOT}(?=$|[\s/.-])"
 )
 
@@ -215,6 +218,7 @@ def attached_testing_outcome(section: str, after_line: int) -> bool:
     line = continuation[0]
     return (line.startswith((" ", "\t"))
             and not re.match(rf"(?:{TESTING_STEP}|[ \t]*#{{1,6}})(?:[ \t]|$)", line)
+            and not re.match(r"\n[ \t]*(?:=+|-+)[ \t]*(?:\n|$)", section[continuation.end():])
             and not EXPECTED_LABEL.match(line.lstrip(" \t*"))
             and bool(line.strip(" \t`*_—–-.")))
 
