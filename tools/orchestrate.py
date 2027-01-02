@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import codecs
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import datetime as dt
 import fcntl
@@ -226,15 +226,155 @@ def pr_details(branch: str, issue: int, cwd: Path, *, require_evidence: bool = T
     return pr
 
 
-def review_verdict(log: str) -> str:
-    # Only an explicit final verdict line counts. Free-form sentiment is insufficient.
-    lines = re.findall(r"(?im)^[ \t]*REVIEW_VERDICT\b[^\r\n]*", log)
-    pattern = rf"REVIEW_VERDICT:[ \t]*({'|'.join(VERDICTS)})[ \t]*"
-    match = re.fullmatch(pattern, lines[0]) if len(lines) == 1 else None
-    if match is None:
-        raise Blocked("Reviewer must emit one unambiguous REVIEW_VERDICT line; "
-                      "cannot promote a PR based on unstructured or conflicting prose.")
-    return match[1]
+def unique_json_fields(pairs: list[tuple]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate JSON keys.")
+    return fields
+
+
+def reject_json_constant(_: str) -> None:
+    raise ValueError("Non-JSON numeric constant.")
+
+
+def reviewer_response(text: str) -> tuple[str, str]:
+    """Decode the versioned response; the report carries no decision semantics."""
+    try:
+        response = json.loads(text, object_pairs_hook=unique_json_fields,
+                              parse_constant=reject_json_constant)
+    except json.JSONDecodeError:
+        raise ValueError("Expected exactly one JSON object with no surrounding prose or fences.") from None
+    except RecursionError:
+        raise ValueError("JSON is nested too deeply.") from None
+    if not isinstance(response, dict) or response.keys() != {"version", "verdict", "report"}:
+        raise ValueError("Expected exactly the keys version, verdict, and report.")
+    version, verdict, report = response["version"], response["verdict"], response["report"]
+    if type(version) is not int or version != 1:
+        raise ValueError("Version must be the integer 1.")
+    if verdict not in VERDICTS:
+        raise ValueError("Verdict must be APPROVE, REQUEST_CHANGES, or UNABLE_TO_VERIFY.")
+    if not isinstance(report, str) or not report.strip():
+        raise ValueError("Report must be a nonempty string.")
+    try:
+        report.encode("utf-8")
+    except UnicodeError:
+        raise ValueError("Report is not valid Unicode text.") from None
+    return verdict, report
+
+
+def review_verdict(log: str) -> tuple[str, str]:
+    """Verify the standalone CLI stream and return the verdict and opaque report."""
+    part_types = {"step_start": "step-start", "step_finish": "step-finish",
+                  "text": "text", "tool_use": "tool", "reasoning": "reasoning"}
+    session = active = None
+    messages = set()
+    final = None
+    text_id = None
+    chunks = []
+    has_tool = False
+    retry_attempt = retry_at = retry_text_end = 0
+    boundary = ("Ambiguous reviewer message boundaries. Inspect the raw JSON stdout and stderr "
+                "logs and verify OpenCode run --format json compatibility.")
+    if not log.endswith("\n"):
+        raise Blocked(boundary + " Missing or incomplete JSON stream.")
+
+    for number, line in enumerate(log.split("\n")[:-1], 1):
+        bad_event = f"{boundary} Event line {number}."
+        try:
+            event = json.loads(line, object_pairs_hook=unique_json_fields,
+                               parse_constant=reject_json_constant)
+        except (ValueError, RecursionError):
+            raise Blocked(bad_event) from None
+        if not isinstance(event, dict):
+            raise Blocked(bad_event)
+        kind = event.get("type")
+        if kind == "error":
+            raise Blocked("OpenCode reported an error during review. Inspect the raw review logs.")
+        session_id = event.get("sessionID")
+        if kind == "retry":
+            attempt, at = event.get("attempt"), event.get("nextRetryAt")
+            scheduled = event.get("timestamp")
+            # The CLI suppresses subsequent step_start events for a retried
+            # message. Only a clean retry of the active message is attributable.
+            if (active is None or session_id != session or event.get("messageID") != active
+                    or type(attempt) is not int or attempt <= retry_attempt
+                    or type(scheduled) is not int or scheduled <= 0 or scheduled < retry_at
+                    or type(at) is not int or at <= 0
+                    or not isinstance(event.get("error"), dict) or "part" in event
+                    or text_id is not None or has_tool):
+                raise Blocked(bad_event + " Cannot verify retry provenance.")
+            retry_attempt, retry_at = attempt, max(scheduled, at)
+            continue
+        part = event.get("part")
+        if (not isinstance(kind, str) or kind not in part_types
+                or not isinstance(session_id, str) or not session_id
+                or not isinstance(part, dict) or part.get("sessionID") != session_id
+                or part.get("type") != part_types[kind]):
+            raise Blocked(bad_event)
+        if session is None:
+            session = session_id
+        message = part.get("messageID")
+        if session_id != session or not isinstance(message, str) or not message:
+            raise Blocked(bad_event)
+        if kind == "step_start":
+            if active is not None or final is not None or message in messages:
+                raise Blocked(bad_event)
+            active = message
+            messages.add(message)
+            text_id = None
+            chunks = []
+            has_tool = False
+            retry_attempt = retry_at = retry_text_end = 0
+        elif message != active:
+            raise Blocked(bad_event)
+        elif kind == "text":
+            part_id, text = part.get("id"), part.get("text")
+            if (not isinstance(part_id, str) or not part_id or not isinstance(text, str)
+                    or (text_id is not None and text_id != part_id)):
+                raise Blocked(bad_event)
+            if retry_at:
+                timing = part.get("time")
+                start, end = (timing.get("start"), timing.get("end")) if isinstance(timing, dict) else (None, None)
+                if type(start) is not int or type(end) is not int or not retry_at <= start <= end:
+                    raise Blocked(bad_event + " Cannot verify text started after the retry.")
+                timestamp = event.get("timestamp")
+                if type(timestamp) is not int or timestamp != end:
+                    raise Blocked(bad_event + " Post-retry text timestamp does not match part.time.end.")
+                retry_text_end = max(retry_text_end, end)
+            text_id = part_id
+            chunks.append(text)
+        elif kind == "tool_use":
+            has_tool = True
+        elif kind == "step_finish":
+            finished = event.get("timestamp")
+            if retry_at and (type(finished) is not int or finished < max(retry_at, retry_text_end)):
+                raise Blocked(bad_event + " Cannot verify completion after the retry.")
+            reason = part.get("reason")
+            text = "".join(chunks)
+            if reason == "stop" and not has_tool:
+                final = text
+            elif reason == "tool-calls" and has_tool:
+                # Tool preambles can be prose; a second structured conclusion
+                # from an assistant step would make the result ambiguous.
+                try:
+                    reviewer_response(text)
+                except ValueError:
+                    pass
+                else:
+                    raise Blocked("Multiple reviewer conclusions: a tool step supplied a review response. "
+                                  "Inspect the raw review logs.")
+            else:
+                raise Blocked(bad_event + " Invalid completion reason for assistant step.")
+            active = None
+
+    if active is not None or not messages:
+        raise Blocked(boundary + " Missing completed assistant step.")
+    if final is None or not final.strip():
+        raise Blocked("Missing completed final reviewer text. Inspect the raw review logs.")
+    try:
+        return reviewer_response(final)
+    except ValueError as exc:
+        raise Blocked(f"Invalid reviewer response: {exc} Inspect the raw review logs.") from None
 
 
 def verify_checkout(cwd: Path, *, expected_branch: str | None = None,
@@ -306,7 +446,8 @@ def defer_process_interrupt():
         check_pending()
 
 
-def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int, *, on_start=None) -> str:
+def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int, *, on_start=None,
+              stderr_path: Path | None = None) -> str:
     """Run a fresh CLI session, stream its output, and bound its process group.
 
     Inherit terminal stdin rather than silently pre-approving tool permissions.
@@ -316,13 +457,17 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int, *, on_st
     cwd = cwd.resolve()
     agent_name = argv[argv.index("--agent") + 1] if "--agent" in argv else argv[0]
     print(f"Starting {agent_name} in {cwd}. Transcript: {log_path}", flush=True)
-    with log_path.open("wb") as log:
+    if stderr_path is not None:
+        print(f"OpenCode stderr: {stderr_path}", flush=True)
+    stderr_log = stderr_path.open("wb") if stderr_path is not None else nullcontext(subprocess.STDOUT)
+    with stderr_log as stderr, log_path.open("wb") as log:
         stream_error = None
 
         def stream() -> None:
             nonlocal stream_error
             assert process.stdout is not None
-            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+            # Review events include raw tool inputs and outputs; keep them in the audit log.
+            decoder = None if stderr_path else codecs.getincrementaldecoder("utf-8")(errors="replace")
             try:
                 while True:
                     block = os.read(process.stdout.fileno(), 4096)
@@ -330,12 +475,14 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int, *, on_st
                         break
                     log.write(block)
                     log.flush()
-                    rendered = decoder.decode(block)
-                    if rendered:
-                        print(rendered, end="", flush=True)
-                remainder = decoder.decode(b"", final=True)
-                if remainder:
-                    print(remainder, end="", flush=True)
+                    if decoder is not None:
+                        rendered = decoder.decode(block)
+                        if rendered:
+                            print(rendered, end="", flush=True)
+                if decoder is not None:
+                    remainder = decoder.decode(b"", final=True)
+                    if remainder:
+                        print(remainder, end="", flush=True)
             except OSError as exc:
                 stream_error = exc
 
@@ -348,7 +495,7 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int, *, on_st
                 try:
                     process = subprocess.Popen(argv, cwd=cwd, env=env,
                                                stdin=None, stdout=subprocess.PIPE,
-                                               stderr=subprocess.STDOUT, start_new_session=True)
+                                                stderr=stderr, start_new_session=True)
                 except OSError as exc:
                     raise Blocked(f"Cannot start OpenCode: {exc}") from exc
                 if on_start is not None:
@@ -401,21 +548,25 @@ def run_agent(argv: list[str], cwd: Path, log_path: Path, timeout: int, *, on_st
                 if process is not None and process.stdout is not None:
                     process.stdout.close()
     if code != 0:
-        tail = ""
-        try:
-            with log_path.open("rb") as transcript:
-                end = transcript.seek(0, os.SEEK_END)
-                transcript.seek(max(0, end - 4096))
-                tail = transcript.read(4096).decode("utf-8", errors="replace")
-        except OSError:
-            pass  # The exit code is still useful if the transcript is unavailable.
-        lines = tail.strip().splitlines()
-        if lines and re.search(
-                r"you(?:'|’|\\u2019)ve hit your usage limit|\"(?:code|type)\"\s*:\s*\"usage_limit_reached\"",
-                lines[-1], re.I):
-            raise Blocked("ChatGPT usage limit reached.")
+        for path in (log_path, stderr_path):
+            if path is None:
+                continue
+            try:
+                with path.open("rb") as transcript:
+                    end = transcript.seek(0, os.SEEK_END)
+                    transcript.seek(max(0, end - 4096))
+                    lines = transcript.read(4096).decode("utf-8", errors="replace").strip().splitlines()
+            except OSError:
+                continue  # The exit code is still useful if the transcript is unavailable.
+            if lines and re.search(
+                    r"you(?:'|’|\\u2019)ve hit your usage limit|\"(?:code|type)\"\s*:\s*\"usage_limit_reached\"",
+                    lines[-1], re.I):
+                raise Blocked("ChatGPT usage limit reached.")
         raise Blocked(f"OpenCode exited {code}; read {log_path} before retrying.")
-    return log_path.read_text(encoding="utf-8", errors="replace")
+    try:
+        return log_path.read_text(encoding="utf-8", errors="strict" if stderr_path else "replace")
+    except UnicodeError:
+        raise Blocked(f"Invalid UTF-8 in reviewer JSON stdout; inspect {log_path}.") from None
 
 
 def write_state(path: Path, **fields: object) -> None:
@@ -490,8 +641,8 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "SEPARATE examples; NEVER send them together as a single command, "
             "pipeline, script, or multi-line request. Do not use printf, "
             "pwd -P, git symbolic-ref, or git remote -v in this preflight. "
-            "If the returned location/commit differs, stop with "
-            "REVIEW_VERDICT: UNABLE_TO_VERIFY. Read AGENTS.md, the issue "
+             "If the returned location/commit differs, stop with verdict "
+             "UNABLE_TO_VERIFY. Read AGENTS.md, the issue "
             "and authoritative parent requirements; inspect actual code and diff. "
             "Do not edit tracked source, tests, configuration or project instructions, "
             "commit, push, mutate PRs/issues, or make changes outside the assigned "
@@ -524,9 +675,12 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "REQUEST_CHANGES. Do not claim an unverified pass. "
             "Identify confirmed defects with files/lines; distinguish unverified "
             "concerns from scope requirements. Do not rely on developer claims. "
-            "Conclude with exactly one final line: REVIEW_VERDICT: APPROVE, "
-            "REVIEW_VERDICT: REQUEST_CHANGES, or REVIEW_VERDICT: UNABLE_TO_VERIFY. "
-            "Provide evidence before the verdict line.")
+             "Your completed final response must be exactly one bare JSON object, with only "
+             "these keys: version (integer 1), verdict (string APPROVE, REQUEST_CHANGES, or "
+             "UNABLE_TO_VERIFY), and report (nonempty string containing your human-readable "
+             "findings and evidence). Use valid JSON string escaping, including for newlines. "
+             "Do not wrap the object in a code fence, add surrounding prose, or send a review "
+             "object before the final response.")
 
 
 def prepare_review_checks(repo: Path, review: Path, sha: str) -> None:
@@ -555,8 +709,7 @@ def developer_prompt(issue: int, branch: str, worktree: Path) -> str:
 
 
 def correction_prompt(issue: int, pr: dict, review_text: str) -> str:
-    # Keep the corrective agent grounded in a durable review log. The entire review
-    # text comes from the independent review run, not from a claimed verdict alone.
+    # Pass the verified final response, excluding tool output and CLI diagnostics.
     return (f"Correct verified findings on PR #{pr['number']} for Issue #{issue}. "
             "Review independent QA notes below and fix only substantiated issues; "
             "rerun appropriate tests, update the existing branch and PR evidence, "
@@ -889,6 +1042,20 @@ def fetch_pr_head(repo: Path, pr: dict) -> str:
     return sha
 
 
+def run_reviewer(review: Path, log_path: Path, timeout: int, model: str, prompt: str) -> tuple[str, str]:
+    # A fresh standalone invocation's JSON stdout is the authority. Tool output
+    # is nested in tool_use events; stderr is audited separately, never parsed.
+    output = run_agent(
+        ["opencode", "run", "--standalone", "--agent", "producer-reviewer", "--model",
+         model, "--format", "json", prompt], review, log_path, timeout,
+        stderr_path=log_path.with_suffix(".stderr.log"))
+    verdict, report = review_verdict(output)
+    # Leave the stored report intact, but do not execute terminal control sequences.
+    display = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", lambda m: ascii(m[0])[1:-1], report)
+    print(f"Independent review report:\n{display}\nValidated reviewer verdict: {verdict}", flush=True)
+    return verdict, report
+
+
 def run_independent_review(repo: Path, review: Path, state_dir: Path, issue: int, pr: dict,
                            model: str, timeout: int, *, human_findings: str = "") -> str:
     sha = fetch_pr_head(repo, pr)
@@ -904,10 +1071,8 @@ def run_independent_review(repo: Path, review: Path, state_dir: Path, issue: int
             "against this corrected head; check that the updated Human Testing steps "
             f"actually exercise the reported failure.\n\nHuman findings:\n{human_findings}"
         )
-    output = run_agent(
-        ["opencode", "run", "--standalone", "--agent", "producer-reviewer", "--model",
-         model, prompt], review, state_dir / "review-0.log", timeout)
-    return review_verdict(output)
+    verdict, _ = run_reviewer(review, state_dir / "review-0.log", timeout, model, prompt)
+    return verdict
 
 
 def review_existing_pr(args: argparse.Namespace) -> int:
@@ -956,8 +1121,8 @@ def review_existing_pr(args: argparse.Namespace) -> int:
         verdict = run_independent_review(repo, review, state_dir, issue, pr,
                                          model, args.timeout_minutes * 60)
         current = pr_details(branch, issue, repo)
-        if current["headRefOid"] != sha:
-            raise Blocked("PR head changed during independent review; verdict is stale.")
+        if (current["number"], current["headRefOid"]) != (pr_number, sha):
+            raise Blocked("PR number or head changed during independent review; verdict is stale.")
         write_state(state_file, last_verdict=verdict)
         if verdict == "APPROVE":
             write_state(state_file, phase="ready_for_human_acceptance")
@@ -1237,12 +1402,9 @@ def orchestrate(args: argparse.Namespace, *, claim=None, verify_status=None, bef
                         head_sha=actual_sha)
             verify_checkout(review, expected_sha=actual_sha)
             prepare_review_checks(repo, review, actual_sha)
-            review_text = run_agent(["opencode", "run", "--standalone", "--agent",
-                                     "producer-reviewer", "--model", model,
-                                     review_prompt(issue, pr, review)], review,
-                                    state_dir / f"review-{attempt}.log",
-                                    args.timeout_minutes * 60)
-            verdict = review_verdict(review_text)
+            verdict, review_text = run_reviewer(
+                review, state_dir / f"review-{attempt}.log", args.timeout_minutes * 60,
+                model, review_prompt(issue, pr, review))
             latest = pr_details(branch, issue, repo)
             if (latest["number"], latest["headRefOid"]) != (pr["number"], actual_sha):
                 raise Blocked("PR head or number changed during review; verdict is stale.")

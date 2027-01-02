@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from reviewer_stream_fixture import review_stream
 from tools import queue_replenishment as queue, run_ready as pilot
 from tools import orchestrate as runner, read_ready as board, ready_selection as selector
 
@@ -276,11 +277,11 @@ class ClaimTests(unittest.TestCase):
                 checkout = dict(number=PR, url=PR_URL, headRefOid=SHA)
                 ir = Mock(side_effect=[checkout, checkout] if has_pr else runner.Blocked("no valid PR"))
 
-                def agent(*_args, on_start=None):
+                def agent(*_args, on_start=None, stderr_path=None):
                     if on_start is not None:
                         on_start()
                     calls.append("agent")
-                    return "REVIEW_VERDICT: APPROVE"
+                    return review_stream("APPROVE")
 
                 def hook(state, pr):
                     self.assertIs(pr, checkout)
