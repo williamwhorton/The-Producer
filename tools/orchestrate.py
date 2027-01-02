@@ -226,66 +226,53 @@ def pr_details(branch: str, issue: int, cwd: Path, *, require_evidence: bool = T
     return pr
 
 
-def reviewer_verdict_lines(text: str) -> list[str]:
-    """Count raw verdict markers outside explicitly delimited examples."""
-    lines = []
-    delimiter_pattern = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-    inline_code = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)")
-    fence = ""
-    in_comment = False
-    for line in text.splitlines():
-        if fence:
-            delimiter = delimiter_pattern.match(line)
-            if (delimiter and delimiter[1].startswith(fence)
-                    and not delimiter[2].strip()):
-                fence = ""
-            continue  # HTML comment markers inside fences are literal text.
-
-        if in_comment or re.match(r"^ {0,3}<!--", line):
-            comment = line if in_comment else line.lstrip()[4:]
-            _, end, remainder = comment.partition("-->")
-            if "<!--" in remainder:
-                raise Blocked("Ambiguous reviewer verdict provenance: stacked HTML comment openers.")
-            in_comment = not end
-            continue
-
-        if re.match(r"^ {0,3}>", line):
-            continue  # Only explicitly quoted lines are excluded.
-        if delimiter := delimiter_pattern.match(line):
-            fence = delimiter[1]
-            if fence.startswith("`") and "`" in delimiter[2]:
-                raise Blocked("Ambiguous reviewer verdict provenance: invalid code fence.")
-            continue
-        if "<!--" in line:
-            # Only explicit blocks can exclude later lines. An unmatched opener
-            # in prose could otherwise make a trailing approval part of a comment.
-            prose = inline_code.sub("", line)
-            if "<!--" in re.sub(r"<!--.*?-->", "", prose):
-                raise Blocked("Ambiguous reviewer verdict provenance: inline HTML comment opener.")
-        if re.match(r"^ {0,3}REVIEW_VERDICT\b", line, re.I):
-            lines.append(line)
-    if fence or in_comment:
-        raise Blocked("Ambiguous reviewer verdict provenance: unclosed code fence or HTML comment.")
-    return lines
-
-
-def unique_event_fields(pairs: list[tuple]) -> dict:
+def unique_json_fields(pairs: list[tuple]) -> dict:
     fields = dict(pairs)
     if len(fields) != len(pairs):
-        raise ValueError("Duplicate JSON event fields")
+        raise ValueError("Duplicate JSON keys.")
     return fields
 
 
+def reject_json_constant(_: str) -> None:
+    raise ValueError("Non-JSON numeric constant.")
+
+
+def reviewer_response(text: str) -> tuple[str, str]:
+    """Decode the versioned response; the report carries no decision semantics."""
+    try:
+        response = json.loads(text, object_pairs_hook=unique_json_fields,
+                              parse_constant=reject_json_constant)
+    except json.JSONDecodeError:
+        raise ValueError("Expected exactly one JSON object with no surrounding prose or fences.") from None
+    except RecursionError:
+        raise ValueError("JSON is nested too deeply.") from None
+    if not isinstance(response, dict) or response.keys() != {"version", "verdict", "report"}:
+        raise ValueError("Expected exactly the keys version, verdict, and report.")
+    version, verdict, report = response["version"], response["verdict"], response["report"]
+    if type(version) is not int or version != 1:
+        raise ValueError("Version must be the integer 1.")
+    if verdict not in VERDICTS:
+        raise ValueError("Verdict must be APPROVE, REQUEST_CHANGES, or UNABLE_TO_VERIFY.")
+    if not isinstance(report, str) or not report.strip():
+        raise ValueError("Report must be a nonempty string.")
+    try:
+        report.encode("utf-8")
+    except UnicodeError:
+        raise ValueError("Report is not valid Unicode text.") from None
+    return verdict, report
+
+
 def review_verdict(log: str) -> tuple[str, str]:
-    """Verify OpenCode JSON stdout and return the verdict and final assistant text."""
+    """Verify the standalone CLI stream and return the verdict and opaque report."""
     part_types = {"step_start": "step-start", "step_finish": "step-finish",
                   "text": "text", "tool_use": "tool", "reasoning": "reasoning"}
     session = active = None
     messages = set()
-    steps = []
+    final = None
     text_id = None
     chunks = []
     has_tool = False
+    retry_attempt = retry_at = retry_text_end = 0
     boundary = ("Ambiguous reviewer message boundaries. Inspect the raw JSON stdout and stderr "
                 "logs and verify OpenCode run --format json compatibility.")
     if not log.endswith("\n"):
@@ -294,7 +281,8 @@ def review_verdict(log: str) -> tuple[str, str]:
     for number, line in enumerate(log.split("\n")[:-1], 1):
         bad_event = f"{boundary} Event line {number}."
         try:
-            event = json.loads(line, object_pairs_hook=unique_event_fields)
+            event = json.loads(line, object_pairs_hook=unique_json_fields,
+                               parse_constant=reject_json_constant)
         except (ValueError, RecursionError):
             raise Blocked(bad_event) from None
         if not isinstance(event, dict):
@@ -303,6 +291,20 @@ def review_verdict(log: str) -> tuple[str, str]:
         if kind == "error":
             raise Blocked("OpenCode reported an error during review. Inspect the raw review logs.")
         session_id = event.get("sessionID")
+        if kind == "retry":
+            attempt, at = event.get("attempt"), event.get("nextRetryAt")
+            scheduled = event.get("timestamp")
+            # The CLI suppresses subsequent step_start events for a retried
+            # message. Only a clean retry of the active message is attributable.
+            if (active is None or session_id != session or event.get("messageID") != active
+                    or type(attempt) is not int or attempt <= retry_attempt
+                    or type(scheduled) is not int or scheduled <= 0 or scheduled < retry_at
+                    or type(at) is not int or at <= 0
+                    or not isinstance(event.get("error"), dict) or "part" in event
+                    or text_id is not None or has_tool):
+                raise Blocked(bad_event + " Cannot verify retry provenance.")
+            retry_attempt, retry_at = attempt, max(scheduled, at)
+            continue
         part = event.get("part")
         if (not isinstance(kind, str) or kind not in part_types
                 or not isinstance(session_id, str) or not session_id
@@ -315,13 +317,14 @@ def review_verdict(log: str) -> tuple[str, str]:
         if session_id != session or not isinstance(message, str) or not message:
             raise Blocked(bad_event)
         if kind == "step_start":
-            if active is not None or message in messages:
+            if active is not None or final is not None or message in messages:
                 raise Blocked(bad_event)
             active = message
             messages.add(message)
             text_id = None
             chunks = []
             has_tool = False
+            retry_attempt = retry_at = retry_text_end = 0
         elif message != active:
             raise Blocked(bad_event)
         elif kind == "text":
@@ -329,39 +332,46 @@ def review_verdict(log: str) -> tuple[str, str]:
             if (not isinstance(part_id, str) or not part_id or not isinstance(text, str)
                     or (text_id is not None and text_id != part_id)):
                 raise Blocked(bad_event)
+            if retry_at:
+                timing = part.get("time")
+                start, end = (timing.get("start"), timing.get("end")) if isinstance(timing, dict) else (None, None)
+                if type(start) is not int or type(end) is not int or not retry_at <= start <= end:
+                    raise Blocked(bad_event + " Cannot verify text started after the retry.")
+                retry_text_end = max(retry_text_end, end)
             text_id = part_id
             chunks.append(text)
         elif kind == "tool_use":
             has_tool = True
         elif kind == "step_finish":
+            finished = event.get("timestamp")
+            if retry_at and (type(finished) is not int or finished < max(retry_at, retry_text_end)):
+                raise Blocked(bad_event + " Cannot verify completion after the retry.")
             reason = part.get("reason")
-            if reason not in ("stop", "tool-calls") or (reason == "tool-calls" and not has_tool):
-                raise Blocked(bad_event)
-            steps.append((reason, has_tool, "".join(chunks)))
+            text = "".join(chunks)
+            if reason == "stop" and not has_tool:
+                final = text
+            elif reason == "tool-calls" and has_tool:
+                # Tool preambles can be prose; a second structured conclusion
+                # from an assistant step would make the result ambiguous.
+                try:
+                    reviewer_response(text)
+                except ValueError:
+                    pass
+                else:
+                    raise Blocked("Multiple reviewer conclusions: a tool step supplied a review response. "
+                                  "Inspect the raw review logs.")
+            else:
+                raise Blocked(bad_event + " Invalid completion reason for assistant step.")
             active = None
 
-    if active is not None or not steps:
+    if active is not None or not messages:
         raise Blocked(boundary + " Missing completed assistant step.")
-    reason, has_tool, final = steps[-1]
-    if reason != "stop" or has_tool or not final.strip():
+    if final is None or not final.strip():
         raise Blocked("Missing completed final reviewer text. Inspect the raw review logs.")
-    final_verdicts = reviewer_verdict_lines(final)
-    lines = [line for _, _, text in steps[:-1] for line in reviewer_verdict_lines(text)]
-    lines.extend(final_verdicts)
-    if len(lines) > 1:
-        raise Blocked("Multiple explicit reviewer verdict lines. Inspect the raw review logs.")
-    if not lines:
-        raise Blocked("Missing explicit REVIEW_VERDICT in the final reviewer response.")
-    pattern = rf"REVIEW_VERDICT:[ \t]*({'|'.join(VERDICTS)})[ \t]*"
-    match = re.fullmatch(pattern, lines[0])
-    if match is None:
-        raise Blocked("Invalid REVIEW_VERDICT in reviewer text; use the exact verdict syntax.")
-    final_lines = final.rstrip().splitlines()
-    if not final_verdicts or final_lines[-1] != lines[0].rstrip():
-        raise Blocked("REVIEW_VERDICT must be the last nonblank line of the final reviewer response.")
-    if len(final_lines) > 1 and final_lines[-2].strip():
-        raise Blocked("Separate the final REVIEW_VERDICT from preceding text with a blank line.")
-    return match[1], final
+    try:
+        return reviewer_response(final)
+    except ValueError as exc:
+        raise Blocked(f"Invalid reviewer response: {exc} Inspect the raw review logs.") from None
 
 
 def verify_checkout(cwd: Path, *, expected_branch: str | None = None,
@@ -628,8 +638,8 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "SEPARATE examples; NEVER send them together as a single command, "
             "pipeline, script, or multi-line request. Do not use printf, "
             "pwd -P, git symbolic-ref, or git remote -v in this preflight. "
-            "If the returned location/commit differs, stop with "
-            "REVIEW_VERDICT: UNABLE_TO_VERIFY. Read AGENTS.md, the issue "
+             "If the returned location/commit differs, stop with verdict "
+             "UNABLE_TO_VERIFY. Read AGENTS.md, the issue "
             "and authoritative parent requirements; inspect actual code and diff. "
             "Do not edit tracked source, tests, configuration or project instructions, "
             "commit, push, mutate PRs/issues, or make changes outside the assigned "
@@ -662,11 +672,12 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "REQUEST_CHANGES. Do not claim an unverified pass. "
             "Identify confirmed defects with files/lines; distinguish unverified "
             "concerns from scope requirements. Do not rely on developer claims. "
-            "Conclude with exactly one final line: REVIEW_VERDICT: APPROVE, "
-            "REVIEW_VERDICT: REQUEST_CHANGES, or REVIEW_VERDICT: UNABLE_TO_VERIFY. "
-            "Provide evidence before the verdict line. Put a blank line before the verdict "
-            "and start it at the beginning of the line. Put any verdict syntax examples in "
-            "closed, standalone fenced code blocks; never leave a verdict-like line unquoted.")
+             "Your completed final response must be exactly one bare JSON object, with only "
+             "these keys: version (integer 1), verdict (string APPROVE, REQUEST_CHANGES, or "
+             "UNABLE_TO_VERIFY), and report (nonempty string containing your human-readable "
+             "findings and evidence). Use valid JSON string escaping, including for newlines. "
+             "Do not wrap the object in a code fence, add surrounding prose, or send a review "
+             "object before the final response.")
 
 
 def prepare_review_checks(repo: Path, review: Path, sha: str) -> None:
@@ -1035,7 +1046,11 @@ def run_reviewer(review: Path, log_path: Path, timeout: int, model: str, prompt:
         ["opencode", "run", "--standalone", "--agent", "producer-reviewer", "--model",
          model, "--format", "json", prompt], review, log_path, timeout,
         stderr_path=log_path.with_suffix(".stderr.log"))
-    return review_verdict(output)
+    verdict, report = review_verdict(output)
+    # Leave the stored report intact, but do not execute terminal control sequences.
+    display = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", lambda m: ascii(m[0])[1:-1], report)
+    print(f"Independent review report:\n{display}\nValidated reviewer verdict: {verdict}", flush=True)
+    return verdict, report
 
 
 def run_independent_review(repo: Path, review: Path, state_dir: Path, issue: int, pr: dict,

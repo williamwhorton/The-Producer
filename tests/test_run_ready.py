@@ -13,7 +13,7 @@ import threading
 import unittest
 from unittest.mock import Mock, call, patch
 
-from reviewer_stream_fixture import review_stream
+from reviewer_stream_fixture import response_stream, review_response, review_stream
 from tools import run_ready as pilot
 from tools.ready_selection import Selection
 
@@ -293,7 +293,7 @@ class PilotTests(unittest.TestCase):
             if on_start is not None:
                 on_start()
             return ("Implemented" if transcript.name == "developer-0.log"
-                    else review_stream(f"REVIEW_VERDICT: {verdict}"))
+                    else review_stream(verdict))
 
         with (patch.object(pilot.runner, "preflight", return_value={"title": "Prototype"}),
               patch.object(pilot.runner, "run_cmd", return_value="a" * 40),
@@ -478,7 +478,7 @@ class PilotTests(unittest.TestCase):
         with pilot.pilot_lock(self.run_home):
             pass  # Released on interrupt.
 
-    def install_unable_to_verify_fixture(self, *, reviewer="REVIEW_VERDICT: UNABLE_TO_VERIFY",
+    def install_unable_to_verify_fixture(self, *, reviewer=None,
                                          handoff_head=None, active_run=False, fail_state=False):
         """Run the real orchestrator and queue loop with stubbed external operations."""
         self.repo.mkdir()
@@ -507,7 +507,9 @@ class PilotTests(unittest.TestCase):
             def agent(argv, cwd, transcript, timeout, *, on_start=None, stderr_path=None):
                 if on_start is not None:
                     on_start()
-                text = review_stream(reviewer) if transcript.name == "review-0.log" else "Implemented"
+                text = "Implemented"
+                if transcript.name == "review-0.log":
+                    text = reviewer if reviewer is not None else review_stream("UNABLE_TO_VERIFY")
                 transcript.write_text(text)
                 self.agent_logs.append(transcript)
                 if transcript.name == "review-0.log" and active_run:
@@ -542,7 +544,7 @@ class PilotTests(unittest.TestCase):
         self.assertTrue(Path(state["development_worktree"]).is_dir())
         self.assertTrue(Path(state["review_worktree"]).is_dir())
         self.assertEqual([p.name for p in self.agent_logs], ["developer-0.log", "review-0.log"])
-        self.assertEqual(self.agent_logs[1].read_text(), review_stream("REVIEW_VERDICT: UNABLE_TO_VERIFY"))
+        self.assertEqual(self.agent_logs[1].read_text(), review_stream("UNABLE_TO_VERIFY"))
         self.assertEqual(state.get("owner_triage_comment_id"), 42 if isolated else None)
         body, = self.comments
         self.assertIn(state["pr"], body)
@@ -617,10 +619,10 @@ class PilotTests(unittest.TestCase):
 
     def test_unable_to_verify_stops_on_ambiguous_verdict(self):
         self.install_unable_to_verify_fixture(
-            reviewer="REVIEW_VERDICT: UNABLE_TO_VERIFY\nREVIEW_VERDICT: malformed")
+            reviewer=response_stream(review_response("UNABLE_TO_VERIFY") + review_response("APPROVE")))
         self.assertEqual(self.run_cli("--continuous"), 1)
         self.board_read.assert_called_once_with(7)
-        self.assertIn("Multiple explicit reviewer verdict lines", self.stderr.getvalue())
+        self.assertIn("Expected exactly one JSON object", self.stderr.getvalue())
         state = json.loads((self.state_dir / "state.json").read_text())
         self.assertNotIn("last_verdict", state)
 
@@ -678,7 +680,7 @@ class PilotTests(unittest.TestCase):
         pr = {"number": 90, "url": "https://github.com/williamwhorton/The-Producer/pull/90",
               "headRefOid": sha}
         orchestrate = pilot.runner.orchestrate
-        agent = Mock(side_effect=["Implemented", review_stream("REVIEW_VERDICT: APPROVE")])
+        agent = Mock(side_effect=["Implemented", review_stream("APPROVE")])
 
         def command(argv, cwd, **kwargs):
             if argv[:3] == ["gh", "pr", "list"]:

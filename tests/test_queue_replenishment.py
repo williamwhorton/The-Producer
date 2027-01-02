@@ -281,7 +281,7 @@ class ClaimTests(unittest.TestCase):
                     if on_start is not None:
                         on_start()
                     calls.append("agent")
-                    return review_stream("REVIEW_VERDICT: APPROVE")
+                    return review_stream("APPROVE")
 
                 def hook(state, pr):
                     self.assertIs(pr, checkout)

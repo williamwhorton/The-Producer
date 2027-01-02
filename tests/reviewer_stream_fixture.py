@@ -23,7 +23,15 @@ def event_log(*events):
     return "".join(json.dumps(event) + "\n" for event in events)
 
 
-def review_stream(text, *, output=None):
+def review_response(verdict, report="Evidence checked."):
+    return json.dumps({"version": 1, "verdict": verdict, "report": report})
+
+
+def review_stream(verdict, *, report="Evidence checked.", output=None):
+    return response_stream(review_response(verdict, report), output=output)
+
+
+def response_stream(text, *, output=None):
     tool_step = () if output is None else review_step("msg_tool", output=output, reason="tool-calls")
     return event_log(*tool_step, *review_step("msg_final", text=text))
 

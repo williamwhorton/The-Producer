@@ -180,7 +180,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertNotEqual(cwd, self.dev)
             self.assertEqual(self.git(cwd, "branch", "--show-current"), "")
             self.assertEqual(self.git(cwd, "rev-parse", "HEAD"), self.pr_sha)
-            log.write_text(review_stream(f"REVIEW_VERDICT: {self.verdict}"))
+            log.write_text(review_stream(self.verdict))
             if self.change_pr_after_review:
                 self.pr_sha = self.main_sha
             return log.read_text()
