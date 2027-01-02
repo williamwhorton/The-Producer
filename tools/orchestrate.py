@@ -227,12 +227,12 @@ def pr_details(branch: str, issue: int, cwd: Path, *, require_evidence: bool = T
 
 
 def reviewer_verdict_lines(text: str) -> list[str]:
-    """Find standalone markers in prose, skipping Markdown examples and quotations."""
+    """Count raw verdict markers outside explicitly delimited examples."""
     lines = []
     delimiter_pattern = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    inline_code = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)")
     fence = ""
     in_comment = False
-    quoted_paragraph = False
     for line in text.splitlines():
         if fence:
             delimiter = delimiter_pattern.match(line)
@@ -241,31 +241,31 @@ def reviewer_verdict_lines(text: str) -> list[str]:
                 fence = ""
             continue  # HTML comment markers inside fences are literal text.
 
-        if in_comment:
-            comment, end, remainder = line.partition("-->")
-            if not end:
-                continue
-            line = " " * (len(comment) + len(end)) + remainder
-            in_comment = False
-
-        if delimiter := delimiter_pattern.match(line):
-            fence = delimiter[1]
-            quoted_paragraph = False
+        if in_comment or re.match(r"^ {0,3}<!--", line):
+            comment = line if in_comment else line.lstrip()[4:]
+            _, end, remainder = comment.partition("-->")
+            if "<!--" in remainder:
+                raise Blocked("Ambiguous reviewer verdict provenance: stacked HTML comment openers.")
+            in_comment = not end
             continue
 
-        line = re.sub(r"<!--.*?-->", lambda comment: " " * len(comment[0]), line)
-        line, opener, _ = line.partition("<!--")
-        in_comment = bool(opener)
-
-        if not line.strip():
-            quoted_paragraph = False
-        elif re.match(r"^ {0,3}>", line):
-            quoted_paragraph = True
-        elif re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", line):
-            # An ATX heading interrupts a lazy blockquote continuation.
-            quoted_paragraph = False
-        elif not quoted_paragraph and re.match(r"^ {0,3}REVIEW_VERDICT\b", line, re.I):
+        if re.match(r"^ {0,3}>", line):
+            continue  # Only explicitly quoted lines are excluded.
+        if delimiter := delimiter_pattern.match(line):
+            fence = delimiter[1]
+            if fence.startswith("`") and "`" in delimiter[2]:
+                raise Blocked("Ambiguous reviewer verdict provenance: invalid code fence.")
+            continue
+        if "<!--" in line:
+            # Only explicit blocks can exclude later lines. An unmatched opener
+            # in prose could otherwise make a trailing approval part of a comment.
+            prose = inline_code.sub("", line)
+            if "<!--" in re.sub(r"<!--.*?-->", "", prose):
+                raise Blocked("Ambiguous reviewer verdict provenance: inline HTML comment opener.")
+        if re.match(r"^ {0,3}REVIEW_VERDICT\b", line, re.I):
             lines.append(line)
+    if fence or in_comment:
+        raise Blocked("Ambiguous reviewer verdict provenance: unclosed code fence or HTML comment.")
     return lines
 
 
@@ -345,7 +345,9 @@ def review_verdict(log: str) -> tuple[str, str]:
     reason, has_tool, final = steps[-1]
     if reason != "stop" or has_tool or not final.strip():
         raise Blocked("Missing completed final reviewer text. Inspect the raw review logs.")
-    lines = [line for _, _, text in steps for line in reviewer_verdict_lines(text)]
+    final_verdicts = reviewer_verdict_lines(final)
+    lines = [line for _, _, text in steps[:-1] for line in reviewer_verdict_lines(text)]
+    lines.extend(final_verdicts)
     if len(lines) > 1:
         raise Blocked("Multiple explicit reviewer verdict lines. Inspect the raw review logs.")
     if not lines:
@@ -354,8 +356,11 @@ def review_verdict(log: str) -> tuple[str, str]:
     match = re.fullmatch(pattern, lines[0])
     if match is None:
         raise Blocked("Invalid REVIEW_VERDICT in reviewer text; use the exact verdict syntax.")
-    if reviewer_verdict_lines(final) != lines or final.rstrip().splitlines()[-1] != lines[0].rstrip():
+    final_lines = final.rstrip().splitlines()
+    if not final_verdicts or final_lines[-1] != lines[0].rstrip():
         raise Blocked("REVIEW_VERDICT must be the last nonblank line of the final reviewer response.")
+    if len(final_lines) > 1 and final_lines[-2].strip():
+        raise Blocked("Separate the final REVIEW_VERDICT from preceding text with a blank line.")
     return match[1], final
 
 
@@ -659,8 +664,9 @@ def review_prompt(issue: int, pr: dict, worktree: Path) -> str:
             "concerns from scope requirements. Do not rely on developer claims. "
             "Conclude with exactly one final line: REVIEW_VERDICT: APPROVE, "
             "REVIEW_VERDICT: REQUEST_CHANGES, or REVIEW_VERDICT: UNABLE_TO_VERIFY. "
-            "Provide evidence before the verdict line, and put a blank line before the verdict. "
-            "Quote any verdict syntax examples in fenced code blocks.")
+            "Provide evidence before the verdict line. Put a blank line before the verdict "
+            "and start it at the beginning of the line. Put any verdict syntax examples in "
+            "closed, standalone fenced code blocks; never leave a verdict-like line unquoted.")
 
 
 def prepare_review_checks(repo: Path, review: Path, sha: str) -> None:
