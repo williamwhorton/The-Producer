@@ -77,15 +77,17 @@ class GodotReviewChecks(ReviewFixture):
         self.assertTrue(state.is_file())
         self.assertEqual(self.sentinel_contents(), self.before)
 
-    def display_command(self):
+    def display_command(self, screen="1280x800x24", *, x11=False):
         display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        if x11:
+            display = os.environ.get("DISPLAY")
         prefix = []
         env = self.env.copy()
         if not display:
             if not shutil.which("xvfb-run"):
                 self.skipTest("No graphical display or xvfb-run")
             # Xvfb is display infrastructure; only the Godot child is under review.
-            prefix = ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24"]
+            prefix = ["xvfb-run", "-a", "-s", f"-screen 0 {screen}"]
         elif os.environ.get("DISPLAY"):
             env["XAUTHORITY"] = os.environ.get("XAUTHORITY", str(Path.home() / ".Xauthority"))
         if prefix:
@@ -124,3 +126,34 @@ class GodotReviewChecks(ReviewFixture):
             print(f"{self.sha} {' '.join(args)}: exit {result.returncode}; "
                   f"PASS: Rowan House {count}-person; game/.godot/issue-168-{count}-*.png",
                   flush=True)
+
+    def test_seeded_natural_floorboards(self):
+        self.stage_and_import()
+        args = ("godot", "natural_floorboards", "--scenario-seed=21")
+        result = self.invoke(*args)
+        self.assert_godot_passed(result)
+        self.assertIn("PASS: authored natural boards", result.stdout)
+        self.assertIn("Replay log:", result.stdout)
+        print(f"{self.sha} {' '.join(args)}: exit {result.returncode}\n{result.stdout}", flush=True)
+
+    def test_rendered_preparation_resources_at_both_resolutions(self):
+        self.stage_and_import()
+        prefix, env = self.display_command("1920x1080x24", x11=True)
+        for name, marker, labels in (
+            ("initial_preparation_resources", "281", ("installed", "retained", "nightly")),
+            ("nightly_resources", "282", ("same-cell-draft", "same-cell-committed", "reset-draft")),
+        ):
+            for size in ("1248x768", "1600x900"):
+                with self.subTest(name=name, size=size):
+                    args = ("godot", name, "--scenario-seed=21", "--gui",
+                            f"--resolution={size}", "--screenshots")
+                    result = self.invoke(*args, prefix=prefix, env=env)
+                    self.assert_godot_passed(result)
+                    self.assertIn("PASS:", result.stdout)
+                    self.assertIn("Replay log:", result.stdout)
+                    for label in labels:
+                        relative = f"game/.godot/issue-{marker}-{size}-{label}.png"
+                        self.assertTrue((self.review / relative).is_file(), relative)
+                        self.assertIn(f"Replay screenshot: {relative}", result.stdout)
+                    print(f"{self.sha} {' '.join(args)}: exit {result.returncode}\n{result.stdout}",
+                          flush=True)

@@ -864,6 +864,10 @@ class ReviewOnlyTests(unittest.TestCase):
         self.assertIn(f"`{mod.review_check.COMMAND} godot rowan_house_cast --scenario-seed=21`", text)
         self.assertIn("`--rowan-house-four`", text)
         self.assertIn("`--gui --screenshots`", text)
+        self.assertIn(f"`{mod.review_check.COMMAND} godot nightly_resources "
+                      "--scenario-seed=21 --gui --resolution=1248x768 --screenshots`", text)
+        self.assertIn(f"`{mod.review_check.COMMAND} godot natural_floorboards --scenario-seed=21`", text)
+        self.assertIn("supervised host procedure for the full suite/privacy export", text)
         self.assertIn("exact SHA, commands, modes/arguments, exit status/results and artifact paths", text)
         self.assertIn("unsupported or unavailable essential check", text)
 
