@@ -35,6 +35,14 @@ NIGHTLY_SCREENSHOT_TESTING = """\
    Expected: two installed dolls and 2 of 3 actions used.
 """
 
+MULTILINE_TESTING = """\
+4. Run: `python3 <script>`. Replace <script> with `tests/check.py`.
+   Expected:
+   ```text
+   OK
+   ```
+"""
+
 
 def sample_pr(sha='a' * 40):
     return {
@@ -89,6 +97,84 @@ class ParserTests(unittest.TestCase):
    ```
 2. Open `result.txt`. **Expected:** the markup is `<strong>PASS</strong>`.
 """)
+
+    def test_human_testing_rejects_unresolved_exact_commands(self):
+        for invocation in (
+            "1. Run: `python3 <script>`.",
+            "1. From the repository root, execute `python3 --script=<script>`.",
+            "1. Run the test:\n   ```sh\n   python3 <script>\n   ```",
+            "1. Run the following command:\n   ```\n   python3 <script>\n   ```",
+            "1. Run the suite: `python3 <script>`.",
+            "1. Run the suite:\n   ```\n   python3 <script>\n   ```",
+            "1. Run the suite: `python3 <script> --verbose`.",
+        ):
+            with self.subTest(invocation=invocation):
+                body = f"## Human Testing\n{invocation}\n   Expected: the suite reports OK.\n"
+                with self.assertRaisesRegex(mod.Blocked, "exact command to run") as error:
+                    mod.validate_human_testing(body)
+                self.assertNotIn("python3", str(error.exception))
+                self.assertNotIn("the suite reports OK", str(error.exception))
+                # Supplying a different slot, or another unresolved slot, is insufficient.
+                for replacement in ("Replace <file> with `tests/check.py`.",
+                                    "Replace <script> with `tests/<file>`."):
+                    with self.assertRaisesRegex(mod.Blocked, "exact command to run"):
+                        mod.validate_human_testing(body + replacement)
+
+    def test_human_testing_allows_supplied_command_values_and_labeled_syntax(self):
+        mod.validate_human_testing("## Human Testing\n" + MULTILINE_TESTING)
+        mod.validate_human_testing("""\
+## Human Testing
+1. Run the test:
+   ```bash
+   python3 <script> --seed=<seed>
+   ```
+   Replace `<script>` with `tests/check.py` and replace `<seed>` with `21`.
+   Expected: the suite reports OK.
+2. Inspect the usage. Syntax example: `tool <verb> <file>`.
+
+   Syntax example:
+   ```sh
+   tool <command> <file>
+   ```
+   Expected: the usage shows both arguments.
+3. Run `python3 -c 'print("<slot>")'`, then run `cat < result.txt > copy.txt`.
+   Expected: the output and the copy match.
+4. Use the existing `input` file. Run `cat <input> output.txt`.
+   Expected: `output.txt` matches `input`.
+5. Run the suite and compare the help to `tool <verb> <file>`.
+   Expected: the help lists both arguments.
+""")
+
+    def test_human_testing_accepts_attached_multiline_outcomes(self):
+        for continuation in (
+            "   The suite reports OK.",
+            "\n   The suite reports OK.",
+            "   ```text\n   OK\n   ```",
+            "```\n1. Example output\n## Example heading\n```",
+        ):
+            with self.subTest(continuation=continuation):
+                mod.validate_human_testing(
+                    f"## Human Testing\n1. Run `python3 tests/check.py`. **Expected:**\n"
+                    f"{continuation}\n2. Inspect the report. Expected: it shows OK."
+                )
+
+    def test_human_testing_rejects_empty_outcomes_before_unrelated_content(self):
+        for unrelated in (
+            "2. Inspect the report. Expected: it shows OK.",
+            "   - Inspect the report. Expected: it shows OK.",
+            "## Other checks\n   The suite reports OK.",
+            "   ### Other checks\n   The suite reports OK.",
+            "   Other checks\n   ------------",
+            "   Other checks\n   ============",
+            "   ```text\n   \n   ```",
+            "An unrelated paragraph.",
+        ):
+            with self.subTest(unrelated=unrelated), self.assertRaisesRegex(
+                mod.Blocked, "result after each 'Expected:'"
+            ):
+                mod.validate_human_testing(
+                    f"## Human Testing\n1. Run `python3 tests/check.py`.\n   Expected:\n\n{unrelated}"
+                )
 
     def test_human_testing_rejects_incomplete_instructions_with_specific_diagnostics(self):
         template = Path(__file__).resolve().parents[1] / ".github/pull_request_template.md"
@@ -454,7 +540,8 @@ class FlowTests(unittest.TestCase):
         calls = []
         sha = 'a' * 40
         pr = sample_pr(sha)
-        pr['body'] = 'Closes #14\n\n## Evidence\nReplays passed.\n\n' + NIGHTLY_SCREENSHOT_TESTING
+        pr['body'] = ('Closes #14\n\n## Evidence\nReplays passed.\n\n'
+                      + NIGHTLY_SCREENSHOT_TESTING + MULTILINE_TESTING)
         def cmd(argv, cwd, **kwargs):
             calls.append(('git', argv, cwd))
             if argv[:4] == ['git', 'worktree', 'add', '-b']:
@@ -649,7 +736,8 @@ class ReviewOnlyTests(unittest.TestCase):
     def test_existing_pr_is_reviewed_without_build_or_duplicate_development(self):
         agent_calls = []
         git_calls = []
-        self.pr["body"] = "Closes #15\n\n## Evidence\nReplays passed.\n\n" + NIGHTLY_SCREENSHOT_TESTING
+        self.pr["body"] = ("Closes #15\n\n## Evidence\nReplays passed.\n\n"
+                           + NIGHTLY_SCREENSHOT_TESTING + MULTILINE_TESTING)
         def git(argv, cwd, **kwargs):
             git_calls.append(argv)
             return self.sha
@@ -1000,7 +1088,8 @@ class HumanCorrectionTests(unittest.TestCase):
                 self.git("push", "-q", "origin", self.branch, cwd=cwd)
                 self.pr["headRefOid"] = self.git("rev-parse", "HEAD", cwd=cwd)
                 if update_testing:
-                    self.pr["body"] = "Closes #14\n\n## Evidence\nReplays passed.\n\n" + NIGHTLY_SCREENSHOT_TESTING
+                    self.pr["body"] = ("Closes #14\n\n## Evidence\nReplays passed.\n\n"
+                                       + NIGHTLY_SCREENSHOT_TESTING + MULTILINE_TESTING)
                 return "Pushed correction"
             self.assertEqual(role, "producer-reviewer")
             self.assertEqual(self.git("branch", "--show-current", cwd=cwd), "")

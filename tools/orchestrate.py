@@ -138,15 +138,30 @@ def existing_prs(issue: int, cwd: Path) -> None:
                           "review it rather than creating duplicate work.")
 
 
+TESTING_FENCE = re.compile(
+    r"(?ms)^[ \t]*(?P<fence>`{3,}|~{3,})(?P<info>[^\n]*)\n"
+    r"(?P<content>.*?)(?:(?P<close>^[ \t]*(?P=fence)[ \t]*(?=\n|\Z))|\Z)"
+)
+TESTING_STEP = r"[ \t]*(?:[-*+]|\d+[.)])"
+EXPECTED_LABEL = re.compile(r"(?i)\bExpected(?: results?| outcomes?)?\**:\**[ \t]*")
+RUN_CUE = (r"\b(?:run|execute|invoke)"
+           r"(?:[ \t]+(?:the[ \t]+)?(?:(?:following|exact)[ \t]+)?"
+           r"(?:command|test(?:[ \t]+suite)?|script|suite))?")
+COMMAND_SLOT = r"<([A-Za-z][A-Za-z0-9_-]*)>"
+# Skip quoted literals and shell comments. Only look for named slots at
+# argument or path boundaries, so redirections and quoted markup stay valid.
+# A standalone <input> before a literal output path can be paired redirection.
+COMMAND_PART = re.compile(
+    r"""(?m)'[^']*'|"(?:\\.|[^"\\])*"|\\[^\n]|(?<!\S)#[^\n]*"""
+    r"|(?<!\S)<[A-Za-z][A-Za-z0-9_-]*>(?=[ \t]+[A-Za-z0-9_./~][A-Za-z0-9_./~-]*(?:[ \t]|$))"
+    rf"|(?<![^\s/=-]){COMMAND_SLOT}(?=$|[\s/.-])"
+)
+
+
 def human_testing_prose(markdown: str) -> str:
     # Keep offsets and line breaks so headings can be located in the source.
     # Shell comments and numbered output inside fenced examples aren't PR structure.
-    return re.sub(
-        r"(?ms)^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n"
-        r".*?(?:^[ \t]*(?P=fence)[ \t]*(?=\n|\Z)|\Z)",
-        lambda block: re.sub(r"[^\n]", " ", block[0]),
-        markdown,
-    )
+    return TESTING_FENCE.sub(lambda block: re.sub(r"[^\n]", " ", block[0]), markdown)
 
 
 def human_testing_section(body: str) -> str:
@@ -157,6 +172,55 @@ def human_testing_section(body: str) -> str:
         human_testing_prose(body),
     )
     return body[match.start(1):match.end(1)].strip() if match else ""
+
+
+def validate_testing_commands(section: str, prose: str) -> None:
+    # Explicit substitution instructions can be anywhere in Human Testing.
+    substitutions = {
+        slot for slot, value in re.findall(
+            rf"(?i)\breplace[ \t]+`?{COMMAND_SLOT}`?[ \t]+with[ \t]+`([^`\n]+)`", prose
+        )
+        if value.strip() and not re.search(COMMAND_SLOT, value)
+    }
+    commands = re.findall(rf"(?i){RUN_CUE}[ \t]*:?[ \t]*`([^`\n]+)`", prose)
+    # Keep recognizing the legacy bare command slot without treating arbitrary
+    # angle-bracket prose as a command.
+    commands += re.findall(rf"(?im)(?:^[ \t]*|{RUN_CUE}[ \t]*:?[ \t]*)"
+                           r"`?(<command>)`?[. \t]*(?=$|\bexpected\b)", prose)
+    for fence in TESTING_FENCE.finditer(section):
+        preceding = section[:fence.start()].rstrip().rsplit("\n", 1)[-1]
+        if re.search(r"(?i)\b(?:syntax(?: example)?|example syntax|generic syntax)[ \t]*:$", preceding):
+            continue
+        if (label := EXPECTED_LABEL.search(preceding)) and not preceding[label.end():].strip():
+            continue
+        info = fence["info"].strip().lower()
+        if (info in {"sh", "shell", "bash", "zsh"}
+                or (not info and re.search(rf"(?i){RUN_CUE}[ \t]*:$", preceding))
+                or fence["content"].strip().lower() == "<command>"):
+            commands.append(fence["content"])
+
+    for command in commands:
+        for part in COMMAND_PART.finditer(command):
+            slot = part[1]
+            if slot and slot not in substitutions:
+                instruction = ("replace `<command>`." if slot.lower() == "command"
+                               else "supply a concrete value for each command placeholder.")
+                raise Blocked(f"Human Testing must contain the exact command to run; {instruction}")
+
+
+def attached_testing_outcome(section: str, after_line: int) -> bool:
+    continuation = re.compile(r"(?m)^[ \t]*\S[^\n]*").search(section, after_line)
+    if not continuation:
+        return False
+    if fence := TESTING_FENCE.match(section, continuation.start()):
+        return bool(fence["close"] and fence["content"].strip())
+
+    line = continuation[0]
+    return (line.startswith((" ", "\t"))
+            and not re.match(rf"(?:{TESTING_STEP}|[ \t]*#{{1,6}})(?:[ \t]|$)", line)
+            and not re.match(r"\n[ \t]*(?:=+|-+)[ \t]*(?:\n|$)", section[continuation.end():])
+            and not EXPECTED_LABEL.match(line.lstrip(" \t*"))
+            and bool(line.strip(" \t`*_—–-.")))
 
 
 def validate_human_testing(body: str) -> None:
@@ -177,24 +241,20 @@ def validate_human_testing(body: str) -> None:
         # The match contains only fixed tokens, never surrounding PR text.
         raise Blocked(f"Human Testing must contain concrete instructions; "
                       f"replace the placeholder `{placeholder[0].lower()}`.")
-    if re.search(r"(?im)(?:^[ \t]*|\b(?:run|execute|invoke)[ \t]*:?[ \t]*)"
-                 r"`?<command>`?[. \t]*(?=$|\bexpected\b)", section):
-        raise Blocked("Human Testing must contain the exact command to run; replace `<command>`.")
-
     prose = human_testing_prose(section)
-    steps = re.findall(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(\S[^\n]*)", prose)
+    validate_testing_commands(section, prose)
+    steps = re.findall(rf"(?m)^{TESTING_STEP}[ \t]+(\S[^\n]*)", prose)
     if not steps:
         raise Blocked("Human Testing must contain at least one numbered or bulleted step.")
-    expected_label = re.compile(r"(?i)\bExpected(?: results?| outcomes?)?\**:\**[ \t]*")
-    if any(re.fullmatch(r"<[^<>\n]+>", expected_label.split(step, maxsplit=1)[0].strip(" \t`*_."))
+    if any(re.fullmatch(r"<[^<>\n]+>", EXPECTED_LABEL.split(step, maxsplit=1)[0].strip(" \t`*_."))
            for step in steps):
         raise Blocked("Human Testing must contain an action in each step; "
                       "replace the standalone angle-bracket placeholder.")
 
-    outcomes = [line[label.end():] for line in prose.splitlines()
-                if (label := expected_label.search(line))]
-    if any(not outcome.strip(" \t`*_—–-.") for outcome in outcomes):
-        raise Blocked("Human Testing must contain a result after each 'Expected:' label.")
+    outcomes = list(re.finditer(rf"{EXPECTED_LABEL.pattern}([^\n]*)", prose))
+    for outcome in outcomes:
+        if not outcome[1].strip(" \t`*_—–-.") and not attached_testing_outcome(section, outcome.end() + 1):
+            raise Blocked("Human Testing must contain a result after each 'Expected:' label.")
     if not outcomes and not re.search(r"(?i)\b(?:should|verify|confirm)[ \t]+\S", prose):
         raise Blocked("Human Testing must contain an observable outcome; "
                       "add 'Expected: ...' or state what to verify.")
