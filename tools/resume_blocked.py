@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Supervise one owner-authorized Build attempt in a retained blocked worktree."""
+"""Supervise reconciliation or one Build attempt in a retained blocked worktree."""
 
 import argparse
+from dataclasses import asdict, dataclass
 import datetime as dt
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import secrets
+from shlex import quote
 import stat
 import sys
 
@@ -28,14 +30,34 @@ ORIGIN_URL = rf"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)
 SHA = r"[0-9a-f]{40}"
 
 
-def git(repo, *args):
-    return runner.run_cmd(["git", "--no-optional-locks", *args], repo)
+def git(repo, *args, **options):
+    return runner.run_cmd(["git", "--no-optional-locks", *args], repo, **options)
+
+
+@dataclass(frozen=True)
+class Checkout:
+    head: str
+    main: str
+    published: str | None
+    merge_base: str
+    committed: str
+    status: str
+    unstaged: str
+    staged: str
+    untracked: list
+
+    @property
+    def needs_merge(self):
+        return self.merge_base != self.main
+
+    @property
+    def pending(self):
+        return self.status, self.staged, self.unstaged, self.untracked
 
 
 def untracked_snapshot(dev):
     # Use NUL-delimited paths, including names with leading spaces or newlines.
-    paths = runner.run_cmd(["git", "--no-optional-locks", "ls-files", "--others",
-                            "--exclude-standard", "-z"], dev, strip_output=False)
+    paths = git(dev, "ls-files", "--others", "--exclude-standard", "-z", nul_delimited=True)
     files = []
     for name in paths.split("\0")[:-1]:
         path = dev / name
@@ -128,7 +150,7 @@ def refuse_hidden_index_entries(dev):
                                  "inspect and reconcile the checkout before continuing.")
 
 
-def checkout_snapshot(repo, issue, branch, dev):
+def checkout_snapshot(repo, issue, branch, dev, *, reconcile=False):
     if dev.parent != repo.parent or not re.fullmatch(
             rf"{re.escape(repo.name)}-agent-{issue}-.+", dev.name):
         raise runner.Blocked("Retained development worktree is outside the runner's assigned paths.")
@@ -179,29 +201,148 @@ def checkout_snapshot(repo, issue, branch, dev):
            for name in remote):
         raise runner.Blocked("Competing remote branch for the assigned issue.")
     main = remote.get(main_ref)
-    if not main or git(repo, "rev-parse", "HEAD") != main:
-        raise runner.Blocked("Primary main is not current with GitHub; reconcile it separately.")
+    if not main:
+        raise runner.Blocked("GitHub did not advertise main; verify origin before continuing.")
+    if git(repo, "rev-parse", "HEAD") != main:
+        raise runner.Blocked(f"Primary main is stale (GitHub main is {main}); update the clean primary "
+                             "checkout separately with git pull --ff-only origin main, then preview again.")
+    published = remote.get(ref)
+    if published:
+        try:
+            git(dev, "cat-file", "-e", f"{published}^{{commit}}")
+        except runner.Blocked as error:
+            raise runner.Blocked(f"Published branch {branch} at {published} is missing locally. "
+                                 f"From the primary checkout, run git fetch origin {quote(branch)} "
+                                 "and inspect its relationship to retained HEAD before previewing again.") from error
+        try:
+            git(dev, "merge-base", "--is-ancestor", published, head)
+        except runner.Blocked as error:
+            raise runner.Blocked(f"Published branch {branch} at {published} is not a verified ancestor "
+                                 f"of retained HEAD {head}. Inspect and reconcile the two histories "
+                                 "under owner supervision; do not force-push.") from error
     try:
-        git(dev, "merge-base", "--is-ancestor", main, head)
-        if ref in remote:
-            git(dev, "merge-base", "--is-ancestor", remote[ref], head)
+        bases = git(dev, "merge-base", "--all", main, head).splitlines()
     except runner.Blocked as error:
-        raise runner.Blocked("Current main or the published issue branch is not a verified ancestor "
-                             "of retained HEAD. Reconcile separately without discarding edits.") from error
+        raise runner.Blocked("Cannot verify shared history between current main and retained HEAD. "
+                             "Inspect the histories separately before merging.") from error
+    if len(bases) != 1 or not re.fullmatch(SHA, bases[0]):
+        raise runner.Blocked("Cannot verify a unique common base with main; inspect the histories separately.")
+    base = bases[0]
 
     refuse_hidden_index_entries(dev)
-    diff = ("diff", "--no-ext-diff", "--no-textconv")
+    diff = ("diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none")
     if (git(dev, *diff, "--name-only", main, "--", *POLICY_PATHS)
             or git(dev, *diff, "--cached", "--name-only", main, "--", *POLICY_PATHS)
             or git(dev, *diff, "--name-only", main, head, "--", *POLICY_PATHS)
+            or git(dev, *diff, "--name-only", base, main, "--", *POLICY_PATHS)
             or git(dev, "ls-files", "--others", "--", *POLICY_PATHS)):
-        raise runner.Blocked("Retained OpenCode policy or agent instructions differ from trusted main.")
+        raise runner.Blocked("Trusted OpenCode policy or agent instructions changed. Inspect the policy "
+                             "diffs with the owner before reconciling; recovery cannot approve policy changes.")
     if git(dev, "ls-files", "--unmerged"):
         raise runner.Blocked("Retained index contains unresolved conflicts.")
-    status = git(dev, "status", "--short", "--untracked-files=all")
-    return (head, main, remote.get(ref), status, git(dev, *diff, "--binary"),
-            git(dev, *diff, "--cached", "--binary"), git(dev, *diff, "--stat", main, head),
-            untracked_snapshot(dev))
+    if base != main and not reconcile:
+        raise runner.Blocked(f"Current main advanced to {main}; retained HEAD {head} has verified "
+                             "history but does not contain it. Run --reconcile-preview, then take "
+                             "a fresh --dry-run after owner-authorized reconciliation.")
+    return Checkout(head, main, published, base, git(dev, *diff, "--stat", main, head),
+                    git(dev, "status", "--porcelain=v1", "--untracked-files=all",
+                        "--ignore-submodules=none", strip_output=False).removesuffix("\n"),
+                    git(dev, *diff, "--binary", nul_delimited=True),
+                    git(dev, *diff, "--cached", "--binary", nul_delimited=True),
+                    untracked_snapshot(dev))
+
+
+def merge_tree(dev, snapshot):
+    # This writes Git objects, so run it only after approval, under the runner lock.
+    # Checking the actual merge result also covers paths produced by rename detection.
+    tree = git(dev, "merge-tree", "--write-tree", snapshot.head, snapshot.main,
+               timeout=120).partition("\n")[0]
+    if not re.fullmatch(SHA, tree):
+        raise runner.Blocked("Git did not return a verifiable merge tree.")
+    if git(dev, "diff", "--name-only", "--ignore-submodules=none", snapshot.main, tree,
+           "--", *POLICY_PATHS):
+        raise runner.Blocked("The merge result would change trusted OpenCode policy or agent instructions.")
+    return tree
+
+
+def refuse_untracked_collisions(dev, head, tree):
+    changed = {PurePosixPath(path) for path in git(
+        dev, "diff", "--name-only", "--no-renames", "-z", head, tree,
+        nul_delimited=True).split("\0")[:-1]}
+    changed_dirs = {parent for path in changed for parent in path.parents}
+    # Include ignored files: Git's overwrite protection can depend on ignore rules
+    # that the merge itself is changing.
+    for name in git(dev, "ls-files", "--others", "-z", nul_delimited=True).split("\0")[:-1]:
+        path = PurePosixPath(name)
+        if path in changed or path in changed_dirs or changed.intersection(path.parents):
+            raise runner.Blocked(f"Merge would touch a local untracked or ignored path: {name!r}.")
+
+
+def reconcile_checkout(args, repo, run_home, branch, dev, snapshot, token, previous, evidence, recheck):
+    if not snapshot.needs_merge:
+        raise runner.Blocked("Retained HEAD already contains current main. Use the standard --dry-run.")
+    kind = "fast-forward" if snapshot.merge_base == snapshot.head else "merge commit"
+    dev_git = f"git -C {quote(str(dev))}"
+    print(f"Plan: merge pinned main {snapshot.main} into {branch} ({kind} if successful).\n"
+          "Git will check for merge conflicts and overlapping local work. "
+          "Ignored files are protected; no push or Build is part of this operation.", flush=True)
+    if snapshot.staged:
+        raise runner.Blocked(f"Git merge cannot reliably preserve a staged index. Review it with "
+                             f"{dev_git} diff --cached. If those edits are ready to commit, "
+                             f"run {dev_git} commit -m 'Preserve staged assignment work' "
+                             "to retain them in history without staging unstaged or untracked edits; "
+                             "then take a new reconciliation preview.")
+    if args.reconcile_preview:
+        print(f"Reconciliation token: {token}\nNo fetch, checkout changes, status writes or agent sessions.")
+        return 0
+    if args.approve_reconcile != token:
+        raise runner.Blocked("Reconciliation preview is stale or mismatched; run --reconcile-preview again.")
+
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    audit = run_home / f"issue-{args.issue}-reconcile-{stamp}-{secrets.token_hex(3)}"
+    audit.mkdir()
+    state = audit / "state.json"
+    runner.write_state(state, phase="reconciling", issue=args.issue, model=args.model, branch=branch,
+                       development_worktree=str(dev), previous_attempt=str(previous),
+                       failure_transcript=str(evidence), preview_token=token,
+                       authorized_head=snapshot.head, main_at_start=snapshot.main,
+                       remote_head_at_start=snapshot.published, pending_paths=snapshot.status)
+    print(f"Reconciliation audit: {state}", flush=True)
+    try:
+        tree = merge_tree(dev, snapshot)
+        recheck(args.issue)
+        if checkout_snapshot(repo, args.issue, branch, dev, reconcile=True) != snapshot:
+            raise runner.Blocked("Retained checkout or remote refs changed before merge.")
+        refuse_untracked_collisions(dev, snapshot.head, tree)
+        git(dev, "-c", "rerere.enabled=false", "-c", "submodule.recurse=false", "merge",
+            "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "--strategy=ort",
+            snapshot.main, timeout=120)
+        result = checkout_snapshot(repo, args.issue, branch, dev)
+        if (result.main != snapshot.main or result.published != snapshot.published
+                or result.pending != snapshot.pending):
+            raise runner.Blocked("Remote refs or pending work changed during reconciliation.")
+        if snapshot.merge_base == snapshot.head:
+            expected_head = result.head == snapshot.main
+        else:
+            parents = git(dev, "rev-list", "--parents", "-n", "1", result.head).split()
+            expected_head = parents == [result.head, snapshot.head, snapshot.main]
+        if not expected_head or git(dev, "rev-parse", f"{result.head}^{{tree}}") != tree:
+            raise runner.Blocked("Reconciled HEAD does not match the authorized Git operation.")
+        runner.write_state(state, phase="reconciled", reconciled_head=result.head)
+    except (runner.Blocked, board.ReadError, selector.SelectionError, OSError, ValueError,
+            AttributeError, KeyError, TypeError, KeyboardInterrupt) as error:
+        runner.record_failure(state, error)
+        if isinstance(error, KeyboardInterrupt):
+            print(f"Reconciliation interrupted. Inspect {dev_git} status before resuming.", file=sys.stderr)
+            raise
+        raise runner.Blocked(f"Reconciliation stopped: {error}\nInspect {dev_git} status "
+                             "and the audit. Resolve any merge conflicts under owner supervision, "
+                             "or commit the named overlapping tracked edits if ready. For a collision "
+                             "with an untracked or ignored path, move only that path to a safe location "
+                             "before taking a fresh preview.") from error
+    print(f"Reconciled {branch}: {snapshot.head} -> {result.head}. "
+          "Take a fresh standard --dry-run and explicitly authorize resume before Build.")
+    return 0
 
 
 def resume(args, repo, run_home, project):
@@ -221,16 +362,33 @@ def resume(args, repo, run_home, project):
     if scope[0] != info or history[0].get("title") != info["title"]:
         raise runner.Blocked("Issue scope or title differs from the retained assignment; reconcile manually.")
     refuse_prs(repo, issue, branch)
-    snapshot = checkout_snapshot(repo, issue, branch, dev)
-    head, main, remote_head, status, _, _, committed, _ = snapshot
+    reconcile = args.reconcile_preview or args.approve_reconcile is not None
+    snapshot = checkout_snapshot(repo, issue, branch, dev, reconcile=reconcile)
+    head, main, remote_head = snapshot.head, snapshot.main, snapshot.published
     run_ready.require_status(project, issue, "Blocked")
-    token = hashlib.sha256(json.dumps([scope, project.number, branch, str(dev), snapshot, history],
-                                      sort_keys=True).encode()).hexdigest()
+    token = hashlib.sha256(json.dumps(
+        ["reconcile" if reconcile else "resume", scope, project.number, branch, str(dev),
+         asdict(snapshot), history], sort_keys=True).encode()).hexdigest()
     print(f"Retained branch: {branch}\nWorktree: {dev}\nHEAD: {head}\nRemote main: {main}"
           f"\nRemote branch: {remote_head or '(not published)'}\nPrevious attempt: {previous}"
           f"\nFailure: {history[-1]['reason']}\nTranscript to inspect: {evidence}"
-          f"\nCommitted diff summary:\n{committed or '(none)'}"
-          f"\nPending changes:\n{status or '(none)'}", flush=True)
+          f"\nCommitted diff summary:\n{snapshot.committed or '(none)'}"
+          f"\nPending changes (index / worktree; ?? means untracked):\n"
+          f"{snapshot.status or '(none)'}", flush=True)
+
+    def recheck(number):
+        if approved_scope(repo, number) != scope:
+            raise run_ready.BoardError("Approved issue scope or native prerequisites changed.")
+        refuse_prs(repo, number, branch)
+        return selector.Selection([number], [])
+
+    if reconcile:
+        def verify_reconciliation(number):
+            recheck(number)
+            run_ready.require_status(project, number, "Blocked")
+
+        return reconcile_checkout(args, repo, run_home, branch, dev, snapshot, token, previous, evidence,
+                                  verify_reconciliation)
     if args.dry_run:
         print(f"Preview token: {token}\nNo fetch, checkout changes, status writes or agent sessions.")
         return 0
@@ -255,12 +413,6 @@ def resume(args, repo, run_home, project):
                        remote_head_at_start=remote_head)
     print(f"Recovery state/logs: {state_dir}", flush=True)
     timeout = args.timeout_minutes * 60
-
-    def recheck(number):
-        if approved_scope(repo, number) != scope:
-            raise run_ready.BoardError("Approved issue scope or native prerequisites changed.")
-        refuse_prs(repo, number, branch)
-        return selector.Selection([number], [])
 
     def execute(_args, *, claim, verify_status):
         launch = claim(issue)
@@ -337,6 +489,8 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="read-only preflight and preview token")
     mode.add_argument("--approve-resume", metavar="TOKEN", help="authorize one attempt for the inspected preview")
+    mode.add_argument("--reconcile-preview", action="store_true", help="preview merging advanced main without writing")
+    mode.add_argument("--approve-reconcile", metavar="TOKEN", help="authorize only the previewed merge of main")
     parser.add_argument("--timeout-minutes", type=int, default=60)
     args = parser.parse_args(argv)
     if args.issue < 1 or not 1 <= args.timeout_minutes <= 180:
@@ -348,7 +502,7 @@ def main(argv=None):
         runner.primary_checkout(repo)
         if run_home.is_symlink():
             raise runner.Blocked("Runner audit directory must not be a symlink.")
-        with runner.pilot_lock(run_home, read_only=args.dry_run):
+        with runner.pilot_lock(run_home, read_only=args.dry_run or args.reconcile_preview):
             return resume(args, repo, run_home, project)
     except (runner.Blocked, board.ReadError, selector.SelectionError, OSError, ValueError) as error:
         print(f"BLOCKED: {error}", file=sys.stderr)
