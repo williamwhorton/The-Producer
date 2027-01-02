@@ -52,14 +52,18 @@ class Checkout:
 
     @property
     def pending(self):
-        return self.status, self.staged, self.unstaged, self.untracked
+        return self.staged, self.unstaged, self.untracked
 
 
-def untracked_snapshot(dev):
+def untracked_paths(dev, *, include_ignored=False):
     # Use NUL-delimited paths, including names with leading spaces or newlines.
-    paths = git(dev, "ls-files", "--others", "--exclude-standard", "-z", nul_delimited=True)
+    excludes = () if include_ignored else ("--exclude-standard",)
+    return git(dev, "ls-files", "--others", *excludes, "-z", nul_delimited=True).split("\0")[:-1]
+
+
+def untracked_snapshot(dev, paths):
     files = []
-    for name in paths.split("\0")[:-1]:
+    for name in paths:
         path = dev / name
         mode = path.lstat().st_mode
         if stat.S_ISLNK(mode):
@@ -150,7 +154,30 @@ def refuse_hidden_index_entries(dev):
                                  "inspect and reconcile the checkout before continuing.")
 
 
-def checkout_snapshot(repo, issue, branch, dev, *, reconcile=False):
+def require_current_primary_main(repo, main):
+    local = git(repo, "rev-parse", "HEAD")
+    if local == main:
+        return
+    try:
+        git(repo, "cat-file", "-e", f"{main}^{{commit}}")
+    except runner.Blocked as error:
+        raise runner.Blocked(f"GitHub main {main} is not available locally. Run git fetch origin main "
+                             "from the primary checkout, then preview again to diagnose its ancestry.") from error
+    local_only, remote_only = git(repo, "rev-list", "--left-right", "--count", f"{local}...{main}").split()
+    if local_only == "0" and remote_only != "0":
+        raise runner.Blocked(f"Primary main {local} is behind GitHub main {main}. From the clean primary "
+                             "checkout, run git pull --ff-only origin main, then preview again.")
+    inspect = f"Run git log --left-right --oneline HEAD...{main} from the primary checkout."
+    if remote_only == "0" and local_only != "0":
+        raise runner.Blocked(f"Primary main {local} is ahead of GitHub main {main}. {inspect} "
+                             "Preserve the local commits and decide how to handle them with the owner.")
+    if local_only != "0" and remote_only != "0":
+        raise runner.Blocked(f"Primary main {local} has diverged from GitHub main {main}. {inspect} "
+                             "Reconcile both histories with the owner before previewing again.")
+    raise runner.Blocked(f"Cannot verify the ancestry of primary main {local} and GitHub main {main}. {inspect}")
+
+
+def checkout_snapshot(repo, issue, branch, dev, *, reconcile=False, pending_paths=None):
     if dev.parent != repo.parent or not re.fullmatch(
             rf"{re.escape(repo.name)}-agent-{issue}-.+", dev.name):
         raise runner.Blocked("Retained development worktree is outside the runner's assigned paths.")
@@ -203,9 +230,7 @@ def checkout_snapshot(repo, issue, branch, dev, *, reconcile=False):
     main = remote.get(main_ref)
     if not main:
         raise runner.Blocked("GitHub did not advertise main; verify origin before continuing.")
-    if git(repo, "rev-parse", "HEAD") != main:
-        raise runner.Blocked(f"Primary main is stale (GitHub main is {main}); update the clean primary "
-                             "checkout separately with git pull --ff-only origin main, then preview again.")
+    require_current_primary_main(repo, main)
     published = remote.get(ref)
     if published:
         try:
@@ -249,7 +274,7 @@ def checkout_snapshot(repo, issue, branch, dev, *, reconcile=False):
                         "--ignore-submodules=none", strip_output=False).removesuffix("\n"),
                     git(dev, *diff, "--binary", nul_delimited=True),
                     git(dev, *diff, "--cached", "--binary", nul_delimited=True),
-                    untracked_snapshot(dev))
+                     untracked_snapshot(dev, untracked_paths(dev) if pending_paths is None else pending_paths))
 
 
 def merge_tree(dev, snapshot):
@@ -272,10 +297,12 @@ def refuse_untracked_collisions(dev, head, tree):
     changed_dirs = {parent for path in changed for parent in path.parents}
     # Include ignored files: Git's overwrite protection can depend on ignore rules
     # that the merge itself is changing.
-    for name in git(dev, "ls-files", "--others", "-z", nul_delimited=True).split("\0")[:-1]:
+    paths = untracked_paths(dev, include_ignored=True)
+    for name in paths:
         path = PurePosixPath(name)
         if path in changed or path in changed_dirs or changed.intersection(path.parents):
             raise runner.Blocked(f"Merge would touch a local untracked or ignored path: {name!r}.")
+    return set(paths)
 
 
 def reconcile_checkout(args, repo, run_home, branch, dev, snapshot, token, previous, evidence, recheck):
@@ -313,13 +340,17 @@ def reconcile_checkout(args, repo, run_home, branch, dev, snapshot, token, previ
         recheck(args.issue)
         if checkout_snapshot(repo, args.issue, branch, dev, reconcile=True) != snapshot:
             raise runner.Blocked("Retained checkout or remote refs changed before merge.")
-        refuse_untracked_collisions(dev, snapshot.head, tree)
-        git(dev, "-c", "rerere.enabled=false", "-c", "submodule.recurse=false", "merge",
+        existing_untracked = refuse_untracked_collisions(dev, snapshot.head, tree)
+        git(dev, "-c", "core.hooksPath=/dev/null", "-c", "rerere.enabled=false",
+            "-c", "submodule.recurse=false", "merge",
             "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "--strategy=ort",
             snapshot.main, timeout=120)
-        result = checkout_snapshot(repo, args.issue, branch, dev)
+        # Compare the original pending paths even if the merged ignore rules now hide them.
+        pending_paths = [name for name, _, _ in snapshot.untracked]
+        result = checkout_snapshot(repo, args.issue, branch, dev, pending_paths=pending_paths)
         if (result.main != snapshot.main or result.published != snapshot.published
-                or result.pending != snapshot.pending):
+                or result.pending != snapshot.pending
+                or set(untracked_paths(dev)).difference(existing_untracked)):
             raise runner.Blocked("Remote refs or pending work changed during reconciliation.")
         if snapshot.merge_base == snapshot.head:
             expected_head = result.head == snapshot.main

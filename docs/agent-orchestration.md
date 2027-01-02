@@ -210,7 +210,9 @@ Use the same clean primary checkout, owner login, `ISSUE` and original `MODEL` a
 
    | Diagnostic | Owner action |
    | --- | --- |
-   | Primary `main` is stale | In the clean primary checkout, run `git pull --ff-only origin main`; if that fails, inspect the primary history separately. Preview again after it is current. |
+   | GitHub `main` commit is not available locally | From the primary checkout, run `git fetch origin main`, then preview again to determine the relationship. |
+   | Primary `main` is behind GitHub `main` | In the clean primary checkout, run `git pull --ff-only origin main`, then preview again. |
+   | Primary `main` is ahead of or has diverged from GitHub `main` | Use the `git log --left-right --oneline HEAD...` command printed by the runner to inspect both histories. Preserve the local commits and resolve the mismatch under owner supervision before previewing again. A fast-forward-only pull cannot resolve this mismatch. |
    | The published issue commit is missing locally | Run `git fetch origin "$BRANCH"` from the primary checkout with `BRANCH` set to the exact published issue branch named in the diagnostic. Inspect the local and published histories, then preview again. If the published SHA is still not an ancestor, reconcile those histories under owner supervision before using this path. |
    | Trusted policy changed, checkout is mismatched, or another run/PR exists | Inspect the named policy, checkout, claim or PR evidence. Resolve the blocker under the existing owner workflow before retrying. |
    | There are staged edits | Set `DEV` to the printed retained worktree path. Run `git -C "$DEV" diff --cached`. If every staged change is ready to record, run `git -C "$DEV" commit -m 'Preserve staged assignment work'`. This records just the staged changes and leaves unstaged and untracked work in place. Take a fresh reconciliation preview. |
@@ -222,7 +224,7 @@ Use the same clean primary checkout, owner login, `ISSUE` and original `MODEL` a
    python3 tools/resume_blocked.py "$ISSUE" --model "$MODEL" --approve-reconcile "$TOKEN"
    ```
 
-   The runner takes the shared lock, rechecks the preview, and checks Git's merge result for conflicts and collisions with untracked or ignored files before merging the pinned main SHA. An approved operation can write Git objects for that check. On success it verifies the resulting HEAD and pending changes. No push, Project transition, or OpenCode session occurs. Inspect the new audit in `../.The-Producer-agent-runs/issue-N-reconcile-.../state.json`; prior state and transcripts stay in place.
+   The runner takes the shared lock, rechecks the preview, and checks Git's merge result for conflicts and collisions with untracked or ignored files before merging the pinned main SHA with Git hooks disabled for that command. An approved operation can write Git objects for that check. On success it verifies the resulting HEAD, tracked diffs, and the original untracked files even if the merge adds an ignore rule that covers them. No push, Project transition, or OpenCode session occurs. Inspect the new audit in `../.The-Producer-agent-runs/issue-N-reconcile-.../state.json`; prior state and transcripts stay in place.
 
    On failure, use `git -C "$DEV" status --short --untracked-files=all` and the audit. For a committed conflict, inspect `git -C "$DEV" log --left-right --oneline "HEAD...$MAIN_SHA"` and resolve under owner supervision; if Git left an in-progress merge, inspect and resolve it before continuing. For an overlapping tracked edit, review and commit the named edit if ready; for a colliding untracked or ignored path, move only the named file to a safe location and inspect how to reintegrate it. Do not force-push, discard pending changes, or launch Build while reconciliation is unresolved.
 
