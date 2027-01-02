@@ -14,6 +14,25 @@ from tools import blocker
 from tools import orchestrate as mod
 
 
+# Adapted from the Human Testing text rejected during PR #291's correction.
+NIGHTLY_SCREENSHOT_TESTING = """\
+## Human Testing
+
+1. From the repository root run the rendered replay at both resolutions:
+
+   ```sh
+   godot --path game --display-driver x11 --audio-driver Dummy --resolution 1248x768 --script res://tests/nightly_resources.gd -- --scenario-seed=21 --screenshots
+   godot --path game --display-driver x11 --audio-driver Dummy --resolution 1600x900 --script res://tests/nightly_resources.gd -- --scenario-seed=21 --screenshots
+   ```
+
+   Expected: the replay reports PASS for both runs.
+2. Inspect `game/.godot/issue-282-<resolution>-same-cell-draft.png` for each resolution.
+   Expected: two previews, a rejected overlapping drop, and 1 / 3 actions remaining.
+3. Inspect `game/.godot/issue-282-<resolution>-same-cell-committed.png` for each resolution.
+   Expected: two installed dolls and 2 of 3 actions used.
+"""
+
+
 def sample_pr(sha='a' * 40):
     return {
         'number': 90, 'url': 'https://github.com/williamwhorton/The-Producer/pull/90',
@@ -60,6 +79,47 @@ class ParserTests(unittest.TestCase):
         ):
             with self.subTest(body=body), self.assertRaises(mod.Blocked):
                 mod.validate_human_testing(body)
+
+    def test_human_testing_allows_nightly_screenshot_fixture_and_technical_notation(self):
+        mod.validate_human_testing(NIGHTLY_SCREENSHOT_TESTING)
+        mod.validate_human_testing("""\
+## Human Testing
+1. Run the concrete command below. The generic syntax is `printf <format> <value>`;
+   the help also shows `tool <command> <file>`.
+   ```sh
+   # Example comparison and redirection
+   python3 -c 'print("<strong>PASS</strong>" if 2 < 3 and 3 > 2 else "FAIL")' > result.txt
+   ```
+2. Open `result.txt`. **Expected:** the markup is `<strong>PASS</strong>`.
+""")
+
+    def test_human_testing_rejects_incomplete_instructions_with_specific_diagnostics(self):
+        template = Path(__file__).resolve().parents[1] / ".github/pull_request_template.md"
+        with self.assertRaisesRegex(mod.Blocked, "<exact command, if applicable>"):
+            mod.validate_human_testing(template.read_text())
+
+        valid_step = "1. Run `python3 -m unittest`. Expected: the summary ends in OK.\n"
+        for incomplete, diagnostic in (
+            ("2. Exercise `<feature or behavior>`.", "<feature or behavior>"),
+            ("2. Run: `<command>`.", "<command>"),
+            ("2. Run the required test:\n   ```sh\n   <command>\n   ```", "<command>"),
+            ("2. `<write acceptance steps here>`", "standalone angle-bracket placeholder"),
+            ("2. `<steps>`. Expected: the window stays open.", "standalone angle-bracket placeholder"),
+            ("2. Inspect the output. **Expected:**", "result after each 'Expected:'"),
+            ("2. Inspect the log. Expected outcome: —", "result after each 'Expected:'"),
+            ("2. Review remaining cases. TODO", "`todo`"),
+            ("2. Inspect the panel. Expected: TBD", "`tbd`"),
+            ("2. REPLACE WITH private-command-arguments", "`replace with`"),
+            ("2. Inspect the page. Expected: `<observable result>`.", "<observable result>"),
+        ):
+            with self.subTest(incomplete=incomplete), self.assertRaisesRegex(mod.Blocked, diagnostic) as error:
+                mod.validate_human_testing("## Human Testing\n" + valid_step + incomplete)
+            self.assertNotIn("private-command-arguments", str(error.exception))
+
+        with self.assertRaisesRegex(mod.Blocked, "numbered or bulleted step"):
+            mod.validate_human_testing("## Human Testing\n```text\n1. Expected: output\n```")
+        with self.assertRaisesRegex(mod.Blocked, "observable outcome"):
+            mod.validate_human_testing("## Human Testing\n1. Run the command given in the documentation.")
 
     def test_pr_requires_correct_commit_scope_and_evidence(self):
         p = sample_pr()
@@ -253,13 +313,17 @@ class FlowTests(unittest.TestCase):
     def test_success_developer_then_fresh_reviewer(self):
         calls = []
         sha = 'a' * 40
+        pr = sample_pr(sha)
+        pr['body'] = 'Closes #14\n\n## Evidence\nReplays passed.\n\n' + NIGHTLY_SCREENSHOT_TESTING
         def cmd(argv, cwd, **kwargs):
             calls.append(('git', argv, cwd))
+            if argv[:4] == ['git', 'worktree', 'add', '-b']:
+                pr['headRefName'] = argv[4]
             if argv[:3] == ['git', 'rev-parse', 'FETCH_HEAD']:
                 return sha
             return sha
-        def pr(branch, issue, cwd):
-            return {**sample_pr(), 'headRefName': branch}
+        def github(argv, cwd):
+            return [{'number': pr['number']}] if argv[:3] == ['gh', 'pr', 'list'] else pr.copy()
         def agent(argv, cwd, logfile, timeout):
             calls.append(('agent', argv, cwd))
             if 'producer-reviewer' in argv:
@@ -267,7 +331,7 @@ class FlowTests(unittest.TestCase):
             return 'REVIEW_VERDICT: APPROVE' if 'producer-reviewer' in argv else 'Developer done'
         with patch.object(mod, 'preflight', return_value=self.issue), \
              patch.object(mod, 'run_cmd', side_effect=cmd), \
-              patch.object(mod, 'pr_details', side_effect=pr), \
+              patch.object(mod, 'json_cmd', side_effect=github), \
               patch.object(mod, 'verify_checkout') as verify, \
               patch.object(mod, 'prepare_review_checks') as stage, \
              patch.object(mod, 'run_agent', side_effect=agent):
@@ -435,15 +499,21 @@ class ReviewOnlyTests(unittest.TestCase):
     def test_existing_pr_is_reviewed_without_build_or_duplicate_development(self):
         agent_calls = []
         git_calls = []
+        self.pr["body"] = "Closes #15\n\n## Evidence\nReplays passed.\n\n" + NIGHTLY_SCREENSHOT_TESTING
         def git(argv, cwd, **kwargs):
             git_calls.append(argv)
             return self.sha
         def agent(argv, cwd, logfile, timeout):
             agent_calls.append((argv, cwd, logfile))
             return "Evidence checked.\nREVIEW_VERDICT: APPROVE"
+        def github(argv, cwd):
+            if argv[:3] == ["gh", "pr", "list"]:
+                return [{"number": self.pr["number"]}]
+            if "--json" in argv and "body" in argv[argv.index("--json") + 1]:
+                return self.pr.copy()
+            return self.overview
         with patch.object(mod, "preflight") as preflight, \
-             patch.object(mod, "json_cmd", return_value=self.overview), \
-             patch.object(mod, "pr_details", return_value=self.pr), \
+             patch.object(mod, "json_cmd", side_effect=github), \
              patch.object(mod, "run_cmd", side_effect=git), \
               patch.object(mod, "verify_checkout") as verify, \
               patch.object(mod, "prepare_review_checks") as stage, \
@@ -776,7 +846,7 @@ class HumanCorrectionTests(unittest.TestCase):
                 self.git("push", "-q", "origin", self.branch, cwd=cwd)
                 self.pr["headRefOid"] = self.git("rev-parse", "HEAD", cwd=cwd)
                 if update_testing:
-                    self.pr["body"] = self.pr["body"].replace("markers are visible", "both rooms are visible")
+                    self.pr["body"] = "Closes #14\n\n## Evidence\nReplays passed.\n\n" + NIGHTLY_SCREENSHOT_TESTING
                 return "Pushed correction"
             self.assertEqual(role, "producer-reviewer")
             self.assertEqual(self.git("branch", "--show-current", cwd=cwd), "")
