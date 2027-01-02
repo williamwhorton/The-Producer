@@ -230,9 +230,20 @@ Use the same clean primary checkout, owner login, `ISSUE` and original `MODEL` a
 
 4. After successful reconciliation, run `python3 tools/resume_blocked.py "$ISSUE" --model "$MODEL" --dry-run` again. Review the updated checkout and use the new **resume** token with `--approve-resume` only if you want to start Build.
 
+If an interrupted or failed apply may have reached Git merge, the runner reports the unresolved audit and refuses preview tokens and Build, even if retained HEAD already contains `main`. A failure recorded before Git merge was invoked can be retried with a fresh reconciliation preview after fixing its cause. Older failed audits without that distinction require owner inspection.
+
+To clear an unresolved audit, the owner must stop other writers, inspect the named audit and retained checkout (including pending files now covered by ignore rules), and resolve any conflicts or preservation discrepancies. Once satisfied that the checkout is safe to continue, archive the audit by renaming its directory in place with the `-owner-resolved` suffix:
+
+```sh
+read -r -p 'Unresolved audit directory (parent of state.json): ' AUDIT_DIR
+mv -T --no-clobber -- "$AUDIT_DIR" "${AUDIT_DIR}-owner-resolved"
+```
+
+Confirm the directory moved and keep its contents intact. Take a fresh standard resume preview, or a fresh reconciliation preview if `main` still needs to be incorporated. The archive is the owner's acknowledgment of resolution; Build still requires a separate resume token and approval.
+
 ### Verify on owner-designated test work
 
-First run `python3 -B -m unittest discover -s tests -p 'test_resume_blocked.py' -v` from the PR checkout. The fixtures create disposable Git worktrees with retained commits and pending edits. The reconciliation tests use a local bare remote and real Git history, merges and conflicts. OpenCode and GitHub Project calls are simulated. Expect preserved edits, a clean primary checkout, and a fresh resume preview after successful reconciliation.
+First run `python3 -B -m unittest discover -s tests -p 'test_resume_blocked.py' -v` from the PR checkout. The fixtures create disposable Git worktrees with retained commits and pending edits. The reconciliation tests use a local bare remote and real Git history, merges and conflicts. OpenCode and GitHub Project calls are simulated. Expect preserved edits, a clean primary checkout, a fresh resume preview after successful reconciliation, and no resume token when a completed merge is followed by a failed preservation check or an interruption before the audit is finalized.
 
 After merge, use a separately authorized, low-impact **test issue** with a bounded infrastructure deliverable and accepted prerequisites. Never use #44 or another real retained assignment as an experiment.
 

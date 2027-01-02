@@ -430,6 +430,53 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^2"), main)
         state, = self.reconciliation_states()
         self.assertEqual(state["phase"], "blocked")
+        self.assertIs(state["merge_started"], True)
+        audit, = self.home.glob("issue-164-reconcile-*/state.json")
+        original_audit = audit.read_bytes()
+        for mode in (("--dry-run",), ("--approve-resume", token)):
+            code, out = self.cli(*mode)
+            self.assertEqual(code, 2, out)
+            self.assertIn("Unresolved reconciliation", out)
+            self.assertIn(str(audit), out)
+            self.assertNotIn("Preview token:", out)
+            self.assertEqual(audit.read_bytes(), original_audit)
+        # Simulate the owner's resolution: restore the intended contents and archive the audit intact.
+        (self.dev / "untracked").write_text("keep the new file\n")
+        archived = audit.parent.rename(audit.parent.with_name(audit.parent.name + "-owner-resolved"))
+        self.preview()
+        self.assertEqual((archived / "state.json").read_bytes(), original_audit)
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_interrupted_after_git_merge_blocks_resume(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        main = self.advance_main()
+        token, _ = self.reconciliation_preview()
+        run_command = self.run_command
+
+        def interrupted_merge(argv, cwd, **options):
+            result = run_command(argv, cwd, **options)
+            if cwd == self.dev and "--no-autostash" in argv:
+                # Simulate a process ending before it can record a terminal phase.
+                raise SystemExit(1)
+            return result
+
+        with patch.object(self, "run_command", side_effect=interrupted_merge), self.assertRaises(SystemExit):
+            self.cli("--approve-reconcile", token)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^2"), main)
+        audit, = self.home.glob("issue-164-reconcile-*/state.json")
+        original_audit = audit.read_bytes()
+        state = json.loads(original_audit)
+        self.assertEqual(state["phase"], "reconciling")
+        self.assertIs(state["merge_started"], True)
+        code, out = self.cli("--dry-run")
+        self.assertEqual(code, 2, out)
+        self.assertIn("Unresolved reconciliation", out)
+        self.assertIn(str(audit), out)
+        self.assertNotIn("Preview token:", out)
+        self.assertEqual(audit.read_bytes(), original_audit)
         self.assert_no_recovery_launch()
         self.assert_primary_untouched(main)
         self.assert_artifacts_retained()

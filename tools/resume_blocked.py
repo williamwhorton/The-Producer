@@ -125,6 +125,33 @@ def retained_run(run_home, issue, model):
     return branch, dev, states[-1], evidence, history
 
 
+def reconciliation_history(run_home, issue, branch, dev):
+    audits = sorted(run_home.glob(f"issue-{issue}-reconcile-*"))
+    for audit in audits:
+        state_file = audit / "state.json"
+        message = (f"Unresolved reconciliation at {state_file}. The owner must inspect and resolve "
+                   "the retained checkout and archive the audit as described in "
+                   "docs/agent-orchestration.md before taking a fresh preview.")
+        if audit.is_symlink() or not audit.is_dir():
+            raise runner.Blocked(message)
+        if audit.name.endswith("-owner-resolved"):
+            continue
+        if state_file.is_symlink() or not state_file.is_file():
+            raise runner.Blocked(message)
+        try:
+            state = json.loads(state_file.read_text())
+        except (OSError, ValueError) as error:
+            raise runner.Blocked(message) from error
+        if (not isinstance(state, dict) or state.get("issue") != issue or state.get("branch") != branch
+                or state.get("development_worktree") != str(dev)):
+            raise runner.Blocked(message)
+        # Older blocked audits lack the marker, so cannot prove Git never ran.
+        if state.get("phase") != "reconciled" and not (
+                state.get("phase") == "blocked" and state.get("merge_started") is False):
+            raise runner.Blocked(message)
+    return [audit.name for audit in audits]
+
+
 def approved_scope(repo, issue):
     details = runner.issue_details(issue, repo)
     return board.verified_scope(issue, details)
@@ -333,7 +360,8 @@ def reconcile_checkout(args, repo, run_home, branch, dev, snapshot, token, previ
                        development_worktree=str(dev), previous_attempt=str(previous),
                        failure_transcript=str(evidence), preview_token=token,
                        authorized_head=snapshot.head, main_at_start=snapshot.main,
-                       remote_head_at_start=snapshot.published, pending_paths=snapshot.status)
+                       remote_head_at_start=snapshot.published, pending_paths=snapshot.status,
+                       merge_started=False)
     print(f"Reconciliation audit: {state}", flush=True)
     try:
         tree = merge_tree(dev, snapshot)
@@ -341,6 +369,8 @@ def reconcile_checkout(args, repo, run_home, branch, dev, snapshot, token, previ
         if checkout_snapshot(repo, args.issue, branch, dev, reconcile=True) != snapshot:
             raise runner.Blocked("Retained checkout or remote refs changed before merge.")
         existing_untracked = refuse_untracked_collisions(dev, snapshot.head, tree)
+        # Record the boundary before invoking Git so a killed process still leaves evidence.
+        runner.write_state(state, merge_started=True)
         git(dev, "-c", "core.hooksPath=/dev/null", "-c", "rerere.enabled=false",
             "-c", "submodule.recurse=false", "merge",
             "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "--strategy=ort",
@@ -364,7 +394,8 @@ def reconcile_checkout(args, repo, run_home, branch, dev, snapshot, token, previ
             AttributeError, KeyError, TypeError, KeyboardInterrupt) as error:
         runner.record_failure(state, error)
         if isinstance(error, KeyboardInterrupt):
-            print(f"Reconciliation interrupted. Inspect {dev_git} status before resuming.", file=sys.stderr)
+            print(f"Reconciliation interrupted. Inspect {dev_git} status and the audit at {state}.",
+                  file=sys.stderr)
             raise
         raise runner.Blocked(f"Reconciliation stopped: {error}\nInspect {dev_git} status "
                              "and the audit. Resolve any merge conflicts under owner supervision, "
@@ -386,6 +417,7 @@ def resume(args, repo, run_home, project):
     runner.refuse_active_work(repo, run_home)
     runner.require_reconciled_claim(run_home, issue)
     branch, dev, previous, evidence, history = retained_run(run_home, issue, model)
+    audits = reconciliation_history(run_home, issue, branch, dev)
     info = runner.preflight(repo, issue, model, allow_open_pr=True)
     if not selector.owner_login(board.gh_json("GitHub recovery identity", "--method", "GET", "user")):
         raise runner.Blocked(f"Recovery requires gh authentication as {board.OWNER}.")
@@ -399,7 +431,7 @@ def resume(args, repo, run_home, project):
     run_ready.require_status(project, issue, "Blocked")
     token = hashlib.sha256(json.dumps(
         ["reconcile" if reconcile else "resume", scope, project.number, branch, str(dev),
-         asdict(snapshot), history], sort_keys=True).encode()).hexdigest()
+         asdict(snapshot), history, audits], sort_keys=True).encode()).hexdigest()
     print(f"Retained branch: {branch}\nWorktree: {dev}\nHEAD: {head}\nRemote main: {main}"
           f"\nRemote branch: {remote_head or '(not published)'}\nPrevious attempt: {previous}"
           f"\nFailure: {history[-1]['reason']}\nTranscript to inspect: {evidence}"
