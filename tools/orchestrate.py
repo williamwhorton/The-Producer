@@ -228,26 +228,43 @@ def pr_details(branch: str, issue: int, cwd: Path, *, require_evidence: bool = T
 
 def reviewer_verdict_lines(text: str) -> list[str]:
     """Find standalone markers in prose, skipping Markdown examples and quotations."""
-    text = re.sub(r"<!--.*?(?:-->|\Z)", lambda comment: re.sub(r"[^\n]", " ", comment[0]),
-                  text, flags=re.S)
     lines = []
+    delimiter_pattern = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
     fence = ""
+    in_comment = False
     quoted_paragraph = False
     for line in text.splitlines():
-        if not line.strip():
-            quoted_paragraph = False
-        elif not fence and re.match(r"^ {0,3}>", line):
-            quoted_paragraph = True
-        if quoted_paragraph:
-            continue  # Markdown permits unmarked continuation of a quoted paragraph.
-        delimiter = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
         if fence:
+            delimiter = delimiter_pattern.match(line)
             if (delimiter and delimiter[1].startswith(fence)
                     and not delimiter[2].strip()):
                 fence = ""
-        elif delimiter:
+            continue  # HTML comment markers inside fences are literal text.
+
+        if in_comment:
+            comment, end, remainder = line.partition("-->")
+            if not end:
+                continue
+            line = " " * (len(comment) + len(end)) + remainder
+            in_comment = False
+
+        if delimiter := delimiter_pattern.match(line):
             fence = delimiter[1]
-        elif re.match(r"^ {0,3}REVIEW_VERDICT\b", line, re.I):
+            quoted_paragraph = False
+            continue
+
+        line = re.sub(r"<!--.*?-->", lambda comment: " " * len(comment[0]), line)
+        line, opener, _ = line.partition("<!--")
+        in_comment = bool(opener)
+
+        if not line.strip():
+            quoted_paragraph = False
+        elif re.match(r"^ {0,3}>", line):
+            quoted_paragraph = True
+        elif re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", line):
+            # An ATX heading interrupts a lazy blockquote continuation.
+            quoted_paragraph = False
+        elif not quoted_paragraph and re.match(r"^ {0,3}REVIEW_VERDICT\b", line, re.I):
             lines.append(line)
     return lines
 
