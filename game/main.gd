@@ -56,6 +56,9 @@ var _preparation_end_second := 0
 var _doll_proposal: Dictionary = {}
 var _targeted_preparation: StringName
 var _staged_room: StringName
+var _night_operations: Array[Dictionary] = []
+var _night_drag_unit := 0
+var _night_drag_kind := Catalogue.Operation.PLACE
 
 
 func _ready() -> void:
@@ -118,6 +121,8 @@ func _ready() -> void:
 	$HouseHUD.preparation_drag_requested.connect(_begin_preparation_drag)
 	$HouseHUD.kit_changed.connect(_change_kit)
 	$HouseHUD.portable_cancel_requested.connect(_clear_doll_proposal)
+	$HouseHUD.nightly_undo_requested.connect(_undo_night_operation)
+	$HouseHUD.nightly_recover_requested.connect(_draft_recovery)
 	$HouseHUD.effect_audio_muted.connect($Dollhouse.set_effect_audio_muted)
 	$HouseHUD.flashes_reduced.connect($Dollhouse.set_flashes_reduced)
 	$Dollhouse.set_effect_audio_muted($HouseHUD.mute_effect_audio)
@@ -247,6 +252,11 @@ func _open_checkpoint() -> void:
 
 
 func _close_checkpoint() -> void:
+	if _preparations.ledger != null:
+		_preparations.ledger.cancel_night(_round_number - 1)
+	_night_operations.clear()
+	_night_drag_unit = 0
+	$Dollhouse.target_fixture(&"")
 	_clear_doll_proposal()
 	_checkpoint_open = false
 	_nightly_preparation_open = false
@@ -266,38 +276,49 @@ func _open_nightly_preparation() -> void:
 	if ledger != null:
 		ledger.open_night(_round_number - 1)
 	$HouseHUD.show_nightly_preparation(_calendar.label_at_second(_preparation_end_second),
-			_can_stage_doll(), _participant_names.get(doll_for, ""),
-			ledger != null and _staged_room == &"" and _retained_doll() == 0)
+			_can_stage_doll(), _participant_names.get(doll_for, ""), ledger != null)
+	if ledger != null:
+		_refresh_nightly_plan()
 
 
 func _confirm_nightly_preparation(choice: StringName) -> void:
 	if not _nightly_preparation_open or _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
 		return
 	var ledger := _preparations.ledger
-	var night := _round_number - 1
-	match choice:
-		&"doll":
-			if not _can_stage_doll() or _doll_proposal.is_empty():
-				return
-			if ledger != null and not ledger.revise_night(night, [{
-				"kind": Catalogue.Operation.PLACE, "unit": _retained_doll(),
-				"cell": _doll_proposal.cell, "on_furniture": _doll_proposal.on_furniture,
-			}]):
-				return
+	var effort := 0
+	if ledger != null:
+		if choice not in [&"commit", &"doll", &"skip"] or (choice == &"doll" and _doll_proposal.is_empty()):
+			return
+		var operations: Array = [] if choice == &"skip" else _night_operations
+		var night := _round_number - 1
+		if not _validate_nightly_plan(operations, true):
+			_refresh_nightly_plan("The draft is no longer valid.")
+			return
+		effort = ledger.snapshot().draft_effort
+		if not ledger.commit_night(night):
+			return
+		for operation: Dictionary in operations:
+			match operation.kind:
+				Catalogue.Operation.RESET:
+					_runtime.reset_prepared_bulb(operation.cell)
+					_preparations.set_reset_bulb_unit(operation.cell, operation.unit)
+				Catalogue.Operation.RECOVER:
+					_apply_prepared_doll(operation.unit, {})
+				_:
+					_apply_prepared_doll(operation.unit, _doll_placement(operation))
+		$Dollhouse.show_room_lighting(_runtime.dimmed_room_observations())
+		_show_available_fixtures()
+	else:
+		if choice == &"doll":
 			if not _runtime.stage_doll(_doll_proposal):
-				if ledger != null:
-					ledger.revise_night(night, [])
 				return
 			$Dollhouse.show_staged_doll(_doll_proposal)
 			_staged_room = House.room_at(_doll_proposal.cell)
-		&"skip":
-			pass
-		_:
+			effort = 1
+		elif choice != &"skip":
 			return
-	if ledger != null:
-		ledger.commit_night(night)
 	_close_checkpoint()
-	$HouseHUD.start_nightly_window(choice == &"doll")
+	$HouseHUD.start_nightly_window(effort, Ledger.NIGHTLY_ALLOWANCE if ledger != null else 1)
 	$HouseHUD.set_paused(false)
 	_refresh_equipment()
 
@@ -305,12 +326,21 @@ func _confirm_nightly_preparation(choice: StringName) -> void:
 func _begin_preparation_drag(effect: StringName, point: Vector2) -> void:
 	if _runtime == null and SkirmishPreparations.SITES.has(effect):
 		_set_fixture_targeting(effect)
+	elif _nightly_preparation_open and _preparations.ledger != null:
+		_begin_nightly_drag(effect, point)
+		return
 	elif effect != &"doll" or not _nightly_preparation_open or not _can_stage_doll():
 		return
 	$Dollhouse.begin_placement_drag(point)
 
 
 func _propose_doll(placement: Dictionary) -> void:
+	if _nightly_preparation_open and _preparations.ledger != null:
+		var operation := _drop_operation(placement)
+		_night_drag_unit = 0
+		if operation.is_empty() or not _revise_nightly_plan(_with_operation(operation)):
+			_refresh_nightly_plan("Drop rejected. Check the surface, occupation and actions left.")
+		return
 	if not _nightly_preparation_open or not _can_stage_doll():
 		return
 	if not placement.is_empty():
@@ -321,28 +351,27 @@ func _propose_doll(placement: Dictionary) -> void:
 
 
 func _can_stage_doll() -> bool:
-	return _runtime.can_stage_doll() and (_preparations.ledger == null or _retained_doll() != 0)
+	if _preparations.ledger == null:
+		return _runtime.can_stage_doll()
+	return _kit_units(&"doll").size() > 0
 
 
-func _retained_doll() -> int:
+func _kit_units(effect: StringName) -> Array[int]:
+	var ids: Array[int] = []
 	var units: Dictionary = _preparations.ledger.snapshot().units
 	for id: int in units:
-		if units[id].capability == &"doll" and units[id].state == Ledger.State.KIT:
-			return id
-	return 0
+		if units[id].capability == effect and units[id].state in [Ledger.State.KIT, Ledger.State.RECOVERED]:
+			ids.append(id)
+	return ids
 
 
 func _change_kit(effect: StringName, retain: bool) -> void:
 	var ledger := _preparations.ledger
-	if _runtime != null or ledger == null or effect != &"doll" or _scenario.nightly_doll_for == &"":
+	if _runtime != null or ledger == null or effect not in [&"doll", &"bulb"]:
 		return
-	# The current checkpoint can stage only one doll per run.
-	var doll := _retained_doll()
-	var changed: bool
-	if retain:
-		changed = doll == 0 and not ledger.acquire_kit(effect).is_empty()
-	else:
-		changed = ledger.undo_initial(doll)
+	var stock := _kit_units(effect)
+	var changed := not ledger.acquire_kit(effect).is_empty() if retain \
+			else not stock.is_empty() and ledger.undo_initial(stock.back())
 	var feedback := "Kit updated." if changed else "No change. Check points, space and retained stock."
 	_set_fixture_targeting(&"", feedback)
 	_refresh_preparation_inventory()
@@ -350,16 +379,159 @@ func _change_kit(effect: StringName, retain: bool) -> void:
 
 func _refresh_preparation_inventory() -> void:
 	var ledger := _preparations.ledger
-	$HouseHUD.show_preparation_resources(ledger.snapshot() if ledger != null else {},
-			_scenario.nightly_doll_for != &"")
+	$HouseHUD.show_preparation_resources(ledger.snapshot() if ledger != null else {})
 
 
 func _clear_doll_proposal() -> void:
 	_doll_proposal.clear()
+	_night_drag_unit = 0
+	$Dollhouse.target_fixture(&"")
 	$Dollhouse.cancel_portable_drag()
 	$Dollhouse.show_portable_preview({})
+	$Dollhouse.show_draft_dolls()
 	if _nightly_preparation_open:
-		$HouseHUD.show_portable_proposal("", "Drag to open floor or a supported surface.")
+		if _preparations.ledger == null:
+			$HouseHUD.show_portable_proposal("", "Drag to open floor or a supported surface.")
+		elif _preparations.ledger.snapshot().open_night != 0:
+			_revise_nightly_plan([])
+
+
+func _begin_nightly_drag(effect: StringName, point: Vector2) -> void:
+	var id := 0
+	var kind := Catalogue.Operation.PLACE
+	if effect == &"doll":
+		id = $HouseHUD.selected_nightly_doll()
+		if id != 0:
+			kind = Catalogue.Operation.RELOCATE
+	elif effect == &"bulb":
+		kind = Catalogue.Operation.RESET
+	else:
+		return
+	if id == 0:
+		var stock := _kit_units(effect)
+		# Use unassigned stock first. With all stock assigned, re-drag the
+		# last draft of this kind to revise its target rather than appending.
+		for unit: int in stock:
+			if not _night_operations.any(func(op: Dictionary) -> bool: return op.unit == unit):
+				id = unit
+				break
+		if id == 0:
+			for operation: Dictionary in _night_operations:
+				if operation.unit in stock:
+					id = operation.unit
+	if id == 0:
+		return
+	_night_drag_unit = id
+	_night_drag_kind = kind
+	if kind == Catalogue.Operation.RESET:
+		var sites: Array = SkirmishPreparations.SITES.bulb.filter(func(cell: Vector3i) -> bool:
+			return _valid_bulb_drop(cell))
+		$Dollhouse.target_fixture(&"bulb", [], sites)
+	$Dollhouse.begin_placement_drag(point, _can_drop_doll)
+
+
+func _valid_bulb_drop(cell: Vector3i) -> bool:
+	return _runtime.can_reset_prepared_bulb(cell) and _preparations.ledger.can_revise_night(
+			_round_number - 1, _with_operation({"unit": _night_drag_unit,
+				"kind": Catalogue.Operation.RESET, "cell": cell}))
+
+
+func _drop_operation(placement: Dictionary) -> Dictionary:
+	if placement.is_empty() or _night_drag_unit == 0:
+		return {}
+	var operation := _doll_placement(placement)
+	operation.kind = _night_drag_kind
+	operation.unit = _night_drag_unit
+	return operation
+
+
+func _can_drop_doll(placement: Dictionary) -> bool:
+	return _validate_nightly_plan(_with_operation(_drop_operation(placement)), false)
+
+
+func _with_operation(operation: Dictionary) -> Array[Dictionary]:
+	var result := _night_operations.duplicate()
+	for i in result.size():
+		if result[i].unit == operation.unit:
+			result[i] = operation
+			return result
+	result.append(operation)
+	return result
+
+
+func _revise_nightly_plan(plan: Array[Dictionary]) -> bool:
+	if not _validate_nightly_plan(plan, true):
+		return false
+	_night_operations = plan
+	_refresh_nightly_plan()
+	return true
+
+
+func _validate_nightly_plan(plan: Array, save: bool) -> bool:
+	# Check live fixture state before publishing the paused ledger transaction.
+	for operation: Dictionary in plan:
+		if operation.kind == Catalogue.Operation.RESET and not _runtime.can_reset_prepared_bulb(operation.cell):
+			return false
+	var ledger := _preparations.ledger
+	var night := _round_number - 1
+	return ledger.revise_night(night, plan) if save else ledger.can_revise_night(night, plan)
+
+
+func _draft_recovery(unit: int) -> void:
+	if _nightly_preparation_open and _preparations.ledger != null and not _revise_nightly_plan(
+			_with_operation({"kind": Catalogue.Operation.RECOVER, "unit": unit})):
+		_refresh_nightly_plan("Cannot recover this doll. Check kit space and actions left.")
+
+
+func _undo_night_operation() -> void:
+	if _nightly_preparation_open and not _night_operations.is_empty():
+		_revise_nightly_plan(_night_operations.slice(0, -1))
+
+
+func _apply_prepared_doll(unit: int, placement: Dictionary) -> void:
+	_runtime.set_prepared_doll(unit, placement)
+	$Dollhouse.show_staged_doll(placement, unit)
+
+
+func _refresh_nightly_plan(feedback := "") -> void:
+	var snapshot := _preparations.ledger.snapshot()
+	var stock := {&"doll": _kit_units(&"doll").size(), &"bulb": _kit_units(&"bulb").size()}
+	var installed: Dictionary[int, String] = {}
+	for id: int in snapshot.units:
+		var unit: Dictionary = snapshot.units[id]
+		if unit.capability == &"doll" and unit.state == Ledger.State.INSTALLED:
+			installed[id] = "Doll %d: %s" % [id, HousePreview.room_name(House.room_at(unit.cell))]
+	var descriptions: PackedStringArray = []
+	var previews: Array[Dictionary] = []
+	_doll_proposal = {}
+	for operation: Dictionary in _night_operations:
+		var capability: StringName = snapshot.units[operation.unit].capability
+		var cost: int = Catalogue.DEFINITIONS[capability].nightly[operation.kind]
+		var room := "" if not operation.has("cell") else HousePreview.room_name(House.room_at(operation.cell))
+		match operation.kind:
+			Catalogue.Operation.PLACE:
+				stock.doll -= 1
+				_doll_proposal = _doll_placement(operation)
+				previews.append(_doll_proposal)
+				descriptions.append("Place doll · %s (%d)" % [room, cost])
+			Catalogue.Operation.RELOCATE:
+				_doll_proposal = _doll_placement(operation)
+				previews.append(_doll_proposal)
+				descriptions.append("Move doll %d · %s (%d)" % [operation.unit, room, cost])
+			Catalogue.Operation.RECOVER:
+				descriptions.append("Recover doll %d (%d)" % [operation.unit, cost])
+			Catalogue.Operation.RESET:
+				stock.bulb -= 1
+				descriptions.append("Reset bulb · %s (%d)" % [room, cost])
+	$Dollhouse.show_portable_preview(_doll_proposal)
+	if not previews.is_empty():
+		previews.pop_back() # The last target uses the regular drag preview.
+	$Dollhouse.show_draft_dolls(previews)
+	$HouseHUD.show_nightly_plan(snapshot, stock, installed, descriptions, feedback)
+
+
+func _doll_placement(operation: Dictionary) -> Dictionary:
+	return {"position": operation.position, "cell": operation.cell, "on_furniture": operation.on_furniture}
 
 
 func _set_paused(paused: bool) -> void:
@@ -447,6 +619,10 @@ func _show_camera_snapshot(snapshot := {}) -> void:
 	$Dollhouse.show_contestants(snapshot.contestants, _prior_contestants, _participant_names)
 	$Dollhouse.update_participant_motion(_clock.tick_progress())
 	$Dollhouse.show_apparitions(snapshot.get("apparitions", [] as Array[Dictionary]))
+	_show_available_fixtures()
+
+
+func _show_available_fixtures() -> void:
 	# Use the same known equipment availability as the contextual controls.
 	if _runtime.outcome() != ContestantRuntime.Outcome.ACTIVE:
 		$Dollhouse.show_available_fixtures({&"phone": [], &"thermostat": [], &"bulb": []})
@@ -489,12 +665,15 @@ func _cancel_spatial_selection() -> void:
 	if _targeted_preparation != &"":
 		_set_fixture_targeting(&"", "Installation cancelled.")
 	elif _nightly_preparation_open:
-		if _can_stage_doll():
-			if $Dollhouse.is_placement_dragging():
-				$Dollhouse.cancel_portable_drag()
-				_propose_doll({})
+		if $Dollhouse.is_placement_dragging():
+			$Dollhouse.cancel_portable_drag()
+			$Dollhouse.target_fixture(&"")
+			if _preparations.ledger != null:
+				_refresh_nightly_plan("Drag canceled.")
 			else:
-				_clear_doll_proposal()
+				_propose_doll({})
+		else:
+			_clear_doll_proposal()
 	else:
 		_dismiss_context()
 
@@ -513,6 +692,15 @@ func _set_fixture_targeting(effect: StringName, feedback := "") -> void:
 
 
 func _prepare_targeted_site(cell: Variant) -> void:
+	if _nightly_preparation_open and _preparations.ledger != null:
+		$Dollhouse.target_fixture(&"")
+		if cell is Vector3i and _valid_bulb_drop(cell):
+			_revise_nightly_plan(_with_operation({"unit": _night_drag_unit,
+				"kind": Catalogue.Operation.RESET, "cell": cell}))
+		else:
+			_refresh_nightly_plan("Reset rejected. Use a highlighted spent fixture and check actions left.")
+		_night_drag_unit = 0
+		return
 	if _runtime != null or _targeted_preparation == &"":
 		return
 	var effect := _targeted_preparation
@@ -577,6 +765,10 @@ func _show_target() -> void:
 	if _preparations.is_prepared(&"floorboards", _selected_room):
 		details.append("Prepared creaks · passive")
 	if _staged_room == _selected_room and _staged_room != &"":
+		details.append("Porcelain doll · staged")
+	elif _preparations.ledger != null and _preparations.ledger.snapshot().units.values().any(
+		func(unit: Dictionary) -> bool: return unit.capability == &"doll" \
+				and unit.state == Ledger.State.INSTALLED and House.room_at(unit.cell) == _selected_room):
 		details.append("Porcelain doll · staged")
 	var occupants: PackedStringArray = []
 	for entry: Dictionary in _camera_frame.get("contestants", []):

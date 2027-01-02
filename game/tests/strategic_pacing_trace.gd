@@ -191,6 +191,7 @@ func _drive(seed_value: int, case_name: String, profile: String) -> bool:
 					return row.location.cell == DOLL_CELL)
 				if not _require(not occupied, "the scripted doll placement must be unoccupied"):
 					return false
+				_main._begin_preparation_drag(&"doll", Vector2.ZERO)
 				_main._propose_doll({"cell": DOLL_CELL, "on_furniture": false,
 					"position": _main.get_node("Dollhouse")._cell_center(DOLL_CELL)})
 			_main._confirm_nightly_preparation(&"doll" if stage else &"skip")

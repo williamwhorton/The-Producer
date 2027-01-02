@@ -22,6 +22,8 @@ signal nightly_preparation_confirmed(choice: StringName)
 signal preparation_drag_requested(effect: StringName, point: Vector2)
 signal kit_changed(effect: StringName, retain: bool)
 signal portable_cancel_requested
+signal nightly_undo_requested
+signal nightly_recover_requested(unit: int)
 signal effect_audio_muted(muted: bool)
 signal flashes_reduced(reduced: bool)
 
@@ -60,7 +62,7 @@ var _captions: Dictionary[StringName, Dictionary] = {}
 var _participant_names: Dictionary[StringName, String]
 var _inventory_buttons: Dictionary[StringName, Button] = {}
 var _resources_enabled := false
-var _doll_offered := false
+var _night_doll_stock := false
 var _mode := &"briefing"
 var _dock_open := true
 
@@ -111,16 +113,16 @@ func _ready() -> void:
 		item.gui_input.connect(_drag_item.bind(item, effect))
 		controls.add_child(item)
 		_inventory_buttons[effect] = item
-		if effect == &"doll":
+		if effect in [&"doll", &"bulb"]:
 			for retain: bool in [false, true]:
 				var change := Button.new()
 				change.name = "Retain" if retain else "Refund"
 				change.text = "+" if retain else "−"
 				change.custom_minimum_size.x = 30
-				change.tooltip_text = "Retain one doll" if retain else "Refund the retained doll"
+				change.tooltip_text = ("Retain: " if retain else "Refund: ") + ITEM_LABELS[effect]
 				if retain:
 					change.tooltip_text += "\n%d points · %d kit space" % [
-						Catalogue.DEFINITIONS.doll.points, Catalogue.DEFINITIONS.doll.bulk]
+						Catalogue.DEFINITIONS[effect].points, Catalogue.DEFINITIONS[effect].bulk]
 					change.mouse_entered.connect(_describe_item.bind(effect))
 					change.focus_entered.connect(_describe_item.bind(effect))
 				change.pressed.connect(kit_changed.emit.bind(effect, retain))
@@ -131,13 +133,23 @@ func _ready() -> void:
 		row.add_child(count)
 	$Briefing/Center/Card/Content/Continue.pressed.connect(enter_preparation)
 	$TimeControls/Abandon.pressed.connect(_ask_to_abandon)
+	$NightAbandon.pressed.connect(_ask_to_abandon)
 	$AbandonConfirmation.confirmed.connect(abandon_confirmed.emit)
 	$TimeControls/Results.pressed.connect(results_requested.emit)
 	$Results/Card/Content/NewSkirmish.pressed.connect(new_skirmish_requested.emit)
 	$Results/Card/Content/MainMenu.pressed.connect(main_menu_requested.emit)
 	_round.get_node("Continue").pressed.connect(nightly_preparation_requested.emit)
 	_nightly.get_node("Resume").pressed.connect(_confirm_nightly_preparation)
-	_nightly.get_node("Cancel").pressed.connect(portable_cancel_requested.emit)
+	_nightly.get_node("DraftButtons/Cancel").pressed.connect(portable_cancel_requested.emit)
+	_nightly.get_node("DraftButtons/Undo").pressed.connect(nightly_undo_requested.emit)
+	$Inventory/DollControls/Recover.pressed.connect(func() -> void:
+		nightly_recover_requested.emit(selected_nightly_doll()))
+	$Inventory/DollControls/Recover.tooltip_text = "Return the selected doll to the kit (%d action)." \
+			% Catalogue.DEFINITIONS.doll.nightly[Catalogue.Operation.RECOVER]
+	$Inventory/DollControls/Selection.item_selected.connect(func(index: int) -> void:
+		$Inventory/DollControls/Recover.disabled = index == 0
+		_inventory_buttons[&"doll"].disabled = index == 0 and not _night_doll_stock)
+	$Inventory.resized.connect(_position_nightly_panel)
 	$RoundCheckpoint/Center/Card/Content/History.toggled.connect(_toggle_round_history)
 	$EffectOptions.add_check_item("Mute effect audio")
 	$EffectOptions.add_check_item("Reduce flashes")
@@ -204,8 +216,8 @@ func enter_preparation() -> void:
 func show_fixture_targeting(effect: StringName, feedback := "") -> void:
 	$Inventory/Details.text = feedback if not feedback.is_empty() else (
 		"Teal: install · Amber: remove\n1/2: change floor · Esc: cancel" if effect != &"" else
-		"Drag to install or remove at a fixture. Use + to retain the doll, − to refund it."
-		if _resources_enabled and _doll_offered else "Drag to install or remove at a compatible fixture.")
+		"Drag to install or remove at a fixture. Use + to retain kit stock, − to refund it."
+		if _resources_enabled else "Drag to install or remove at a compatible fixture.")
 
 
 func _set_inventory(nightly: bool, can_place_doll := false) -> void:
@@ -213,13 +225,17 @@ func _set_inventory(nightly: bool, can_place_doll := false) -> void:
 		var row := $Inventory/Items.get_node(NodePath(String(effect)))
 		var tracking := _resources_enabled and not nightly
 		row.visible = not nightly
-		if effect == &"doll":
-			row.visible = can_place_doll if nightly else tracking and _doll_offered
+		if effect in [&"doll", &"bulb"]:
+			if nightly:
+				row.visible = _resources_enabled or (effect == &"doll" and can_place_doll)
+			elif effect == &"doll":
+				row.visible = tracking
 			row.get_node("Controls/Retain").visible = tracking
 			row.get_node("Controls/Refund").visible = tracking
-			_inventory_buttons[effect].disabled = tracking
+			_inventory_buttons[effect].disabled = not nightly and effect == &"doll"
 		_inventory_buttons[effect].visible = row.visible
-		row.get_node("Count").visible = tracking
+		row.get_node("Count").visible = _resources_enabled
+	$Inventory/DollControls.hide()
 	$Inventory/Resources.visible = _resources_enabled and not nightly
 	if nightly:
 		$Inventory/Details.text = ITEM_DETAILS.doll if can_place_doll else "No minor change available."
@@ -228,19 +244,15 @@ func _set_inventory(nightly: bool, can_place_doll := false) -> void:
 
 
 func _describe_item(effect: StringName) -> void:
-	if _mode != &"setup" or not _resources_enabled or effect != &"doll":
-		$Inventory/Details.text = ITEM_DETAILS[effect]
+	if _mode == &"night" and _resources_enabled:
 		return
-	$Inventory/Details.text = "%d kit space. Retain one doll for placement at a nightly checkpoint." \
-			% Catalogue.DEFINITIONS.doll.bulk
+	$Inventory/Details.text = ITEM_DETAILS[effect]
 
 
-func show_preparation_resources(snapshot: Dictionary, doll_offered: bool) -> void:
+func show_preparation_resources(snapshot: Dictionary) -> void:
 	var was_enabled := _resources_enabled
-	var offer_changed := _doll_offered != doll_offered
-	_doll_offered = doll_offered
 	_resources_enabled = not snapshot.is_empty()
-	if _mode == &"setup" and (was_enabled != _resources_enabled or offer_changed):
+	if _mode == &"setup" and was_enabled != _resources_enabled:
 		_set_inventory(false)
 	if not _resources_enabled:
 		return
@@ -255,9 +267,9 @@ func show_preparation_resources(snapshot: Dictionary, doll_offered: bool) -> voi
 				retained += int(unit.state == Ledger.State.KIT)
 		var row := $Inventory/Items.get_node(NodePath(String(effect)))
 		var definition: Dictionary = Catalogue.DEFINITIONS[effect]
-		if effect == &"doll":
-			row.get_node("Count").text = "%d retained · %d pts · %d kit space" % [retained, definition.points, definition.bulk]
-			row.get_node("Controls/Retain").disabled = retained > 0 or snapshot.points_left < definition.points \
+		if effect in [&"doll", &"bulb"]:
+			row.get_node("Count").text = "%d installed · %d kit · %d pts each" % [installed, retained, definition.points]
+			row.get_node("Controls/Retain").disabled = snapshot.points_left < definition.points \
 					or snapshot.kit_used + definition.bulk > snapshot.kit_capacity
 			row.get_node("Controls/Refund").disabled = retained == 0
 		else:
@@ -287,9 +299,18 @@ func _sync_dock() -> void:
 	$Inventory.visible = open and not drawer and _mode in [&"setup", &"night"]
 	$Interventions.visible = open and not drawer and _mode == &"live"
 	$NightlyPreparation.visible = open and not drawer and _mode == &"night"
+	$NightAbandon.visible = _mode == &"night"
 	$Equipment.visible = active
 	var width := 288.0 if open else 0.0
 	$Caption.offset_right = -width
+	# Keep floor and camera controls clear of the nightly draft controls.
+	var night_dock := width if _mode == &"night" else 0.0
+	$Overview.offset_left = -251 - night_dock
+	$Overview.offset_right = -164 - night_dock
+	$Floor.offset_left = -158 - night_dock
+	$Floor.offset_right = -16 - night_dock
+	$Rotation.offset_left = -405 - night_dock
+	$Rotation.offset_right = -256 - night_dock
 	dock_changed.emit(width)
 
 
@@ -353,7 +374,7 @@ func show_round_end(round_number: int, date: String) -> void:
 
 
 func show_nightly_preparation(end_label: String, can_place_doll: bool, participant_name: String,
-		no_retained_doll: bool) -> void:
+		resource_plan: bool) -> void:
 	_mode = &"night"
 	_dock_open = true
 	_round.get_node("History").button_pressed = false
@@ -366,29 +387,87 @@ func show_nightly_preparation(end_label: String, can_place_doll: bool, participa
 	$Heading/Subtitle.text = "NIGHTLY PREPARATION · PAUSED"
 	_nightly.get_node("Date").text = "%s (paused)\nResume through %s" % [_round.get_node("Date").text, end_label]
 	_set_inventory(true, can_place_doll)
-	_inventory_buttons[&"doll"].tooltip_text = "%s’s dossier documents a fear of porcelain dolls." % participant_name
-	var status := "No minor change available."
-	if can_place_doll:
-		status = "Drag to open floor or a tabletop. A green preview marks a valid drop."
-	elif not participant_name.is_empty():
-		status = "No doll in the retained kit." if no_retained_doll else "The doll is already staged."
-	show_portable_proposal("", status)
+	_nightly.get_node("DraftButtons/Undo").hide()
+	if not resource_plan:
+		_nightly.get_node("Allowance").text = "Allowance: 1 minor change"
+		_inventory_buttons[&"doll"].tooltip_text = "%s’s dossier documents a fear of porcelain dolls." % participant_name
+		var status := "No minor change available."
+		if can_place_doll:
+			status = "Drag to open floor or a tabletop. A green preview marks a valid drop."
+		elif not participant_name.is_empty():
+			status = "The doll is already staged."
+		show_portable_proposal("", status)
 	_sync_dock()
+
+
+func selected_nightly_doll() -> int:
+	var selection: OptionButton = $Inventory/DollControls/Selection
+	return maxi(0, selection.get_selected_id())
+
+
+func show_nightly_plan(snapshot: Dictionary, stock: Dictionary, installed: Dictionary[int, String],
+		descriptions: PackedStringArray, feedback: String) -> void:
+	var selection: OptionButton = $Inventory/DollControls/Selection
+	var selected := selected_nightly_doll()
+	selection.clear()
+	selection.add_item("Doll from kit", 0)
+	selection.select(0)
+	for id: int in installed:
+		selection.add_item(installed[id], id)
+		if id == selected:
+			selection.select(selection.item_count - 1)
+	$Inventory/DollControls.visible = not installed.is_empty()
+	$Inventory/DollControls/Recover.disabled = selected_nightly_doll() == 0
+	var spent := 0
+	for unit: Dictionary in snapshot.units.values():
+		spent += int(unit.capability == &"bulb" and unit.state == Ledger.State.SPENT and unit.cell != null)
+	var bulb: Button = _inventory_buttons[&"bulb"]
+	bulb.text = "☼  Reset prepared bulb"
+	bulb.tooltip_text = "Drag a spare onto a spent prepared fixture (%d actions)." \
+			% Catalogue.DEFINITIONS.bulb.nightly[Catalogue.Operation.RESET]
+	bulb.disabled = spent == 0 or not snapshot.units.values().any(func(unit: Dictionary) -> bool:
+		return unit.capability == &"bulb" and unit.state == Ledger.State.KIT)
+	var doll: Button = _inventory_buttons[&"doll"]
+	doll.tooltip_text = "%s\nPlace: %d action · Move: %d actions" % [
+		ITEM_DETAILS.doll, Catalogue.DEFINITIONS.doll.nightly[Catalogue.Operation.PLACE],
+		Catalogue.DEFINITIONS.doll.nightly[Catalogue.Operation.RELOCATE]]
+	_night_doll_stock = snapshot.units.values().any(func(unit: Dictionary) -> bool:
+		return unit.capability == &"doll" and unit.state in [Ledger.State.KIT, Ledger.State.RECOVERED])
+	doll.disabled = selected_nightly_doll() == 0 and not _night_doll_stock
+	$Inventory/Items/doll/Count.text = "%d available in kit" % stock.doll
+	$Inventory/Items/bulb/Count.text = "Kit spares: %d · Spent fixtures: %d" % [stock.bulb, spent]
+	$Inventory/Details.text = "Drag to place or reset. Select a placed doll to move or recover."
+	_nightly.get_node("Allowance").text = "%d / %d actions remaining" % [
+		snapshot.nightly_allowance - snapshot.draft_effort, snapshot.nightly_allowance]
+	var status := "\n".join(descriptions) if not descriptions.is_empty() else "No changes drafted."
+	_nightly.get_node("Status").text = status if feedback.is_empty() else status + "\n" + feedback
+	_nightly.get_node("DraftButtons/Undo").visible = not descriptions.is_empty()
+	_nightly.get_node("DraftButtons/Cancel").visible = not descriptions.is_empty()
+	_nightly.get_node("DraftButtons/Cancel").text = "Clear draft"
+	_nightly.get_node("Resume").text = "Commit and resume" if not descriptions.is_empty() else "Resume without changes"
+	_position_nightly_panel()
+
+
+func _position_nightly_panel() -> void:
+	$NightlyPreparation.offset_top = maxf(255, $Inventory.offset_top + $Inventory.size.y + 8)
 
 
 func show_portable_proposal(room: String, feedback: String) -> void:
 	var pending := not room.is_empty()
-	_nightly.get_node("Cancel").visible = pending
+	_nightly.get_node("DraftButtons/Cancel").visible = pending
 	_nightly.get_node("Status").text = ("Proposed: %s (1 change). Drag again to move it. " % room if pending else "") + feedback
 	_nightly.get_node("Resume").text = "Stage doll and resume" if pending else "Resume without a change"
 
 
 func _confirm_nightly_preparation() -> void:
-	nightly_preparation_confirmed.emit(&"doll" if _nightly.get_node("Cancel").visible else &"skip")
+	if _resources_enabled:
+		nightly_preparation_confirmed.emit(&"commit")
+	else:
+		nightly_preparation_confirmed.emit(&"doll" if _nightly.get_node("DraftButtons/Cancel").visible else &"skip")
 
 
-func start_nightly_window(used_change: bool) -> void:
-	$Heading/Subtitle.text = "NIGHTLY WINDOW  /  %d OF 1 CHANGE USED" % int(used_change)
+func start_nightly_window(effort: int, allowance: int) -> void:
+	$Heading/Subtitle.text = "NIGHTLY WINDOW  /  %d OF %d ACTIONS USED" % [effort, allowance]
 
 
 func finish_nightly_window() -> void:

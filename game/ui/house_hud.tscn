@@ -209,6 +209,17 @@ visible = false
 
 [node name="Items" type="VBoxContainer" parent="Inventory"]
 
+[node name="DollControls" type="HBoxContainer" parent="Inventory"]
+visible = false
+
+[node name="Selection" type="OptionButton" parent="Inventory/DollControls"]
+size_flags_horizontal = 3
+fit_to_longest_item = false
+text_overrun_behavior = 3
+
+[node name="Recover" type="Button" parent="Inventory/DollControls"]
+text = "Recover"
+
 [node name="Details" type="Label" parent="Inventory"]
 autowrap_mode = 2
 text = "Drag an item onto a matching highlighted fixture."
@@ -220,6 +231,15 @@ offset_left = -98.0
 offset_right = -10.0
 offset_top = 10.0
 text = "Hide panel"
+
+[node name="NightAbandon" type="Button" parent="."]
+visible = false
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -196.0
+offset_right = -104.0
+offset_top = 10.0
+text = "Abandon…"
 
 [node name="OrdersPanel" type="PanelContainer" parent="."]
 visible = false
@@ -498,5 +518,12 @@ autowrap_mode = 2
 [node name="Resume" type="Button" parent="NightlyPreparation/Content"]
 text = "Confirm and resume"
 
-[node name="Cancel" type="Button" parent="NightlyPreparation/Content"]
+[node name="DraftButtons" type="HBoxContainer" parent="NightlyPreparation/Content"]
+
+[node name="Cancel" type="Button" parent="NightlyPreparation/Content/DraftButtons"]
+size_flags_horizontal = 3
 text = "Clear proposal"
+
+[node name="Undo" type="Button" parent="NightlyPreparation/Content/DraftButtons"]
+size_flags_horizontal = 3
+text = "Undo last"

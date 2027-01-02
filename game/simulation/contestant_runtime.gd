@@ -68,7 +68,7 @@ var _speech_actions: Dictionary[StringName, Dictionary] = {}
 var _heard_openers: Dictionary[StringName, Dictionary] = {}
 var _outcome := Outcome.ACTIVE
 var _doll_hook: StringName
-var _doll_placement: Dictionary = {}
+var _doll_placements: Dictionary[int, Dictionary] = {}
 
 
 func _init(cast: Dictionary[StringName, Dictionary], clock: Scheduler, motives: Dictionary,
@@ -198,7 +198,7 @@ func bulb_status(room: StringName) -> Bulb:
 
 
 func can_stage_doll() -> bool:
-	return _outcome == Outcome.ACTIVE and _doll_hook != &"" and _doll_placement.is_empty()
+	return _outcome == Outcome.ACTIVE and _doll_hook != &"" and _doll_placements.is_empty()
 
 
 func stage_doll(placement: Dictionary) -> bool:
@@ -206,12 +206,22 @@ func stage_doll(placement: Dictionary) -> bool:
 			or not House.supports_portable(placement.cell, placement.on_furniture):
 		return false
 	# Placement changes the environment only. Discovery is resolved on live ticks.
-	_doll_placement = placement.duplicate()
+	set_prepared_doll(0, placement)
 	return true
 
 
-func _near_doll(witness: Vector3i) -> bool:
-	var source: Vector3i = _doll_placement.cell
+func set_prepared_doll(unit: int, placement: Dictionary) -> void:
+	if placement.is_empty():
+		_doll_placements.erase(unit)
+	else:
+		_doll_placements[unit] = placement.duplicate()
+
+
+func prepared_dolls() -> Dictionary[int, Dictionary]:
+	return _doll_placements.duplicate(true)
+
+
+func _near_doll(witness: Vector3i, source: Vector3i) -> bool:
 	var offset := (source - witness).abs()
 	return offset.y == 0 and offset.x + offset.z <= 1 \
 			and House.room_at(witness) == House.room_at(source)
@@ -250,6 +260,17 @@ func replace_spent_bulb(room: StringName) -> bool:
 	_bulbs[room].state = Bulb.REPLACED
 	_clock._trace(&"bulb_replaced", {"room": room, "cell": _bulbs[room].cell})
 	return true
+
+
+func can_reset_prepared_bulb(cell: Vector3i) -> bool:
+	var bulb: Dictionary = _bulbs.get(House.room_at(cell), {})
+	return bulb.get("cell") == cell and bulb.state in [Bulb.SPENT, Bulb.REPLACED]
+
+
+# Caller has validated the fixture and committed a separate acquired spare.
+func reset_prepared_bulb(cell: Vector3i) -> void:
+	_bulbs[House.room_at(cell)].state = Bulb.READY
+	_clock._trace(&"prepared_bulb_reset", {"room": House.room_at(cell), "cell": cell})
 
 
 func _pop_bulb(room: StringName) -> void:
@@ -674,13 +695,18 @@ func _step() -> void:
 					"stay_motivation": actor.stay_motivation})
 		if actor.activity == &"leave" and actor.route.is_empty():
 			departures.append(id)
-		if not _doll_placement.is_empty() and not actor.get("has_seen_doll", false):
+		if not _doll_placements.is_empty():
 			# The approach remains the route origin; a seated witness is in the chair.
 			var witness: Vector3i = House.furniture_center_cell(actor.seated_at) \
 					if actor.has("seated_at") else actor.cell
-			if _near_doll(witness):
-				actor["has_seen_doll"] = true
-				perceive_event(_doll_placement.cell, Cue.DOLL_SEEN, [id])
+			var seen: Dictionary = actor.get("seen_doll_units", {})
+			for unit: int in _doll_placements:
+				var source: Vector3i = _doll_placements[unit].cell
+				if not seen.has(unit) and _near_doll(witness, source):
+					seen[unit] = true
+					actor["seen_doll_units"] = seen
+					actor["has_seen_doll"] = true
+					perceive_event(source, Cue.DOLL_SEEN, [id])
 	# Resolve footsteps after movement, while a departing contestant is still
 	# on the interior threshold. Hearing does not depend on cast iteration order.
 	for cell: Vector3i in creaks:

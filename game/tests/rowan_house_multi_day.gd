@@ -81,8 +81,8 @@ func _play_multi_day() -> bool:
 	var world := _main.get_node("Dollhouse")
 	var doll: Node3D = world.get_node_or_null("Floor0/StagedDoll")
 	if not _require(doll != null and doll.position.is_equal_approx(placement.position)
-			and not runtime.can_stage_doll() and _hud.get_node("Heading/Subtitle").text.contains("1 OF 1"),
-			"one confirmation commits the prop into the visible world and spends the slot"):
+			and not runtime.can_stage_doll() and _hud.get_node("Heading/Subtitle").text.contains("1 OF 3"),
+			"one confirmation commits the prop into the visible world and spends one action"):
 		return false
 	_set_rate(3) # Very Fast: one eighth of a second per tick.
 	_main._process(400.0)
@@ -95,7 +95,7 @@ func _play_multi_day() -> bool:
 		return false
 	_check(world.get_node_or_null("Floor0/StagedDoll") == doll
 			and doll.position.is_equal_approx(placement.position)
-			and runtime._doll_placement == placement
+			and runtime._doll_placements.values() == [placement]
 			and runtime._actors[&"test_a"].get("has_seen_doll", false)
 			and runtime.bulb_status(PARLOR) == Runtime.Bulb.READY,
 			"the same runtime prop and mesh persist, Mara encounters it, and the bulb is still ready")
@@ -105,9 +105,9 @@ func _play_multi_day() -> bool:
 			and _hud.get_node(PANEL + "Records").text == "No attended dialogue yet.",
 			"unfocused play yields no recoverable dialogue or automatically generated event recap")
 	await _click(_hud.get_node(PANEL + "Continue"))
-	_check(not _hud.get_node(DOLL_ITEM).visible, "the second night cannot place a duplicate doll")
+	_check(_hud.get_node(DOLL_ITEM).disabled, "the second night cannot place a duplicate doll")
 	await _click(_hud.get_node(PREP + "Resume"))
-	_check(_hud.get_node("Heading/Subtitle").text.contains("0 OF 1"), "second night skips with its slot unused")
+	_check(_hud.get_node("Heading/Subtitle").text.contains("0 OF 3"), "second night skips with its actions unused")
 	_main._process(400.0)
 	_check(_main._clock.current_tick() == SECOND_NIGHT + WINDOW_TICKS
 			and _hud.get_node(CALENDAR).text == "Day 3 · 03:00", "second one-hour window ends normally")

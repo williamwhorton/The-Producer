@@ -28,7 +28,7 @@ func _run() -> void:
 	await _check_attended_dialogue(scene)
 	await _check_occupation_continuity(scene)
 	if _failures == 0:
-		print("PASS: exact nightly pause, zero or one persistent change, seated doll discovery, ordinary window ticks, retained orders and focus, consecutive rounds and attended-only history")
+		print("PASS: exact nightly pause, persistent placement, seated doll discovery, ordinary window ticks, retained orders and focus, consecutive rounds and attended-only history")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -101,7 +101,7 @@ func _check_queues_and_next_day(scene: PackedScene) -> void:
 	await _click(hud.get_node(PREP + "Resume"))
 	_check(main._clock.current_tick() == 0 and main._clock.tick_progress() == progress
 			and hud.get_node(CALENDAR).text == "Day 1 · 02:00" and not pause.button_pressed
-			and hud.get_node("Heading/Subtitle").text.contains("0 OF 1")
+			and hud.get_node("Heading/Subtitle").text.contains("0 OF 3")
 			and runtime.can_stage_doll()
 			and main._runtime == runtime and hud.get_node("Footer/Room").text == "Mic · Parlor",
 			"resume keeps exact time, runtime and focus")
@@ -152,9 +152,9 @@ func _check_minor_change(scene: PackedScene) -> void:
 	_check(runtime.can_stage_doll(), "neither live play nor the round-end card can stage a doll")
 	await _click(hud.get_node(PANEL + "Continue"))
 	var doll: Button = hud.get_node(DOLL_ITEM)
-	_check(doll.visible and doll.tooltip_text.contains("Mara Ellis")
-			and hud.get_node(PREP + "Allowance").text.ends_with("1 minor change"),
-			"only the dossier-supported placement is offered at a cost of one")
+	_check(doll.visible and not doll.disabled and not doll.tooltip_text.contains("Mara Ellis")
+			and hud.get_node(PREP + "Allowance").text == "3 / 3 actions remaining",
+			"retained placement is offered without targeting a participant")
 	main._confirm_nightly_preparation(&"thermostat")
 	await _click(doll)
 	_check(main._doll_proposal.is_empty(), "clicking the doll choice alone does not place it")
@@ -198,7 +198,7 @@ func _check_minor_change(scene: PackedScene) -> void:
 	main._confirm_nightly_preparation(&"doll")
 	var model := world.get_node_or_null("Floor0/StagedDoll")
 	_check(model != null and not runtime.can_stage_doll() and main._pending_orders.size() == 1
-			and hud.get_node("Heading/Subtitle").text.contains("1 OF 1")
+			and hud.get_node("Heading/Subtitle").text.contains("1 OF 3")
 			and runtime._actors[&"test_a"].memory.is_empty(),
 			"confirmation stages one physical prop without witnessing the act or changing live orders")
 	await _screenshot("doll-staged")
@@ -224,13 +224,13 @@ func _check_minor_change(scene: PackedScene) -> void:
 			"the same prop survives through the next checkpoint at Very Fast")
 	await _click(hud.get_node(PANEL + "Continue"))
 	main._confirm_nightly_preparation(&"doll")
-	_check(hud.get_node("NightlyPreparation").visible and not doll.visible
-			and hud.get_node(PREP + "Status").text.contains("already staged")
+	_check(hud.get_node("NightlyPreparation").visible and doll.disabled
+			and hud.get_node("Inventory/DollControls").visible
 			and main._clock.current_tick() == 1800,
 			"an unavailable repeat is rejected without consuming the new night's allowance")
 	await _screenshot("unavailable")
 	await _click(hud.get_node(PREP + "Resume"))
-	_check(hud.get_node("Heading/Subtitle").text.contains("0 OF 1"),
+	_check(hud.get_node("Heading/Subtitle").text.contains("0 OF 3"),
 			"the unavailable choice leaves zero changes used when the player skips")
 	main.free()
 
@@ -249,7 +249,7 @@ func _check_upper_floor_discovery(scene: PackedScene) -> void:
 	var upper_cell := Vector3i(1, 1, 0)
 	await _drop_at(upper_site)
 	_check(main._doll_proposal.get("cell") == upper_cell, "Overview supports a snapped drop upstairs")
-	await _click(hud.get_node(PREP + "Cancel"))
+	await _click(hud.get_node(PREP + "DraftButtons/Cancel"))
 	await _start_drag(doll)
 	var camera := root.get_camera_3d()
 	var original_position := camera.position
@@ -311,6 +311,7 @@ func _check_seated_discovery(scene: PackedScene, placement: Vector3i, should_not
 	_check(hud.get_node("RoundCheckpoint").visible and mara.get("seated_at") == chair,
 			"Mara starts seated in the real Parlor chair at the checkpoint")
 	main._open_nightly_preparation()
+	main._begin_preparation_drag(&"doll", Vector2.ZERO)
 	main._propose_doll({"cell": placement, "on_furniture": false, "position": world._cell_center(placement)})
 	main._confirm_nightly_preparation(&"doll")
 	_check(not runtime.can_stage_doll() and not mara.get("has_seen_doll", false) and mara.fear == 0,

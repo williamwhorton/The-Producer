@@ -62,6 +62,10 @@ func installed_unit(effect: StringName, room: StringName) -> int:
 	return 0
 
 
+func set_reset_bulb_unit(cell: Vector3i, unit: int) -> void:
+	_installed[&"bulb"][cell] = unit
+
+
 func can_edit_site(effect: StringName, cell: Vector3i) -> bool:
 	return not _started and cell in SITES.get(effect, []) and (ledger == null \
 			or is_prepared_at(effect, cell) or ledger.can_acquire_installed(effect, cell))

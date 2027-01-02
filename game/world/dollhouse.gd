@@ -30,6 +30,7 @@ const WALL_CUT_COLOR := Color("#252c3a")
 const WALL_BACKDROP_COLOR := Color("#566176")
 const ADULT_SCALE := Vector3(1.13, 2.07, 1.13)
 const House = preload("res://simulation/house_layout.gd")
+const Catalogue = preload("res://simulation/intervention_catalogue.gd")
 const STAIR_START := House.STAIR_START
 const STAIR_END := House.STAIR_END
 const STAIR_TREADS := House.STAIR_TREADS
@@ -42,7 +43,7 @@ const DOLL_PARTS := [
 	[0.13, Vector3(0.27, 0.26, 0.20), Color("#8e4e64")],
 	[0.36, Vector3(0.19, 0.20, 0.17), Color("#f0d8c4")],
 ]
-const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
+const DOLL_CLEARANCE := Catalogue.DOLL_CLEARANCE
 
 var _floors: Dictionary[StringName, MeshInstance3D] = {}
 var _floor_views: Dictionary[int, Node3D] = {}
@@ -85,6 +86,9 @@ var _drag_point: Vector2
 var _release_point: Variant
 var _portable_preview: Node3D
 var _portable_preview_floor := -1
+var _draft_doll_markers: Array[Node3D] = []
+var _staged_dolls: Dictionary[int, Node3D] = {}
+var _portable_drop_allowed: Callable
 var _portable_shape := BoxShape3D.new()
 var context_selection_enabled := true
 
@@ -336,12 +340,25 @@ func show_available_fixtures(available: Dictionary) -> void:
 	_available_fixtures = available
 
 
-func show_staged_doll(placement: Dictionary) -> void:
+func show_staged_doll(placement: Dictionary, unit := 0) -> void:
+	if _staged_dolls.has(unit):
+		var old := _staged_dolls[unit]
+		var old_room: StringName = old.get_meta(&"room_id")
+		for piece: MeshInstance3D in old.get_children():
+			_room_materials[old_room].erase(piece.mesh.material)
+		old.get_parent().remove_child(old)
+		old.queue_free()
+		_staged_dolls.erase(unit)
+	if placement.is_empty():
+		return
 	var doll := Node3D.new()
-	doll.name = "StagedDoll"
-	_floor_views[placement.cell.y].add_child(doll)
+	var floor_view: Node3D = _floor_views[placement.cell.y]
+	doll.name = "StagedDoll%d" % unit if floor_view.has_node("StagedDoll") else "StagedDoll"
+	floor_view.add_child(doll)
 	doll.position = placement.position
 	var room := House.room_at(placement.cell)
+	doll.set_meta(&"room_id", room)
+	_staged_dolls[unit] = doll
 	for part: Array in DOLL_PARTS:
 		var visual := _mesh_box(doll, Vector3.UP * part[0], part[1], part[2])
 		var material: StandardMaterial3D = visual.mesh.material
@@ -362,7 +379,8 @@ func target_fixture(target: StringName, installed_sites: Array = [], valid_sites
 	_update_room_highlights()
 
 
-func begin_placement_drag(point: Vector2) -> void:
+func begin_placement_drag(point: Vector2, portable_drop_allowed := Callable()) -> void:
+	_portable_drop_allowed = portable_drop_allowed
 	_drag_point = point
 	_release_point = null
 	_pending_click = false
@@ -399,17 +417,35 @@ func show_portable_preview(placement: Dictionary, valid := true) -> void:
 			_portable_preview.hide()
 		return
 	if _portable_preview == null:
-		_portable_preview = Node3D.new()
+		_portable_preview = _doll_preview_marker()
 		add_child(_portable_preview)
-		for part: Array in DOLL_PARTS:
-			var piece := _mesh_box(_portable_preview, Vector3.UP * part[0], part[1], part[2], true)
-			piece.mesh.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var color := Color(0.40, 0.95, 0.76, 0.78) if valid else Color(1.0, 0.30, 0.32, 0.78)
 	for piece: MeshInstance3D in _portable_preview.get_children():
 		piece.mesh.material.albedo_color = color
 	_portable_preview.position = placement.position
 	_portable_preview_floor = placement.cell.y
 	_portable_preview.visible = _portable_preview_floor == _displayed_floor
+
+
+func show_draft_dolls(placements: Array[Dictionary] = []) -> void:
+	for marker: Node3D in _draft_doll_markers:
+		marker.get_parent().remove_child(marker)
+		marker.queue_free()
+	_draft_doll_markers.clear()
+	for placement: Dictionary in placements:
+		var marker := _doll_preview_marker()
+		_floor_views[placement.cell.y].add_child(marker)
+		marker.position = placement.position
+		_draft_doll_markers.append(marker)
+
+
+func _doll_preview_marker() -> Node3D:
+	var marker := Node3D.new()
+	for part: Array in DOLL_PARTS:
+		var piece := _mesh_box(marker, Vector3.UP * part[0], part[1], part[2], true)
+		piece.mesh.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		piece.mesh.material.albedo_color = Color(0.40, 0.95, 0.76, 0.78)
+	return marker
 
 
 func _portable_candidate(point: Vector2) -> Dictionary:
@@ -854,7 +890,7 @@ func _physics_process(_delta: float) -> void:
 		var fixture_rooms: Variant = _available_fixtures.get(body.get_meta(&"target", &"room"))
 		var available: bool = fixture_rooms == null or body.get_meta(&"room_id") in fixture_rooms
 		mesh.material_overlay = null
-		if available and mesh.is_visible_in_tree() and body.collision_layer != 0:
+		if (available or _fixture_target != &"") and mesh.is_visible_in_tree() and body.collision_layer != 0:
 			if _fixture_target != &"" and body.get_meta(&"preparation_effect", &"") == _fixture_target \
 					and body.get_meta(&"preparation_cell") in _targeted_valid_sites:
 				mesh.material_overlay = _installed_highlight_material \
@@ -880,11 +916,13 @@ func _physics_process(_delta: float) -> void:
 				fixture_targeted.emit(cell)
 		else:
 			var candidate := _portable_candidate(point)
+			var valid: bool = candidate.get("valid", false) and (
+					not _portable_drop_allowed.is_valid() or _portable_drop_allowed.call(candidate))
 			if _release_point == null:
-				show_portable_preview(candidate, candidate.get("valid", false))
+				show_portable_preview(candidate, valid)
 			else:
 				cancel_portable_drag()
-				portable_dropped.emit(candidate if candidate.get("valid", false) else {})
+				portable_dropped.emit(candidate if valid else {})
 	if not _pending_click:
 		return
 	_pending_click = false

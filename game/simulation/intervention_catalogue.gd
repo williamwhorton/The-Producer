@@ -2,6 +2,7 @@ extends RefCounted
 ## The supported Rowan House equipment, with provisional resource costs.
 
 const House = preload("res://simulation/house_layout.gd")
+const DOLL_CLEARANCE := Vector3(0.27, 0.46, 0.20)
 
 static var FIXTURE_SITES := {
 	&"floorboards": House.PREPARABLE_BOARDS,
@@ -35,13 +36,11 @@ static func supports_target(capability: StringName, cell: Vector3i, on_furniture
 	return not on_furniture and cell in FIXTURE_SITES.get(capability, [])
 
 
-static func installation_slot(capability: StringName, cell: Vector3i, on_furniture: bool) -> Array:
+static func fixture_slot(capability: StringName, cell: Vector3i) -> Array:
 	# The current runtime addresses bulbs by room, with one bulb record per room.
 	# A prepared board, floor prop, and overhead bulb may share a grid cell.
 	match capability:
 		&"bulb", &"thermostat":
 			return [capability, House.room_at(cell)]
-		&"doll":
-			return [capability, cell, on_furniture]
 		_:
 			return [capability, cell]
