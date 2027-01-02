@@ -138,12 +138,25 @@ def existing_prs(issue: int, cwd: Path) -> None:
                           "review it rather than creating duplicate work.")
 
 
-def human_testing_section(body: str) -> str:
-    match = re.search(
-        r"(?ims)^#{1,4}\s+Human Testing(?: Instructions)?\s*$\n(.*?)(?=^#{1,4}\s|\Z)",
-        body,
+def human_testing_prose(markdown: str) -> str:
+    # Keep offsets and line breaks so headings can be located in the source.
+    # Shell comments and numbered output inside fenced examples aren't PR structure.
+    return re.sub(
+        r"(?ms)^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n"
+        r".*?(?:^[ \t]*(?P=fence)[ \t]*(?=\n|\Z)|\Z)",
+        lambda block: re.sub(r"[^\n]", " ", block[0]),
+        markdown,
     )
-    return match.group(1).strip() if match else ""
+
+
+def human_testing_section(body: str) -> str:
+    body = body.replace("\r\n", "\n")
+    match = re.search(
+        r"(?ims)^#{1,4}[ \t]+Human Testing(?: Instructions)?[ \t]*\n"
+        r"(.*?)(?=^#{1,4}[ \t]|\Z)",
+        human_testing_prose(body),
+    )
+    return body[match.start(1):match.end(1)].strip() if match else ""
 
 
 def validate_human_testing(body: str) -> None:
@@ -151,12 +164,40 @@ def validate_human_testing(body: str) -> None:
     section = human_testing_section(body)
     if not section:
         raise Blocked("PR body must contain a ## Human Testing section with reproducible steps.")
-    if (len(section) < 45
-            or not re.search(r"(?m)^\s*(?:[-*]|\d+[.)])\s+\S", section)
-            or not re.search(r"(?i)\b(?:expected|should|verify|confirm)\b", section)
-            or re.search(r"(?i)<[^>]+>|REPLACE WITH|\bTODO\b|\bTBD\b", section)):
-        raise Blocked("Human Testing must contain non-placeholder, actionable steps "
-                      "and expected outcomes; include exact commands where applicable.")
+
+    # Match the PR template and common unfinished command/result slots. Angle
+    # brackets in other contexts can be syntax, markup, or filename parameters.
+    placeholder = re.search(
+        r"(?i)<(?:exact command(?:, if applicable)?|(?:exact )?(?:launch|test) command|"
+        r"insert command here|feature or behavior|(?:specific|observable|expected) (?:result|outcome))>"
+        r"|\b(?:replace with|todo|tbd)\b",
+        section,
+    )
+    if placeholder:
+        # The match contains only fixed tokens, never surrounding PR text.
+        raise Blocked(f"Human Testing must contain concrete instructions; "
+                      f"replace the placeholder `{placeholder[0].lower()}`.")
+    if re.search(r"(?im)(?:^[ \t]*|\b(?:run|execute|invoke)[ \t]*:?[ \t]*)"
+                 r"`?<command>`?[. \t]*(?=$|\bexpected\b)", section):
+        raise Blocked("Human Testing must contain the exact command to run; replace `<command>`.")
+
+    prose = human_testing_prose(section)
+    steps = re.findall(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(\S[^\n]*)", prose)
+    if not steps:
+        raise Blocked("Human Testing must contain at least one numbered or bulleted step.")
+    expected_label = re.compile(r"(?i)\bExpected(?: results?| outcomes?)?\**:\**[ \t]*")
+    if any(re.fullmatch(r"<[^<>\n]+>", expected_label.split(step, maxsplit=1)[0].strip(" \t`*_."))
+           for step in steps):
+        raise Blocked("Human Testing must contain an action in each step; "
+                      "replace the standalone angle-bracket placeholder.")
+
+    outcomes = [line[label.end():] for line in prose.splitlines()
+                if (label := expected_label.search(line))]
+    if any(not outcome.strip(" \t`*_—–-.") for outcome in outcomes):
+        raise Blocked("Human Testing must contain a result after each 'Expected:' label.")
+    if not outcomes and not re.search(r"(?i)\b(?:should|verify|confirm)[ \t]+\S", prose):
+        raise Blocked("Human Testing must contain an observable outcome; "
+                      "add 'Expected: ...' or state what to verify.")
 
 
 def pr_details(branch: str, issue: int, cwd: Path, *, require_evidence: bool = True) -> dict:
