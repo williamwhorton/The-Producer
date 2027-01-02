@@ -34,7 +34,8 @@ class RecoveryTests(unittest.TestCase):
         self.git(self.repo, "remote", "add", "origin", self.repo_url)
         (self.repo / "tracked").write_text("base\n")
         (self.repo / ".gitignore").write_text(".godot/\n")
-        self.git(self.repo, "add", "tracked", ".gitignore")
+        (self.repo / "AGENTS.md").write_text("trusted policy\n")
+        self.git(self.repo, "add", "tracked", ".gitignore", "AGENTS.md")
         self.git(self.repo, "commit", "-m", "base")
         self.main_sha = self.git(self.repo, "rev-parse", "HEAD")
         self.git(self.repo, "worktree", "add", "-b", self.branch, str(self.dev))
@@ -73,6 +74,7 @@ class RecoveryTests(unittest.TestCase):
         self.remote_main = self.main_sha
         self.remote_branch = ""
         self.remote_url = self.repo_url
+        self.local_remote = None
         self.pr_history = []
         self.open_prs = []
         self.linked_pr = None
@@ -111,7 +113,7 @@ class RecoveryTests(unittest.TestCase):
 
     def run_command(self, argv, cwd, **options):
         self.calls.append((argv, cwd))
-        if argv[:3] == ["git", "--no-optional-locks", "ls-remote"]:
+        if argv[:3] == ["git", "--no-optional-locks", "ls-remote"] and self.local_remote is None:
             refs = f"{self.remote_main}\trefs/heads/main"
             if self.remote_branch:
                 refs += f"\n{self.remote_branch}\trefs/heads/{self.branch}"
@@ -238,6 +240,392 @@ class RecoveryTests(unittest.TestCase):
 
     def attempt_states(self):
         return [json.loads(path.read_text()) for path in sorted(self.home.glob("issue-164-resume-*/state.json"))]
+
+    def reconciliation_states(self):
+        return [json.loads(path.read_text()) for path in self.home.glob("issue-164-reconcile-*/state.json")]
+
+    def publish_fixture_refs(self, *, issue_branch=True):
+        self.local_remote = self.repo.parent / "remote.git"
+        self.git(self.repo, "init", "--bare", str(self.local_remote))
+        self.git(self.repo, "config", f"url.{self.local_remote}.insteadOf", self.repo_url)
+        self.git(self.repo, "push", "origin", "main", *([self.branch] if issue_branch else []))
+
+    def assert_reconciliation_refusal(self, main, path, contents):
+        token, _ = self.reconciliation_preview()
+        code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 2, out)
+        self.assertIn(path, out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD"), self.head)
+        self.assertEqual((self.dev / path).read_text(), contents)
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def advance_main(self, name="upstream", contents="new main\n", *, publish=True):
+        (self.repo / name).write_text(contents)
+        self.git(self.repo, "add", name)
+        self.git(self.repo, "commit", "-m", "advance main")
+        if publish:
+            self.git(self.repo, "push", "origin", "main")
+        return self.git(self.repo, "rev-parse", "HEAD")
+
+    def reconciliation_preview(self):
+        code, out = self.cli("--reconcile-preview")
+        self.assertEqual(code, 0, out)
+        return re.search(r"Reconciliation token: ([0-9a-f]{64})", out)[1], out
+
+    def assert_no_recovery_launch(self):
+        self.assertFalse(self.build_started)
+        self.assertEqual(self.status_writes, [])
+        self.assertEqual(self.attempt_states(), [])
+        self.assertEqual(self.comments, [])
+
+    def assert_primary_untouched(self, sha):
+        self.assertEqual(self.git(self.repo, "rev-parse", "HEAD"), sha)
+        self.assertEqual(self.git(self.repo, "branch", "--show-current"), "main")
+        self.assertEqual(self.git(self.repo, "status", "--porcelain"), "")
+
+    def test_reconcile_clean_retained_branch_and_fresh_resume_preflight(self):
+        old_token = self.preview()
+        self.git(self.dev, "add", "tracked", "untracked")
+        self.git(self.dev, "commit", "-m", "retain edits in history")
+        retained = self.git(self.dev, "rev-parse", "HEAD")
+        self.publish_fixture_refs()
+        main = self.advance_main()
+        self.assertIn("Current main advanced", self.cli("--dry-run")[1])
+        index = Path(self.git(self.dev, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+        before = index.read_bytes(), index.stat().st_mtime_ns
+        token, out = self.reconciliation_preview()
+        for item in (self.branch, str(self.dev), retained, main, "merge commit", "Pending changes"):
+            self.assertIn(item, out)
+        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
+        self.assertEqual(list(self.home.iterdir()), [self.original])
+        self.assert_no_recovery_launch()
+        self.assertIn("stale", self.cli("--approve-reconcile", old_token)[1])
+        code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 0, out)
+        self.assertIn("fresh standard --dry-run", out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^1"), retained)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^2"), main)
+        self.assertEqual(self.git(self.dev, "branch", "--show-current"), self.branch)
+        self.assertEqual(self.git(self.dev, "show", "HEAD:untracked"), "keep the new file")
+        self.assertIn(retained, self.git(self.dev, "ls-remote", "origin", self.branch))
+        state, = self.reconciliation_states()
+        self.assertEqual(state["phase"], "reconciled")
+        self.assertEqual(state["reconciled_head"], self.git(self.dev, "rev-parse", "HEAD"))
+        self.assertIn("stale", self.cli("--approve-resume", token)[1])
+        self.assertNotIn(self.preview(), (old_token, token))
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_staged_work_refuses_then_preserves_committed_unstaged_and_untracked(self):
+        self.publish_fixture_refs()
+        main = self.advance_main()
+        code, out = self.cli("--reconcile-preview")
+        self.assertEqual(code, 2, out)
+        self.assertIn("MM tracked", out)
+        self.assertIn("?? untracked", out)
+        self.assertIn("diff --cached", out)
+        self.assertNotIn("Reconciliation token:", out)
+        self.assertEqual(self.git(self.dev, "show", ":tracked"), "staged")
+        self.assertEqual((self.dev / "tracked").read_text(), "unstaged\n")
+        self.assertEqual((self.dev / "untracked").read_text(), "keep the new file\n")
+        self.assertEqual(self.reconciliation_states(), [])
+        self.git(self.dev, "commit", "-m", "Preserve staged assignment work")
+        token, out = self.reconciliation_preview()
+        self.assertIn("\n M tracked", out)
+        code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.git(self.dev, "show", "HEAD:tracked"), "staged")
+        self.assertEqual((self.dev / "tracked").read_text(), "unstaged\n")
+        self.assertEqual((self.dev / "untracked").read_text(), "keep the new file\n")
+        self.assertEqual(self.git(self.dev, "show", "HEAD:upstream"), "new main")
+        self.preview()
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_fast_forwards_unpublished_branch_with_dirty_work(self):
+        # Publish only main; the retained commit forms its base in this fixture.
+        self.git(self.repo, "merge", "--ff-only", self.branch)
+        self.publish_fixture_refs(issue_branch=False)
+        self.git(self.dev, "restore", "--staged", "tracked")
+        main = self.advance_main()
+        token, out = self.reconciliation_preview()
+        self.assertIn("fast-forward", out)
+        self.assertIn("Remote branch: (not published)", out)
+        code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD"), main)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^"), self.head)
+        self.assertEqual((self.dev / "tracked").read_text(), "unstaged\n")
+        self.assertEqual((self.dev / "untracked").read_text(), "keep the new file\n")
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_disables_modifying_post_merge_hook(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        main = self.advance_main()
+        hooks = self.repo.parent / "hooks"
+        hooks.mkdir()
+        hook = hooks / "post-merge"
+        hook.write_text("#!/bin/sh\nprintf 'hook ran\\n' > untracked\n")
+        hook.chmod(0o755)
+        self.git(self.dev, "config", "core.hooksPath", str(hooks))
+
+        token, _ = self.reconciliation_preview()
+        code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^2"), main)
+        self.assertEqual((self.dev / "tracked").read_text(), "unstaged\n")
+        self.assertEqual((self.dev / "untracked").read_text(), "keep the new file\n")
+        self.assertEqual(self.git(self.dev, "config", "core.hooksPath"), str(hooks))
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_preserves_pending_paths_covered_by_new_ignore_rule(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        (self.dev / "untracked link").symlink_to("untracked")
+        self.publish_fixture_refs()
+        main = self.advance_main(".gitignore", ".godot/\n/untracked*\n")
+
+        token, out = self.reconciliation_preview()
+        self.assertIn("?? untracked", out)
+        code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^2"), main)
+        self.assertEqual(self.git(self.dev, "status", "--short", "--ignored"),
+                         'M tracked\n!! untracked\n!! "untracked link"')
+        self.assertEqual((self.dev / "untracked").read_text(), "keep the new file\n")
+        self.assertEqual((self.dev / "untracked link").readlink(), Path("untracked"))
+        state, = self.reconciliation_states()
+        self.assertEqual(state["phase"], "reconciled")
+        self.preview()
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_detects_concurrent_edit_to_newly_ignored_pending_path(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        main = self.advance_main(".gitignore", ".godot/\n/untracked\n")
+        token, _ = self.reconciliation_preview()
+        run_command = self.run_command
+
+        def concurrent_edit(argv, cwd, **options):
+            result = run_command(argv, cwd, **options)
+            if cwd == self.dev and "--no-autostash" in argv:
+                (self.dev / "untracked").write_text("concurrent edit\n")
+            return result
+
+        with patch.object(self, "run_command", side_effect=concurrent_edit):
+            code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 2, out)
+        self.assertIn("pending work changed during reconciliation", out)
+        self.assertEqual((self.dev / "untracked").read_text(), "concurrent edit\n")
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^2"), main)
+        state, = self.reconciliation_states()
+        self.assertEqual(state["phase"], "blocked")
+        self.assertIs(state["merge_started"], True)
+        audit, = self.home.glob("issue-164-reconcile-*/state.json")
+        original_audit = audit.read_bytes()
+        for mode in (("--dry-run",), ("--approve-resume", token)):
+            code, out = self.cli(*mode)
+            self.assertEqual(code, 2, out)
+            self.assertIn("Unresolved reconciliation", out)
+            self.assertIn(str(audit), out)
+            self.assertNotIn("Preview token:", out)
+            self.assertEqual(audit.read_bytes(), original_audit)
+        # Simulate the owner's resolution: restore the intended contents and archive the audit intact.
+        (self.dev / "untracked").write_text("keep the new file\n")
+        archived = audit.parent.rename(audit.parent.with_name(audit.parent.name + "-owner-resolved"))
+        self.preview()
+        self.assertEqual((archived / "state.json").read_bytes(), original_audit)
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_interrupted_after_git_merge_blocks_resume(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        main = self.advance_main()
+        token, _ = self.reconciliation_preview()
+        run_command = self.run_command
+
+        def interrupted_merge(argv, cwd, **options):
+            result = run_command(argv, cwd, **options)
+            if cwd == self.dev and "--no-autostash" in argv:
+                # Simulate a process ending before it can record a terminal phase.
+                raise SystemExit(1)
+            return result
+
+        with patch.object(self, "run_command", side_effect=interrupted_merge), self.assertRaises(SystemExit):
+            self.cli("--approve-reconcile", token)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD^2"), main)
+        audit, = self.home.glob("issue-164-reconcile-*/state.json")
+        original_audit = audit.read_bytes()
+        state = json.loads(original_audit)
+        self.assertEqual(state["phase"], "reconciling")
+        self.assertIs(state["merge_started"], True)
+        code, out = self.cli("--dry-run")
+        self.assertEqual(code, 2, out)
+        self.assertIn("Unresolved reconciliation", out)
+        self.assertIn(str(audit), out)
+        self.assertNotIn("Preview token:", out)
+        self.assertEqual(audit.read_bytes(), original_audit)
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_conflict_preserves_retained_evidence_and_blocks_resume(self):
+        self.git(self.dev, "commit", "-m", "retain staged change")
+        retained = self.git(self.dev, "rev-parse", "HEAD")
+        # Isolate the committed conflict from the pending untracked work.
+        (self.dev / "tracked").write_text("staged\n")
+        self.publish_fixture_refs()
+        main = self.advance_main("tracked", "conflicting main\n")
+        token, _ = self.reconciliation_preview()
+        code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 2, out)
+        self.assertIn("CONFLICT", out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD"), retained)
+        self.assertEqual(self.git(self.dev, "ls-files", "--unmerged"), "")
+        self.assertEqual(self.git(self.dev, "show", ":tracked"), "staged")
+        self.assertEqual((self.dev / "tracked").read_text(), "staged\n")
+        self.assertEqual((self.dev / "untracked").read_text(), "keep the new file\n")
+        self.assertIn("Current main advanced", self.cli("--dry-run")[1])
+        state, = self.reconciliation_states()
+        self.assertEqual(state["phase"], "blocked")
+        self.assertIn("CONFLICT", state["reason"])
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_rechecks_edits_after_git_plans_merge(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        main = self.advance_main()
+        token, _ = self.reconciliation_preview()
+        run_command = self.run_command
+
+        def concurrent_edit(argv, cwd, **options):
+            result = run_command(argv, cwd, **options)
+            if argv[:3] == ["git", "--no-optional-locks", "merge-tree"]:
+                (self.dev / "untracked").write_text("concurrent edit\n")
+            return result
+
+        with patch.object(self, "run_command", side_effect=concurrent_edit):
+            code, out = self.cli("--approve-reconcile", token)
+        self.assertEqual(code, 2, out)
+        self.assertIn("changed before merge", out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD"), self.head)
+        self.assertEqual((self.dev / "untracked").read_text(), "concurrent edit\n")
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
+
+    def test_reconcile_refuses_overlapping_unstaged_edit_even_with_autostash_configured(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.git(self.dev, "config", "merge.autostash", "true")
+        self.publish_fixture_refs()
+        main = self.advance_main("tracked", "new tracked data\n")
+        self.assert_reconciliation_refusal(main, "tracked", "unstaged\n")
+        self.assertEqual(self.git(self.dev, "stash", "list"), "")
+
+    def test_reconcile_refuses_untracked_collision(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        main = self.advance_main("untracked", "upstream file\n")
+        self.assert_reconciliation_refusal(main, "untracked", "keep the new file\n")
+
+    def test_reconcile_refuses_ignored_collision(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        (self.dev / ".godot").mkdir()
+        (self.dev / ".godot/cache").write_text("retained ignored data\n")
+        self.advance_main(".gitignore", "")
+        (self.repo / ".godot").mkdir()
+        main = self.advance_main(".godot/cache", "upstream cache\n")
+        self.assert_reconciliation_refusal(main, ".godot/cache", "retained ignored data\n")
+
+    def test_reconcile_diagnoses_missing_and_divergent_published_branch(self):
+        self.publish_fixture_refs()
+        # A separate clone pushes an issue branch with a commit missing locally.
+        other = self.repo.parent / "other"
+        self.git(self.repo, "clone", "-b", self.branch, str(self.local_remote), str(other))
+        self.git(other, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                 "commit", "--allow-empty", "-m", "remote-only commit")
+        self.git(other, "push", "origin", self.branch)
+        self.git(self.dev, "commit", "-m", "retained-only commit")
+        self.assertIn("missing locally", self.cli("--reconcile-preview")[1])
+        self.git(self.repo, "fetch", "origin", self.branch)
+        self.assertEqual(self.git(self.dev, "merge-base", "HEAD", f"origin/{self.branch}"), self.head)
+        self.assertIn("Published branch", self.cli("--reconcile-preview")[1])
+        self.assertIn("is not a verified ancestor", self.cli("--dry-run")[1])
+        self.assertEqual(self.reconciliation_states(), [])
+        self.assert_no_recovery_launch()
+
+    def test_reconcile_diagnoses_primary_main_ahead(self):
+        self.publish_fixture_refs()
+        main = self.advance_main(publish=False)
+        self.assert_primary_main_refusal(main, "ahead of GitHub main", "local commits")
+
+    def test_reconcile_diagnoses_primary_main_behind_and_divergent(self):
+        self.publish_fixture_refs()
+        other = self.repo.parent / "other"
+        self.git(self.repo, "clone", "-b", "main", str(self.local_remote), str(other))
+        self.git(other, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                 "commit", "--allow-empty", "-m", "remote main advances")
+        self.git(other, "push", "origin", "main")
+
+        self.assert_primary_main_refusal(self.main_sha, "not available locally", "git fetch origin main")
+        self.git(self.repo, "fetch", "origin", "main")
+        self.assert_primary_main_refusal(self.main_sha, "behind GitHub main", "git pull --ff-only origin main")
+        main = self.advance_main(publish=False)
+        self.assert_primary_main_refusal(main, "diverged from GitHub main", "both histories")
+
+    def assert_primary_main_refusal(self, main, diagnostic, advice):
+        code, out = self.cli("--reconcile-preview")
+        self.assertEqual(code, 2, out)
+        self.assertIn(diagnostic, out)
+        self.assertIn(advice, out)
+        if advice != "git pull --ff-only origin main":
+            self.assertNotIn("git pull", out)
+        self.assertNotIn("Reconciliation token:", out)
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD"), self.head)
+        self.assertEqual(self.reconciliation_states(), [])
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+
+    def test_reconcile_stale_preview_lock_and_changed_policy(self):
+        self.git(self.dev, "restore", "--staged", "tracked")
+        self.publish_fixture_refs()
+        self.advance_main()
+        token, _ = self.reconciliation_preview()
+        with recovery.runner.pilot_lock(self.home):
+            self.assertIn("local lock", self.cli("--approve-reconcile", token)[1])
+            self.assertIn("local lock", self.cli("--reconcile-preview")[1])
+        (self.dev / "untracked").write_text("new contents\n")
+        self.assertIn("stale", self.cli("--approve-reconcile", token)[1])
+        token, _ = self.reconciliation_preview()
+        self.advance_main("upstream", "a second advancement\n")
+        self.assertIn("stale", self.cli("--approve-reconcile", token)[1])
+        token, _ = self.reconciliation_preview()
+        (self.dev / "AGENTS.md").write_text("local policy edit\n")
+        self.assertIn("policy", self.cli("--approve-reconcile", token)[1])
+        (self.dev / "AGENTS.md").write_text("trusted policy\n")
+        main = self.advance_main("AGENTS.md", "new trusted policy\n")
+        self.assertIn("policy", self.cli("--reconcile-preview")[1])
+        self.assertIn("policy", self.cli("--approve-reconcile", token)[1])
+        self.assertEqual(self.reconciliation_states(), [])
+        self.assertEqual(self.git(self.dev, "rev-parse", "HEAD"), self.head)
+        self.assert_no_recovery_launch()
+        self.assert_primary_untouched(main)
+        self.assert_artifacts_retained()
 
     def assert_artifacts_retained(self):
         self.assertEqual((self.original / "state.json").read_bytes(), self.old_state_bytes)

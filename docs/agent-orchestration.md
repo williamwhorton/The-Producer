@@ -183,7 +183,7 @@ Use this only for an **open, approved issue with a native Project Status of Bloc
    git -C "$DEV" status --short --untracked-files=all
    ```
 
-   Inspect the untracked files and confirm the current issue and parent fixtures still authorize that work. If remote `main` moved past the retained branch or the published issue branch has commits missing locally, stop and reconcile separately under owner supervision. The runner will not update, stash, reset, rebase or delete the retained checkout. Do not edit state or republish the issue as Ready as a workaround.
+    Inspect the untracked files and confirm the current issue and parent fixtures still authorize that work. If `--dry-run` reports that current `main` has advanced, follow the [reconciliation procedure below](#reconcile-a-retained-branch-after-main-advances), then return here with a fresh resume preview. Do not edit state or republish the issue as Ready as a workaround.
 4. Authorize **one** attempt with the token from that preview:
 
    ```sh
@@ -194,9 +194,56 @@ Use this only for an **open, approved issue with a native Project Status of Bloc
    Execution takes the same lock as Ready polling and rechecks scope, prerequisite acceptance, PRs, refs, and retained changes. A changed preview requires fresh inspection and approval. The runner verifies `Blocked → In Progress` before one fresh Build in the existing worktree. Build opens one non-draft PR on that branch with Evidence and actionable Human Testing. The runner verifies `In Review`, runs a fresh Reviewer in a separate detached checkout of the exact PR head, and rechecks the head and card before handing an approved PR back for human acceptance. A review blocker goes through the existing PR path; recovery does not start a second Build to correct it.
 5. Each attempt writes separate state and transcripts under `../.The-Producer-agent-runs/issue-N-resume-.../`, with pointers to the previous attempt and failure transcript. The original state, logs and retained checkout remain in place, even on success. After a Build failure, the runner posts and verifies `Blocked` only if it confirms there is no PR and the card is still `In Progress`. If there is a PR or GitHub cannot confirm its absence, the runner leaves the card alone; verify the PR and use existing PR recovery if one exists. A signal interruption records local `blocked` state; check the live card and reconcile it if necessary before authorizing again. A card verification failure stops without another status write. Never reuse the previous token, change the model or payment route, or let Ready polling pick up the retained issue. Human acceptance and merge remain separate.
 
+### Reconcile a retained branch after main advances
+
+Use the same clean primary checkout, owner login, `ISSUE` and original `MODEL` as above. Git must support `git merge-tree --write-tree` (Git 2.38 or newer). Stop other writers in the retained worktree first; the runner lock coordinates local runners only.
+
+1. When the standard dry run identifies ordinary main advancement, inspect a reconciliation preview:
+
+   ```sh
+   python3 tools/resume_blocked.py "$ISSUE" --model "$MODEL" --reconcile-preview
+   ```
+
+   Expect the exact retained worktree, branch, HEAD, current GitHub `main`, published issue-branch SHA (or absence), planned fast-forward or merge commit, and pending paths. In the two-column pending status, the first column is staged, the second is unstaged, and `??` identifies an untracked path. Inspect the diffs and prior transcript using the commands above before approving anything. Preview does not fetch, change Git state or start an agent.
+
+2. Use the diagnostic to choose the next action:
+
+   | Diagnostic | Owner action |
+   | --- | --- |
+   | GitHub `main` commit is not available locally | From the primary checkout, run `git fetch origin main`, then preview again to determine the relationship. |
+   | Primary `main` is behind GitHub `main` | In the clean primary checkout, run `git pull --ff-only origin main`, then preview again. |
+   | Primary `main` is ahead of or has diverged from GitHub `main` | Use the `git log --left-right --oneline HEAD...` command printed by the runner to inspect both histories. Preserve the local commits and resolve the mismatch under owner supervision before previewing again. A fast-forward-only pull cannot resolve this mismatch. |
+   | The published issue commit is missing locally | Run `git fetch origin "$BRANCH"` from the primary checkout with `BRANCH` set to the exact published issue branch named in the diagnostic. Inspect the local and published histories, then preview again. If the published SHA is still not an ancestor, reconcile those histories under owner supervision before using this path. |
+   | Trusted policy changed, checkout is mismatched, or another run/PR exists | Inspect the named policy, checkout, claim or PR evidence. Resolve the blocker under the existing owner workflow before retrying. |
+   | There are staged edits | Set `DEV` to the printed retained worktree path. Run `git -C "$DEV" diff --cached`. If every staged change is ready to record, run `git -C "$DEV" commit -m 'Preserve staged assignment work'`. This records just the staged changes and leaves unstaged and untracked work in place. Take a fresh reconciliation preview. |
+
+3. If the preview is correct and you approve **only reconciliation**, use its token:
+
+   ```sh
+   read -r -p 'Reconciliation token: ' TOKEN
+   python3 tools/resume_blocked.py "$ISSUE" --model "$MODEL" --approve-reconcile "$TOKEN"
+   ```
+
+   The runner takes the shared lock, rechecks the preview, and checks Git's merge result for conflicts and collisions with untracked or ignored files before merging the pinned main SHA with Git hooks disabled for that command. An approved operation can write Git objects for that check. On success it verifies the resulting HEAD, tracked diffs, and the original untracked files even if the merge adds an ignore rule that covers them. No push, Project transition, or OpenCode session occurs. Inspect the new audit in `../.The-Producer-agent-runs/issue-N-reconcile-.../state.json`; prior state and transcripts stay in place.
+
+   On failure, use `git -C "$DEV" status --short --untracked-files=all` and the audit. For a committed conflict, inspect `git -C "$DEV" log --left-right --oneline "HEAD...$MAIN_SHA"` and resolve under owner supervision; if Git left an in-progress merge, inspect and resolve it before continuing. For an overlapping tracked edit, review and commit the named edit if ready; for a colliding untracked or ignored path, move only the named file to a safe location and inspect how to reintegrate it. Do not force-push, discard pending changes, or launch Build while reconciliation is unresolved.
+
+4. After successful reconciliation, run `python3 tools/resume_blocked.py "$ISSUE" --model "$MODEL" --dry-run` again. Review the updated checkout and use the new **resume** token with `--approve-resume` only if you want to start Build.
+
+If an interrupted or failed apply may have reached Git merge, the runner reports the unresolved audit and refuses preview tokens and Build, even if retained HEAD already contains `main`. A failure recorded before Git merge was invoked can be retried with a fresh reconciliation preview after fixing its cause. Older failed audits without that distinction require owner inspection.
+
+To clear an unresolved audit, the owner must stop other writers, inspect the named audit and retained checkout (including pending files now covered by ignore rules), and resolve any conflicts or preservation discrepancies. Once satisfied that the checkout is safe to continue, archive the audit by renaming its directory in place with the `-owner-resolved` suffix:
+
+```sh
+read -r -p 'Unresolved audit directory (parent of state.json): ' AUDIT_DIR
+mv -T --no-clobber -- "$AUDIT_DIR" "${AUDIT_DIR}-owner-resolved"
+```
+
+Confirm the directory moved and keep its contents intact. Take a fresh standard resume preview, or a fresh reconciliation preview if `main` still needs to be incorporated. The archive is the owner's acknowledgment of resolution; Build still requires a separate resume token and approval.
+
 ### Verify on owner-designated test work
 
-First run `python3 -m unittest discover -s tests -p 'test_resume_blocked.py' -v` from the PR checkout. The fixture creates disposable Git worktrees with a retained commit, staged and unstaged edits, and an untracked file. It uses real Git checkout and commit operations and replaces OpenCode, remote reads and GitHub Project calls with controlled responses.
+First run `python3 -B -m unittest discover -s tests -p 'test_resume_blocked.py' -v` from the PR checkout. The fixtures create disposable Git worktrees with retained commits and pending edits. The reconciliation tests use a local bare remote and real Git history, merges and conflicts. OpenCode and GitHub Project calls are simulated. Expect preserved edits, a clean primary checkout, a fresh resume preview after successful reconciliation, and no resume token when a completed merge is followed by a failed preservation check or an interruption before the audit is finalized.
 
 After merge, use a separately authorized, low-impact **test issue** with a bounded infrastructure deliverable and accepted prerequisites. Never use #44 or another real retained assignment as an experiment.
 
