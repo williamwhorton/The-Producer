@@ -337,6 +337,9 @@ def review_verdict(log: str) -> tuple[str, str]:
                 start, end = (timing.get("start"), timing.get("end")) if isinstance(timing, dict) else (None, None)
                 if type(start) is not int or type(end) is not int or not retry_at <= start <= end:
                     raise Blocked(bad_event + " Cannot verify text started after the retry.")
+                timestamp = event.get("timestamp")
+                if type(timestamp) is not int or timestamp != end:
+                    raise Blocked(bad_event + " Post-retry text timestamp does not match part.time.end.")
                 retry_text_end = max(retry_text_end, end)
             text_id = part_id
             chunks.append(text)

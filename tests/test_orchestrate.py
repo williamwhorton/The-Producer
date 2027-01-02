@@ -207,9 +207,12 @@ class ReviewerStreamTests(unittest.TestCase):
                  "error": {"type": "api", "message": "private detail"}}
         timed = {**text, "timestamp": 45, "part": {**text["part"], "time": {"start": 40, "end": 45}}}
         finish = {**finish, "timestamp": 46}
-        self.assertEqual(mod.review_verdict(event_log(
-            start, retry, {**retry, "timestamp": 25, "attempt": 2, "nextRetryAt": 30}, timed, finish)),
+        second_retry = {**retry, "timestamp": 25, "attempt": 2, "nextRetryAt": 30}
+        self.assertEqual(
+            mod.review_verdict(event_log(start, retry, second_retry, timed, finish)),
             ("APPROVE", "Evidence checked."))
+        with self.assertRaisesRegex(mod.Blocked, r"Post-retry text timestamp does not match part\.time\.end"):
+            mod.review_verdict(event_log(start, retry, second_retry, {**timed, "timestamp": 29}, finish))
         self.assertEqual(mod.review_verdict(event_log(
             start, {**retry, "timestamp": 21}, timed, finish)),
             ("APPROVE", "Evidence checked."))
