@@ -14,13 +14,27 @@ STAGING = Path(".godot/reviewer")
 LAUNCHER = STAGING / "review_check.py"
 GODOT_VERSION = "4.7.2.stable.official.ed1daf0bf"
 COMMAND = f"python3 -I -B {LAUNCHER}"
-GRAPHICAL_TIMEOUT = 60
+REPLAY_TIMEOUT = 60
+GODOT_LOG = "logs/reviewer.log"
 
-# Host-reviewed policy: test basename -> (approved replay seeds, approved feature flags).
-# These scripts support both modes and may capture to their fixed paths in GUI mode.
+# Host-reviewed policy, staged independently of the candidate checkout.
 SCENARIO_TESTS = {
     "rowan_house_cast": ((21,), ("--rowan-house-four",)),
+    "initial_preparation_resources": ((21,), ()),
+    "nightly_resources": ((21,), ()),
+    "natural_floorboards": ((21,), ()),
 }
+RESOURCE_CAPTURES = {
+    "initial_preparation_resources": (281, ("targeting", "installed", "paused", "retained", "nightly")),
+    "nightly_resources": (282, ("same-cell-draft", "same-cell-committed", "multi-action",
+                                "reset-targeting", "reset-draft")),
+}
+REPLAY_PASS = {
+    "initial_preparation_resources": "PASS: installed and retained allocations",
+    "nightly_resources": "PASS: finite nightly stock",
+    "natural_floorboards": "PASS: authored natural boards",
+}
+RESOLUTIONS = ("1248x768", "1600x900")
 
 
 class ReviewCheckError(RuntimeError):
@@ -116,14 +130,18 @@ def test_script(root, name):
 
 
 def scenario_options(name, args):
+    # Preserve the ordinary unseeded headless entry point for existing test basenames.
+    if not args and name in RESOURCE_CAPTURES:
+        return False, None, []
     if name not in SCENARIO_TESTS:
         if args:
             raise ReviewCheckError(f"No scenario options are approved for {name}; ask the host.")
-        return False, []
+        return False, None, []
 
     seeds, feature_flags = SCENARIO_TESTS[name]
     seen = set()
     user_options = []
+    resolution = None
     for argument in args:
         option, separator, value = argument.partition("=")
         if option in seen:
@@ -135,9 +153,14 @@ def scenario_options(name, args):
                 raise ReviewCheckError("Expected --scenario-seed=<signed 64-bit decimal integer>.")
             if int(value) not in seeds:
                 raise ReviewCheckError(f"{name} requires an approved scenario seed: {seeds}.")
-        elif separator or option not in ("--gui", "--screenshots", *feature_flags):
+        elif option == "--resolution" and name in RESOURCE_CAPTURES:
+            if value not in RESOLUTIONS:
+                raise ReviewCheckError(f"Expected --resolution={' or '.join(RESOLUTIONS)}.")
+            resolution = value
+        elif (separator or name == "natural_floorboards"
+              or option not in ("--gui", "--screenshots", *feature_flags)):
             raise ReviewCheckError(f"Unsupported scenario option for {name}: {argument!r}")
-        if option != "--gui":
+        if option not in ("--gui", "--resolution"):
             user_options.append(argument)
 
     if "--scenario-seed" not in seen:
@@ -145,22 +168,30 @@ def scenario_options(name, args):
     graphical = "--gui" in seen
     if "--screenshots" in seen and not graphical:
         raise ReviewCheckError("--screenshots requires --gui.")
-    return graphical, user_options
+    if resolution and not graphical:
+        raise ReviewCheckError("--resolution requires --gui.")
+    if graphical and name in RESOURCE_CAPTURES and (not resolution or "--screenshots" not in seen):
+        raise ReviewCheckError("Resource GUI replay requires --resolution and --screenshots.")
+    return graphical, resolution, user_options
 
 
 def command(root, args, env):
     if args == ["python"]:
-        return [sys.executable, "-B", "-E", "-s", "-m", "unittest", "discover", "-s", "tests", "-v"], None
+        return [sys.executable, "-B", "-E", "-s", "-m", "unittest", "discover", "-s", "tests", "-v"], None, None
     graphical = False
+    replay = None
     if args == ["import"]:
         options = ["--headless", "--path", "game", "--editor", "--import", "--quit"]
     else:
+        resolution = None
         if args == ["menu-gui"]:
             name = "main_menu"
             graphical, user_options = True, ["--scenario-seed=21", "--screenshots"]
         elif len(args) >= 2 and args[0] == "godot":
             name = args[1]
-            graphical, user_options = scenario_options(name, args[2:])
+            graphical, resolution, user_options = scenario_options(name, args[2:])
+            if name in REPLAY_PASS and user_options:
+                replay = (name, resolution)
         else:
             raise ReviewCheckError("Expected import, godot TEST_NAME [approved options], menu-gui, or python.")
         script = test_script(root, name)
@@ -168,6 +199,10 @@ def command(root, args, env):
             if not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")):
                 raise ReviewCheckError("Graphical verification requires an existing display; ask the host.")
             mode = ["--audio-driver", "Dummy", "--single-window"]
+            if resolution:
+                if not env.get("DISPLAY"):
+                    raise ReviewCheckError("Resource GUI replay requires an existing X11 display; ask the host.")
+                mode.extend(["--display-driver", "x11", "--resolution", resolution])
         else:
             mode = ["--headless"]
         options = [*mode, "--path", "game", "--script", script]
@@ -184,8 +219,50 @@ def command(root, args, env):
     version = subprocess.check_output([str(executable), "--version"], env=env, text=True, timeout=30)
     if version.strip() != GODOT_VERSION:
         raise ReviewCheckError(f"Expected Godot {GODOT_VERSION}, found {version.strip()}.")
-    return ([str(executable), "--log-file", "user://logs/reviewer.log", *options],
-            GRAPHICAL_TIMEOUT if graphical else None)
+    return ([str(executable), "--log-file", f"user://{GODOT_LOG}", *options],
+            REPLAY_TIMEOUT if graphical or replay else None, replay)
+
+
+def replay_outputs(root, env, replay):
+    name, resolution = replay
+    log = Path(env["XDG_DATA_HOME"]) / "godot/app_userdata/The Producer" / GODOT_LOG
+    captures = []
+    if resolution:
+        issue, labels = RESOURCE_CAPTURES[name]
+        captures = [root / "game/.godot" / f"issue-{issue}-{resolution}-{label}.png" for label in labels]
+    return log, captures
+
+
+def file_stamp(path):
+    if not path.is_file():
+        return None
+    info = path.stat()
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def verify_replay(root, replay, log, captures, previous):
+    for path in (log, *captures):
+        stamp = file_stamp(path)
+        if not stamp or not stamp[1] or stamp == previous[path]:
+            raise ReviewCheckError(f"Replay did not produce fresh output: {path.relative_to(root)}")
+    passed = False
+    with log.open(encoding="utf-8", errors="replace") as output:
+        for line in output:
+            if line.startswith(("ERROR:", "SCRIPT ERROR:")):
+                raise ReviewCheckError(f"Godot reported errors; see {log.relative_to(root)}.")
+            passed |= line.startswith(REPLAY_PASS[replay[0]])
+    if not passed:
+        raise ReviewCheckError(f"Missing expected replay PASS result; see {log.relative_to(root)}.")
+    if captures:
+        width, height = (int(size) for size in replay[1].split("x"))
+        # Check the PNG signature and the IHDR dimensions reported by Godot.
+        header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big")
+        for path in captures:
+            with path.open("rb") as image:
+                if image.read(len(header)) != header:
+                    raise ReviewCheckError(f"Unexpected screenshot format or size: {path.relative_to(root)}")
+            print(f"Replay screenshot: {path.relative_to(root)}")
+    print(f"Replay log: {log.relative_to(root)}")
 
 
 def run(root, args):
@@ -199,18 +276,24 @@ def run(root, args):
     if args != ["python"]:
         check_tree(directory(root, Path("game")))
     env = test_environment(root)
-    argv, timeout = command(root, args, env)
+    argv, timeout, replay = command(root, args, env)
+    if replay:
+        log, captures = replay_outputs(root, env, replay)
+        previous = {path: file_stamp(path) for path in (log, *captures)}
     try:
         result = subprocess.run(argv, cwd=root, env=env, check=False, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise ReviewCheckError(
-            f"Graphical verification exceeded {timeout}s; inspect the captured output and ask the host."
+            f"Godot verification exceeded {timeout}s; inspect the captured output and ask the host."
         ) from exc
     finally:
         if identity(root) != before:
             raise ReviewCheckError("Review HEAD or worktree changed during verification.")
         verify_outputs(root)
-    return result.returncode
+    if result.returncode == 0 and replay:
+        verify_replay(root, replay, log, captures, previous)
+    # subprocess uses negative numbers for signals; report the usual shell status.
+    return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
 
 if __name__ == "__main__":

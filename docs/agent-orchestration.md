@@ -81,9 +81,65 @@ python3 -I -B .godot/reviewer/review_check.py godot rowan_house_cast --scenario-
 python3 -I -B .godot/reviewer/review_check.py godot rowan_house_cast --scenario-seed=21 --rowan-house-four --gui --screenshots
 ```
 
-Seed syntax is canonical signed 64-bit decimal; this replay approves only seed `21` because its assertions require it. `--rowan-house-four` selects the four-person fixture; omission selects two. `--gui` selects graphical execution with dummy audio on a host-provided display, and only that mode accepts `--screenshots`. The launcher rejects duplicates, unknown flags, user-supplied separators and paths. Both graphical operations have a 60-second wall-clock timeout; timeout is a failed check. Expect exit 0 and the corresponding `PASS: Rowan House 2-person` or `PASS: Rowan House 4-person` message. With captures enabled, inspect `game/.godot/issue-168-{2,4}-*.png`. Check Godot diagnostics under `.godot/reviewer/data/godot/app_userdata/The Producer/logs/` before running the next check; the current `reviewer.log` can be replaced. Confirm the checkout remains clean at the assigned SHA. The rendered replay exercises scripted input and does not verify physical input or audio. This procedure does not reopen or retry prior assignments.
+Expect exit 0 and the corresponding `PASS: Rowan House 2-person` or `PASS: Rowan House 4-person` message. With captures enabled, inspect `game/.godot/issue-168-{2,4}-*.png`. For the preparation and floorboards replays, run the applicable command(s) individually:
 
-To approve another scenario, review the script's supported modes, options, meaningful seed values and fixed artifact paths, then update `SCENARIO_TESTS` and its validation in `tools/review_check.py` on the trusted runner through normal review and acceptance. Add targeted tests and invocation docs. The host stages policy only from that runner; files in the candidate checkout cannot add CLI options or graphical modes. A test that needs a different process boundary requires separate approval.
+```sh
+python3 -I -B .godot/reviewer/review_check.py godot initial_preparation_resources --scenario-seed=21 --gui --resolution=1248x768 --screenshots
+python3 -I -B .godot/reviewer/review_check.py godot initial_preparation_resources --scenario-seed=21 --gui --resolution=1600x900 --screenshots
+python3 -I -B .godot/reviewer/review_check.py godot nightly_resources --scenario-seed=21 --gui --resolution=1248x768 --screenshots
+python3 -I -B .godot/reviewer/review_check.py godot nightly_resources --scenario-seed=21 --gui --resolution=1600x900 --screenshots
+python3 -I -B .godot/reviewer/review_check.py godot natural_floorboards --scenario-seed=21
+```
+
+Expect exit 0, the test's `PASS:` line and a fresh log; the resource GUI checks also report five fresh PNGs at the selected dimensions. See [initial preparation](issue-281/README.md) and [nightly preparation](issue-282/README.md) for replay behavior. Check Godot diagnostics under `.godot/reviewer/data/godot/app_userdata/The Producer/logs/` before running the next check; `reviewer.log` is replaced. Confirm the checkout remains clean at the assigned SHA. This procedure does not reopen or retry prior assignments.
+
+### Reviewer check inventory
+
+[#223](https://github.com/williamwhorton/The-Producer/issues/223) established confined output routing and [#237](https://github.com/williamwhorton/The-Producer/issues/237) added the approved cast options. The review of [#282/PR #291](https://github.com/williamwhorton/The-Producer/pull/291) still could not execute its required graphical preparation replay or the full regression/privacy export independently. The existing GDScript entry points already capture into `game/.godot`, but the old policy had no authorized resource sizes/options and could not supply the required floorboards seed. [#298](https://github.com/williamwhorton/The-Producer/issues/298) adds those targeted operations under the existing `godot` permission rule.
+
+| Staged operation | Supported mode and evidence |
+| --- | --- |
+| `python` | Standard unittest discovery under `tests/`; no Godot import required. |
+| `import` | Pinned Godot editor asset import, headless, into `game/.godot`. |
+| `godot TEST_NAME` | Headless tracked test basename, no arbitrary arguments. Tests requiring flags need an approved entry below. |
+| `menu-gui` | Existing scripted menu test with dummy audio, `game/.godot/issue-205-*.png`. |
+| `godot rowan_house_cast` | Seed `21`, two-person default or `--rowan-house-four`; headless or `--gui` with optional `--screenshots`, `game/.godot/issue-168-{2,4}-*.png`. |
+| `godot initial_preparation_resources` / `godot nightly_resources` | Headless with or without explicit seed `21`; rendered via `--gui --resolution=1248x768 --screenshots` or `--gui --resolution=1600x900 --screenshots` with seed `21`. Uses an existing X11 display large enough to fit the window. Captures `game/.godot/issue-{281,282}-WIDTHxHEIGHT-*.png`; `--record-evidence` is disallowed. |
+| `godot natural_floorboards` | Seed `21`, headless only; checks seeded placement, restart and test-observed creak capture. |
+| Full `game/tests/headless.sh` and privacy export | Supervised host check below. No staged Reviewer operation. |
+
+All graphical checks and the new seeded headless replays have a 60-second Godot execution timeout. The launcher requires canonical signed 64-bit decimal seed syntax, then enforces each approved seed, mode, resolution and flag combination. It refuses arbitrary paths, flags, separators, and duplicate options. Rendered checks use scripted viewport input and dummy audio. Reviewers can inspect captures; physical input and audible playback require separate human testing.
+
+To approve another scenario, inspect its entry point, supported modes, options and fixed outputs, then change the trusted `tools/review_check.py` policy through normal review and acceptance. Add targeted tests and invocation docs. Candidate files cannot add CLI options or graphical modes. A test that needs a different process boundary requires separate approval.
+
+### Supervised full regression and privacy export
+
+The actual suite in `game/tests/headless.sh` sequences import, boot, parameterized regression tests, the `Linux privacy check` pack from `game/export_presets.cfg`, `causal_trace.gd --verify-pack`, and an isolated `--main-pack` boot. Executing the candidate's shell script through the staged launcher would treat it as host instructions. Copying the command list into a trusted launcher would still run the candidate's editor/import/export configuration and boot its exported code under the host UID; fixed argv, time limits and private XDG paths alone cannot contain that execution. There is no approved, verified isolated full-suite dispatch in the current runner. Do not substitute an individual `causal_trace` test for the export gate.
+
+The host can run the following in a **fresh disposable detached checkout at the exact PR head**, after inspecting and authorizing the shell script, project/export configuration and relevant changes. Use the pinned Godot on a host-owned `PATH`, and an isolated, credential-free host environment if candidate code cannot be trusted on the normal host. These are host terminal commands, outside the Reviewer tool policy:
+
+```sh
+git rev-parse HEAD
+git status --short --branch
+(
+  set -eu
+  mkdir -p .godot
+  scratch=$(mktemp -d "$PWD/.godot/host-regression.XXXXXXXX")
+  mkdir "$scratch"/{home,data,config,cache,state,tmp}
+  result=0
+  env -i PATH="$PATH" HOME="$scratch/home" XDG_DATA_HOME="$scratch/data" \
+    XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
+    XDG_STATE_HOME="$scratch/state" TMPDIR="$scratch/tmp" \
+    timeout --kill-after=10s 20m bash game/tests/headless.sh >"$scratch/suite.log" 2>&1 || result=$?
+  tail -n 30 "$scratch/suite.log"
+  printf 'Suite exit: %s; full log: %s\n' "$result" "$scratch/suite.log"
+  exit "$result"
+)
+git rev-parse HEAD
+git status --short --branch
+```
+
+Require exit 0, `PASS: player pack omits developer tooling`, `PASS: player pack boots without diagnostic output`, and clean source at the same SHA. The suite removes its temporary pack; the host records the SHA, exit and suite log for the Reviewer. Record this as supervised evidence. If essential verification is still missing, preserve the `UNABLE_TO_VERIFY` gate.
 
 ## Re-review an existing PR without re-running development
 

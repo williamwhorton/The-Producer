@@ -135,11 +135,82 @@ class ReviewCheckTests(ReviewFixture):
         name = "rowan_house_cast"
         seed = "--scenario-seed=21"
         four = "--rowan-house-four"
-        self.assertEqual(review_check.scenario_options(name, [seed]), (False, [seed]))
-        self.assertEqual(review_check.scenario_options(name, [seed, four]), (False, [seed, four]))
+        self.assertEqual(review_check.scenario_options(name, [seed]), (False, None, [seed]))
+        self.assertEqual(review_check.scenario_options(name, [seed, four]), (False, None, [seed, four]))
         self.assertEqual(review_check.scenario_options(name, [seed, "--gui", four, "--screenshots"]),
-                         (True, [seed, four, "--screenshots"]))
-        self.assertEqual(review_check.scenario_options("main_menu", []), (False, []))
+                         (True, None, [seed, four, "--screenshots"]))
+        self.assertEqual(review_check.scenario_options("main_menu", []), (False, None, []))
+
+    def test_resource_replays_accept_only_the_approved_matrix(self):
+        seed = "--scenario-seed=21"
+        for name in ("nightly_resources", "initial_preparation_resources"):
+            self.assertEqual(review_check.scenario_options(name, []), (False, None, []))
+            self.assertEqual(review_check.scenario_options(name, [seed]), (False, None, [seed]))
+            for size in ("1248x768", "1600x900"):
+                with self.subTest(name=name, size=size):
+                    self.assertEqual(review_check.scenario_options(
+                        name, [seed, "--gui", f"--resolution={size}", "--screenshots"]),
+                        (True, size, [seed, "--screenshots"]))
+
+    def test_staged_launcher_refuses_unsupported_replay_operations(self):
+        self.checkout()
+        review_check.prepare(self.repo, self.review, self.sha)
+        seed = "--scenario-seed=21"
+        size = "--resolution=1600x900"
+        gui = [seed, "--gui", "--screenshots"]
+        for name, options, reason in (
+            ("nightly_resources", [seed, size], "requires --gui"),
+            ("nightly_resources", gui, "requires --resolution"),
+            ("nightly_resources", [seed, "--gui", size], "requires --resolution and --screenshots"),
+            ("nightly_resources", [*gui, "--resolution=1920x1080"], "Expected --resolution"),
+            ("nightly_resources", [*gui, size, size], "Duplicate"),
+            ("nightly_resources", [*gui, size, "--record-evidence"], "Unsupported"),
+            ("initial_preparation_resources", [*gui, size, "--screenshots=/tmp/output"], "Duplicate"),
+            ("initial_preparation_resources", [seed, "--rowan-house-four"], "Unsupported"),
+            ("rowan_house_cast", [*gui, size], "Unsupported"),
+            ("natural_floorboards", [], "requires --scenario-seed"),
+            ("natural_floorboards", [seed, "--gui"], "Unsupported"),
+            ("natural_floorboards", ["--scenario-seed=22"], "approved scenario seed"),
+        ):
+            with self.subTest(name=name, options=options):
+                result = self.invoke("godot", name, *options)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(reason, result.stdout)
+        self.assert_clean_and_contained()
+
+    def test_replay_requires_fresh_outputs_and_rejects_logged_errors(self):
+        replay = ("nightly_resources", "1248x768")
+        log = self.repo / "log"
+        image = self.repo / "capture.png"
+        captures = [image]
+        log.write_text("PASS: finite nightly stock\n")
+        image.write_bytes(b"stale capture")
+        previous = {path: review_check.file_stamp(path) for path in (log, image)}
+        log.write_text("PASS: finite nightly stock (new run)\n")
+        with self.assertRaisesRegex(review_check.ReviewCheckError, "fresh output: capture.png"):
+            review_check.verify_replay(self.repo, replay, log, captures, previous)
+        image.write_bytes(b"not the requested PNG size")
+        with self.assertRaisesRegex(review_check.ReviewCheckError, "screenshot format or size"):
+            review_check.verify_replay(self.repo, replay, log, captures, previous)
+        log.write_text("PASS: finite nightly stock\nSCRIPT ERROR: regression\n")
+        with self.assertRaisesRegex(review_check.ReviewCheckError, "Godot reported errors"):
+            review_check.verify_replay(self.repo, replay, log, captures, previous)
+        log.write_text("Godot exited early without running the assertions.\n")
+        with self.assertRaisesRegex(review_check.ReviewCheckError, "Missing expected replay PASS"):
+            review_check.verify_replay(self.repo, replay, log, captures, previous)
+
+    def test_staged_replay_refuses_redirected_capture(self):
+        self.checkout()
+        review_check.prepare(self.repo, self.review, self.sha)
+        captures = self.review / "game/.godot"
+        captures.mkdir(parents=True)
+        image = captures / "issue-282-1600x900-same-cell-draft.png"
+        image.hardlink_to(self.sentinel / "HOME/sentinel")
+        result = self.invoke("godot", "nightly_resources", "--scenario-seed=21",
+                             "--gui", "--resolution=1600x900", "--screenshots")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(f"Unexpected entry in verification path: {image}", result.stdout)
+        self.assert_clean_and_contained()
 
     def test_staged_launcher_rejects_invalid_scenario_requests(self):
         folder = self.repo / "game/tests"
@@ -203,7 +274,7 @@ class ReviewCheckTests(ReviewFixture):
         review_check.prepare(self.repo, self.review, self.sha)
 
         def time_out(argv, **kwargs):
-            self.assertEqual(kwargs["timeout"], review_check.GRAPHICAL_TIMEOUT)
+            self.assertEqual(kwargs["timeout"], review_check.REPLAY_TIMEOUT)
             self.assertEqual(kwargs["cwd"], self.review)
             self.assertEqual(argv, [
                 str(Path(sys.executable).resolve()), "--log-file", "user://logs/reviewer.log",
